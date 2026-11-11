@@ -1,0 +1,89 @@
+# GIMP MCP
+
+An MCP server that lets an LLM drive a live GIMP 3.2 instance and visually review its own work:
+**prompt → act in GIMP → preview image → model critiques → edit → repeat until satisfied.**
+
+The MCP server only exposes tools; the *client* (Claude Desktop, LM Studio, etc.) runs the loop.
+
+## How we work (read first)
+
+The owner is **learning** while building this. Understanding matters as much as the code.
+
+- **Talk before building.** Never write or change code without first saying what you'll do, which files change, and why — then wait for a go-ahead. Small, one-idea steps.
+- **Explain in detail as we go:** what each part does, why it's built that way, the pattern or Python feature used (and what problem it solves), jargon explained the first time, and how to run/try it.
+- **Relate examples to .NET / C#** — the owner knows C# best. Compare Python concepts to their C# counterparts (e.g. decorator ≈ attribute, `pyproject.toml` ≈ `.csproj`, `async def` ≈ `async Task`, Protocol ≈ interface, `ruff format` ≈ CSharpier) and say where the analogy breaks.
+- **Ask real choices** with the AskUserQuestion menu in plain words, recommended option first. No lettered/numbered text lists of questions.
+- The owner wants to be able to **explain this code to others later** — favor clear, conventional code over clever code.
+- Leave changes uncommitted; suggest a commit message. The owner commits.
+- Skills: `next-step` (guided build step), `check` (format/lint/types/tests), `explain` (walk through code), `add-tool`.
+
+## Current status
+
+Phase 0 — hello-world plug-in works in GIMP (Filters → Development → MCP → Say Hello). Next: remaining Phase 0 API checks (DrawableFilter, PDB config, export, GLib socket watch), then Phase 1. See [docs/PLAN.md](docs/PLAN.md).
+
+## Links
+
+- Roadmap & status: [docs/PLAN.md](docs/PLAN.md) — update checkboxes as work lands.
+- Architecture & wire protocol: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Decisions log: [docs/DECISIONS.md](docs/DECISIONS.md) — append when making a non-obvious choice.
+
+## Target use cases (drive tool priorities)
+
+1. **Textures for Blender meshes** — seamless/tileable, power-of-two sizes, PBR-ish map sets (albedo, roughness, height/normal), tiled previews for review.
+2. **Editing external images** — open, crop, color correct, retouch, resize, export.
+3. **Logo / brand design** — text, shapes, paths, palettes, exporting size variants and transparent PNGs.
+
+## Architecture (two processes)
+
+```
+LLM client ──stdio MCP──► src/gimp_mcp (FastMCP server, normal Python 3.11+)
+                               └──TCP 127.0.0.1:10008, newline-delimited JSON──►
+                          gimp_plugin/gimp_mcp_bridge (runs INSIDE GIMP, GIMP's bundled Python)
+```
+
+- **Bridge** (`gimp_plugin/`): thin. Receives a command, runs it against the Gimp/PDB API on the main loop, returns JSON. No business logic, no MCP imports — it runs on GIMP's interpreter which has no third-party packages.
+- **Server** (`src/gimp_mcp/`): all tool definitions, validation, image downscaling/grid overlays, prompts, resources. Must work with no GIMP running (returns a clear "bridge not connected" error).
+
+## Environment
+
+- Windows 11, GIMP **3.2.6** at `C:\Users\Taja\AppData\Local\Programs\GIMP 3\bin\gimp-3.exe`. Its bundled Python is **3.14.7** (`...\GIMP 3\bin\python.exe`) — the bridge runs on this.
+- GIMP 2.10 is *also* installed (`C:\Program Files\GIMP 2`) — never target it.
+- GIMP 3.2 user config: `%APPDATA%\GIMP\3.2\`. GIMP's own plug-in API folder is named `3.0` (API version) — don't confuse the two.
+- Plug-in install (GIMP's standard way): the repo's `gimp_plugin\` folder is added in GIMP → Edit → Preferences → Folders → Plug-ins, so edits are live after a GIMP restart. Public users: release zip of `gimp_mcp_bridge\` extracted into their plug-ins folder. Folder name MUST equal the `.py` file name.
+- Server tooling: `uv` (installed). System Python 3.11.
+
+## Commands
+
+```
+uv sync                                  # install deps
+uv run gimp-mcp                          # run MCP server (stdio)
+uv run pytest                            # tests (use mock bridge; no GIMP needed)
+uv run ruff format .                     # auto-format (like CSharpier)
+uv run ruff check --fix .                # lint + auto-fix (rules + reasons in pyproject.toml)
+uv run pyright                           # type check (same engine as VS Code Pylance)
+uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
+```
+
+## GIMP 3 API rules (the model WILL get these wrong — check every time)
+
+- Use GIMP 3 API: `gi.require_version('Gimp', '3.0'); from gi.repository import Gimp, GLib, Gegl`. **Never** `gimpfu`, `pdb.gimp_*` or GIMP 2.10 idioms.
+- Plug-in = subclass of `Gimp.PlugIn` + `Gimp.main(...)`. File needs a shebang and must be executable-registered by GIMP.
+- **All GIMP calls on GIMP's main thread.** Socket handling goes through `GLib.io_add_watch` / main-loop sources, never a worker thread touching Gimp objects.
+- PDB calls: `Gimp.get_pdb().lookup_procedure(name)` → `create_config()` → `config.set_property(...)` → `proc.run(config)`. Prefer direct API objects (`Gimp.Image`, `Gimp.Layer`, `Gimp.Drawable`) when they exist.
+- GEGL filters on drawables: `Gimp.DrawableFilter` (verify exact API against 3.2 docs before relying on it).
+- Wrap each mutating command in `image.undo_group_start()` / `undo_group_end()` so one tool call = one undo step. Call `Gimp.displays_flush()` after edits.
+- Colors are `Gegl.Color`, not tuples.
+- When unsure of an API, verify (GIMP 3.2 Python API docs / `Gimp` GIR introspection / `search_procedures` tool) rather than guessing.
+
+## Conventions
+
+- Tools: verb_noun names (`create_canvas`, `get_preview`), typed params with defaults, docstrings written *for the LLM* (what it does, units, coordinate origin top-left, valid ranges, an example). Docstrings are the product — keep them precise and short.
+- Errors returned as structured data (`{"ok": false, "error": {"type", "message", "hint"}}`) so the model can self-correct. Never let a bridge exception kill the bridge loop.
+- Keep the tool count small (~25 high-level tools). Long-tail functionality goes through `search_procedures` / `call_procedure` / `execute_python`, not new tools.
+- Images returned to the model are downscaled (default max 1024px) PNG/JPEG via MCP `ImageContent`. Token cost matters — local models especially.
+- Model-agnostic: no Claude-specific behavior. Must work with LM Studio / Ollama-backed clients using tool-calling VLMs.
+- New tool = bridge handler + server tool + mock-bridge test + PLAN.md checkbox. Use the `add-tool` skill.
+
+## Security
+
+- Bridge binds `127.0.0.1` only. `execute_python` is gated by config (`GIMP_MCP_ALLOW_PYTHON`, default on for local dev; document the risk).

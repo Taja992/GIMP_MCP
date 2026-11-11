@@ -1,0 +1,70 @@
+# Architecture
+
+## Components
+
+```
+┌──────────────┐ stdio MCP ┌──────────────────────┐ TCP 127.0.0.1:10008 ┌────────────────────────┐
+│ LLM client   │◄─────────►│ gimp_mcp server      │◄───────────────────►│ gimp_mcp_bridge plug-in│
+│ Claude       │           │ (uv, FastMCP)        │  NDJSON req/resp    │ (inside GIMP 3.2)      │
+│ Desktop /    │           │ tools, validation,   │                     │ executes Gimp/PDB/GEGL │
+│ LM Studio /… │           │ image post-process   │                     │ on GIMP main loop      │
+└──────────────┘           └──────────────────────┘                     └────────────────────────┘
+```
+
+### Why two processes
+GIMP plug-ins run on GIMP's bundled interpreter with GIMP's lifecycle and no pip packages. The MCP server needs the `mcp` SDK, Pillow, etc., and must be launchable by any MCP client over stdio. A localhost socket decouples them and lets the user watch edits live in the GUI.
+
+## Repository layout
+
+```
+gimp_plugin/gimp_mcp_bridge/gimp_mcp_bridge.py   # bridge (stdlib + gi only)
+src/gimp_mcp/
+  server.py          # FastMCP app, registers tools/resources/prompts
+  bridge_client.py   # TCP client, framing, timeouts, reconnect
+  config.py          # env-var config
+  imaging.py         # downscale, grid overlay, tiling, side-by-side (Pillow)
+  tools/             # canvas, layers, selection, drawing, text, transform, adjust,
+                     # filters, texture, logo, review, pdb, history
+  resources/         # markdown knowledge files exposed as MCP resources
+  prompts.py
+tests/               # mock_bridge.py + per-module tests
+docs/
+```
+
+## Wire protocol v1
+
+Newline-delimited JSON over TCP, one request → one response, `id` echoed.
+
+Request:
+```json
+{"id": "7f3a", "cmd": "add_layer", "args": {"image_id": 1, "name": "bg", "fill": "white"}}
+```
+Success:
+```json
+{"id": "7f3a", "ok": true, "result": {"layer_id": 4}}
+```
+Error:
+```json
+{"id": "7f3a", "ok": false, "error": {"type": "InvalidArgument", "message": "no image with id 9", "hint": "call get_image_state to list open images"}}
+```
+
+- Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
+- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error.
+- Every mutating handler: undo group around the work, `Gimp.displays_flush()` after.
+- Default timeout 30s (filters on large images can be slow); configurable per call.
+
+## Images & IDs
+- Images/layers referenced by GIMP integer IDs (`image.get_id()`, `Gimp.Image.get_by_id`). `image_id` optional on most tools → defaults to the most recently created/active image.
+- Coordinates: pixels, origin top-left of the image.
+
+## Review loop support
+- `get_preview`: flatten-copy → export PNG → downscale to `max_size` → optional grid (labelled every N px in *original* image coordinates, so model reads true coords).
+- `get_tiled_preview`: tile N×N to expose seams in textures.
+- `compare`: two renders side-by-side with labels.
+- `get_image_state`: structured JSON complement to the image.
+
+## Multi-client notes
+- Claude Desktop: stdio via `claude_desktop_config.json` → `uv --directory <repo> run gimp-mcp`.
+- LM Studio: has an MCP host (`mcp.json`, same shape). Needs a model with tool calling + vision.
+- Ollama: not an MCP client itself; use an MCP-capable front end or a small agent loop script.
+- Qwen-Image is an image *generator*, not a tool-calling vision chat model. For the reviewing/driving model use a VLM with tool calling (e.g. Qwen-VL family). Qwen-Image may fit later as an asset-generation tool.

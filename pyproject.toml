@@ -1,0 +1,73 @@
+[project]
+name = "gimp-mcp"
+version = "0.1.0"
+description = "MCP server that lets an LLM drive GIMP 3.2 and review its own work."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
+
+# ---------------------------------------------------------------- Ruff
+# Formatter (`ruff format`) = the CSharpier of Python: one fixed style, few knobs.
+# Linter (`ruff check --fix`) = analyzers: finds bugs/smells, auto-fixes many.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.format]
+docstring-code-format = true # also formats code examples inside docstrings
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors: basic style problems
+    "W",   # pycodestyle warnings: whitespace issues
+    "F",   # pyflakes: unused imports/variables, undefined names (real bugs)
+    "I",   # isort: imports sorted and grouped
+    "B",   # bugbear: common bug patterns (mutable default args, etc.)
+    "UP",  # pyupgrade: use modern Python syntax
+    "SIM", # simplify: shorter equivalent code
+    "C4",  # comprehensions: cleaner list/dict/set building
+    "RET", # return: consistent, unnecessary-else-free returns
+    "PTH", # use pathlib instead of os.path
+    "N",   # pep8-naming: snake_case functions, PascalCase classes
+    "ANN", # type hints on function signatures (so Pyright can check them)
+    "D",   # pydocstyle: docstrings on public code
+    "RUF", # Ruff's own extra checks
+]
+ignore = [
+    "D100", # module docstring: optional, not every file needs one
+    "D104", # package (__init__.py) docstring: optional
+    "D105", # magic methods like __repr__ are self-explanatory
+    "D107", # __init__ is documented on the class instead
+    "E501", # line length is the formatter's job
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google" # "Args:" / "Returns:" style docstrings
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"] # tests explain themselves through their names
+
+# ---------------------------------------------------------------- Pyright
+# Same engine as VS Code's Pylance, so editor squiggles match `uv run pyright`.
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+exclude = [".venv", "**/__pycache__"]
+
+# The plug-in runs on GIMP's own Python 3.14, and GIMP's API ships without
+# type info, so Pyright can't see `gi` or `Gimp`. Check our code, not theirs.
+[[tool.pyright.executionEnvironments]]
+root = "gimp_plugin"
+pythonVersion = "3.14"
+reportMissingImports = "none"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]

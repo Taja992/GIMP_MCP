@@ -1,0 +1,28 @@
+# Notes
+
+How each feature works, in plain words. One heading per feature.
+
+## Contents
+
+- [Code quality tools](#code-quality-tools)
+- [GIMP plug-in](#gimp-plug-in)
+
+## Code quality tools
+
+- `ruff format` rewrites code layout into one fixed style, like CSharpier does for C#.
+- `ruff check --fix` finds likely bugs and messy code, and fixes many automatically.
+- Pyright checks type hints; it's the same engine as VS Code's red squiggles.
+- VS Code formats, fixes, and sorts imports every time a Python file is saved.
+- Rules live in `pyproject.toml`; each rule group has a comment saying why it's on.
+- The `check` skill runs everything and explains the results.
+- Pyright is relaxed for the plug-in, because GIMP's API has no type info.
+
+## GIMP plug-in
+
+- Lives in `gimp_plugin/gimp_mcp_bridge/`; the folder and `.py` file must share a name.
+- GIMP loads it from the repo because that folder is listed in Preferences → Folders → Plug-ins.
+- Runs on GIMP's own bundled Python 3.14, not our project's Python.
+- A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
+- Each command is a "procedure": a name, a function to run, menu location, and arguments.
+- Edit the code, restart GIMP, and changes take effect.
+- Currently offers one test command: Filters → Development → MCP → Say Hello.

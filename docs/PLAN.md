@@ -1,0 +1,72 @@
+# Roadmap
+
+Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
+
+## Phase 0 — Groundwork & API verification
+- [x] Project docs, CLAUDE.md, `.claude/` setup
+- [x] `pyproject.toml` with dev tools (ruff, pyright, pytest); runtime deps get added when first needed
+- [ ] `git init` (owner)
+- [x] Locate GIMP 3.2 install + bundled Python version; record in CLAUDE.md
+- [x] Lint/format tooling (ruff format + ruff check --fix, type checker, editor format-on-save)
+- [x] Hello-world GIMP 3.2 Python plug-in registers and shows in menu (proves install path + API) — confirmed: GIMP 3.2.6, Python 3.14.7
+- [ ] Verify against 3.2: `Gimp.DrawableFilter` usage, PDB config API, export procedure names (`file-png-export`?), GLib io watch inside a plug-in
+
+## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
+- [ ] Bridge: persistent plug-in (menu item "Start MCP Bridge" + optional autostart), TCP server on main loop
+- [ ] Wire protocol v1 (see ARCHITECTURE.md): `ping`, `execute_python`, `get_version`
+- [ ] Server: `bridge_client.py` with connect/reconnect/timeout, FastMCP `server.py`
+- [ ] Tools: `ping_gimp`, `execute_python`
+- [ ] Mock bridge for tests
+- [ ] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch
+- [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
+- [ ] Claude Desktop config snippet in README
+
+## Phase 2 — The eyes (goal: full loop works end-to-end)
+- [ ] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid
+- [ ] `get_image_state()` → JSON: images, size, layers (name, offsets, size, opacity, mode, visible), selection bounds, fg/bg colors
+- [ ] `get_layer_preview(layer)`
+- [ ] Loop prompt (`create_and_refine`) with critique rubric + max iterations
+
+## Phase 3 — Core toolset
+Shared:
+- [ ] `create_canvas`, `open_image`, `export_image`, `list_images`, `set_active_image`
+- [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
+- [ ] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color`
+- [ ] Draw: `fill` (fg/bg/pattern/color), `draw_shape`, `draw_gradient`, `stroke_path`
+- [ ] Text: `add_text` (font, size, color, alignment, box)
+- [ ] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas`
+- [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)
+- [ ] Filters: `apply_filter(name, params)` over a curated GEGL whitelist (blur, noise, emboss, etc.)
+- [ ] All mutating tools wrapped in undo groups
+
+Textures (Blender):
+- [ ] `make_seamless` + `get_tiled_preview(tiles=2|3)` so the model can spot seams
+- [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
+- [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — verify normal-map availability in 3.2
+- [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
+
+Logo/brand:
+- [ ] Paths: create from points, stroke/fill, export paths to SVG
+- [ ] `export_variants` (sizes list, transparent bg, favicon sizes)
+- [ ] Palette tools: set/apply named brand palette
+
+## Phase 4 — Discovery, safety, robustness
+- [ ] `search_procedures(query)`, `describe_procedure(name)`, `call_procedure(name, args)`
+- [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
+- [ ] `undo(steps)` / `redo(steps)`
+- [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
+- [ ] Config (env vars): port, host, preview max size, allow_python, timeout
+- [ ] Structured error taxonomy + hints
+
+## Phase 5 — Knowledge & multi-client
+- [ ] MCP resources: GIMP 3 Python cheatsheet, filter catalog, texture workflow guide, logo workflow guide
+- [ ] Prompts: `make_texture`, `edit_photo`, `design_logo`
+- [ ] "Lite" tool profile for local models (fewer tools, smaller previews) via `GIMP_MCP_PROFILE=lite`
+- [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
+- [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI) or a tiny bundled agent loop script
+- [ ] README: install, client configs, troubleshooting
+
+## Later / ideas
+- Optional image-generation hand-off (e.g. Qwen-Image / ComfyUI) → open result in GIMP for editing
+- Blender bridge: push textures straight onto a material
+- Eval set: fixed briefs + rubric to compare models/tool designs
