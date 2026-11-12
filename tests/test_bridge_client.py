@@ -1,8 +1,7 @@
 import asyncio
-import socket
 
 import pytest
-from mock_bridge import JsonDict, MockBridge
+from mock_bridge import JsonDict, MockBridge, free_port
 
 from gimp_mcp.bridge_client import (
     BridgeClient,
@@ -11,12 +10,7 @@ from gimp_mcp.bridge_client import (
     BridgeTimeoutError,
 )
 
-
-def free_port() -> int:
-    """Find a port that nothing is listening on."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+pytestmark = pytest.mark.anyio  # run every async test in this file with anyio
 
 
 async def test_ping_returns_the_bridge_reply(bridge: MockBridge, client: BridgeClient):

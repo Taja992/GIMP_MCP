@@ -9,6 +9,7 @@ How each feature works, in plain words. One heading per feature.
 - [GIMP API check](#gimp-api-check)
 - [Talks to GIMP (the bridge)](#talks-to-gimp-the-bridge)
 - [Server talks to the bridge](#server-talks-to-the-bridge)
+- [MCP server](#mcp-server)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
@@ -16,6 +17,7 @@ How each feature works, in plain words. One heading per feature.
 - `ruff format` rewrites code layout into one fixed style, like CSharpier does for C#.
 - `ruff check --fix` finds likely bugs and messy code, and fixes many automatically.
 - Pyright checks type hints; it's the same engine as VS Code's red squiggles.
+- Pyright also warns about deprecated code, which VS Code only shows as faint struck-through text.
 - VS Code formats, fixes, and sorts imports every time a Python file is saved.
 - Rules live in `pyproject.toml`; each rule group has a comment saying why it's on.
 - The `check` skill runs everything and explains the results.
@@ -60,9 +62,22 @@ How each feature works, in plain words. One heading per feature.
 - Connecting gives up after 3 s; waiting for a reply gives up after 30 s (adjustable per call).
 - Connection problems raise errors with a `hint` saying what to do; GIMP's own error replies are returned as data.
 
+## MCP server
+
+- `uv run gimp-mcp` starts it; the LLM client launches this and talks MCP over stdin/stdout.
+- Built on the `mcp` library's `MCPServer` (called FastMCP in older versions and tutorials).
+- `@server.tool()` turns an async function into a tool; its docstring is what the model reads.
+- A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
+- Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
+- Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
+- `GIMP_MCP_PORT` changes the bridge port (default 10008).
+- `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
+
 ## Tests without GIMP
 
 - `tests/mock_bridge.py` is a fake bridge: a real TCP server on a free port with canned replies.
 - Each test can swap in its own reply function: slow, hang up, wrong id.
 - `conftest.py` holds shared fixtures, like xUnit fixtures, injected by parameter name.
+- Async tests run with anyio's pytest plugin; each test file opts in with `pytestmark = pytest.mark.anyio`.
+- Server tests use the SDK's in-memory `Client(server)`: real MCP calls, no subprocess.
 - Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.

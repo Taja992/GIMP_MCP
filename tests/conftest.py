@@ -9,6 +9,16 @@ from gimp_mcp.bridge_client import BridgeClient
 
 
 @pytest.fixture
+def anyio_backend() -> str:
+    """Run async tests on asyncio, the same event loop the real server uses.
+
+    anyio's pytest plugin (installed with mcp) reads this fixture. Test files opt in
+    with `pytestmark = pytest.mark.anyio`.
+    """
+    return "asyncio"
+
+
+@pytest.fixture
 async def bridge() -> AsyncIterator[MockBridge]:
     """A running mock bridge with standard replies, stopped after the test."""
     mock = MockBridge()

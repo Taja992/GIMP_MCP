@@ -4,7 +4,14 @@ version = "0.1.0"
 description = "MCP server that lets an LLM drive GIMP 3.2 and review its own work."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "mcp>=2.3.0,<3",
+]
+
+# Console commands created on install, like a console app's Main.
+# `uv run gimp-mcp` calls main() in src/gimp_mcp/server.py.
+[project.scripts]
+gimp-mcp = "gimp_mcp.server:main"
 
 # How to build our code into an installable package (like a .csproj producing
 # an assembly). uv's own builder finds the package in src/gimp_mcp/ by itself.
@@ -14,9 +21,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mcp[cli]>=2.3.0,<3",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
-    "pytest-asyncio>=1.4.1.post1",
     "ruff>=0.17.4",
 ]
 
@@ -66,6 +73,7 @@ convention = "google" # "Args:" / "Returns:" style docstrings
 [tool.pyright]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
+reportDeprecated = "warning" # VS Code only shows these as faint hints; make the CLI say so too
 exclude = [".venv", "**/__pycache__"]
 
 # The plug-in runs on GIMP's own Python 3.14, and GIMP's API ships without
@@ -84,4 +92,3 @@ reportMissingImports = "none"
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_mode = "auto" # pytest-asyncio runs every `async def test_...` without a decorator

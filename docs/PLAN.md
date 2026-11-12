@@ -16,8 +16,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
 - [ ] Bridge: optional autostart when GIMP launches
 - [~] Wire protocol v1 (see ARCHITECTURE.md): `ping` ✓, `stop` ✓, `execute_python`, `get_version`
-- [~] Server: `bridge_client.py` with connect/reconnect/timeout ✓, FastMCP `server.py`
-- [ ] Tools: `ping_gimp`, `execute_python`
+- [x] Server: `bridge_client.py` with connect/reconnect/timeout, `server.py` (mcp 2.x `MCPServer`) + `gimp-mcp` entry point
+- [~] Tools: `ping_gimp` ✓ (mock-tested; try in Inspector against real GIMP), `execute_python`
 - [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
 - [ ] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch
 - [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
@@ -57,7 +57,7 @@ Logo/brand:
 - [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
 - [ ] `undo(steps)` / `redo(steps)`
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
-- [ ] Config (env vars): port, host, preview max size, allow_python, timeout
+- [ ] Config (env vars): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python, timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 
 ## Phase 5 — Knowledge & multi-client

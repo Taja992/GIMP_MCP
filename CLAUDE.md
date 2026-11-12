@@ -19,7 +19,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 ## Current status
 
-Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP): socket on 127.0.0.1:10008, `ping` and `stop` commands, tested headless and in the GUI. Phase 1 started: `src/gimp_mcp` is an installable package (uv_build); `bridge_client.py` (async, fresh connection per command, connect/reply timeouts, `BridgeNotConnectedError`/`BridgeTimeoutError`/`BridgeReplyError` with hints) is tested against `tests/mock_bridge.py`. Next: `server.py` (FastMCP, `mcp` dependency) + `gimp-mcp` entry point + `ping_gimp` tool. See [docs/PLAN.md](docs/PLAN.md).
+Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP): socket on 127.0.0.1:10008, `ping` and `stop` commands, tested headless and in the GUI. Phase 1 in progress: `src/gimp_mcp` is an installable package (uv_build). `bridge_client.py` (async, fresh connection per command, connect/reply timeouts, `BridgeNotConnectedError`/`BridgeTimeoutError`/`BridgeReplyError` with hints). `server.py` uses **mcp 2.x `MCPServer`** (the renamed FastMCP) with a lifespan that creates the `BridgeClient` (port from `GIMP_MCP_PORT`); tools get it via `ctx: Context[AppContext]`. First tool `ping_gimp`; `uv run gimp-mcp` verified over stdio. Tests use anyio's pytest plugin + in-memory `Client(server)` against `tests/mock_bridge.py`. Next: try `ping_gimp` against real GIMP in the MCP Inspector, then `execute_python`. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
@@ -36,7 +36,7 @@ Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP
 ## Architecture (two processes)
 
 ```
-LLM client ──stdio MCP──► src/gimp_mcp (FastMCP server, normal Python 3.11+)
+LLM client ──stdio MCP──► src/gimp_mcp (MCPServer, mcp 2.x, normal Python 3.11+)
                                └──TCP 127.0.0.1:10008, newline-delimited JSON──►
                           gimp_plugin/gimp_mcp_bridge (runs INSIDE GIMP, GIMP's bundled Python)
 ```
@@ -56,7 +56,7 @@ LLM client ──stdio MCP──► src/gimp_mcp (FastMCP server, normal Python 
 
 ```
 uv sync                                  # install deps
-uv run gimp-mcp                          # run MCP server (stdio)
+uv run gimp-mcp                          # run MCP server (stdio); bridge port: GIMP_MCP_PORT (default 10008)
 uv run pytest                            # tests (use mock bridge; no GIMP needed)
 uv run ruff format .                     # auto-format (like CSharpier)
 uv run ruff check --fix .                # lint + auto-fix (rules + reasons in pyproject.toml)

@@ -6,10 +6,19 @@ against GIMP. Only the replies are fake.
 
 import asyncio
 import json
+import socket
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 JsonDict = dict[str, Any]
+
+
+def free_port() -> int:
+    """Find a port that nothing is listening on (for "bridge not running" tests)."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
 
 # Given a request, return the raw reply line (without the newline),
 # or None to hang up without replying.

@@ -5,7 +5,7 @@
 ```
 ┌──────────────┐ stdio MCP ┌──────────────────────┐ TCP 127.0.0.1:10008 ┌────────────────────────┐
 │ LLM client   │◄─────────►│ gimp_mcp server      │◄───────────────────►│ gimp_mcp_bridge plug-in│
-│ Claude       │           │ (uv, FastMCP)        │  NDJSON req/resp    │ (inside GIMP 3.2)      │
+│ Claude       │           │ (uv, MCPServer)      │  NDJSON req/resp    │ (inside GIMP 3.2)      │
 │ Desktop /    │           │ tools, validation,   │                     │ executes Gimp/PDB/GEGL │
 │ LM Studio /… │           │ image post-process   │                     │ on GIMP main loop      │
 └──────────────┘           └──────────────────────┘                     └────────────────────────┘
@@ -19,7 +19,7 @@ GIMP plug-ins run on GIMP's bundled interpreter with GIMP's lifecycle and no pip
 ```
 gimp_plugin/gimp_mcp_bridge/gimp_mcp_bridge.py   # bridge (stdlib + gi only)
 src/gimp_mcp/
-  server.py          # FastMCP app, registers tools/resources/prompts
+  server.py          # MCPServer app (mcp 2.x; FastMCP's new name), lifespan, tools/resources/prompts
   bridge_client.py   # TCP client, framing, timeouts, reconnect
   config.py          # env-var config
   imaging.py         # downscale, grid overlay, tiling, side-by-side (Pillow)
