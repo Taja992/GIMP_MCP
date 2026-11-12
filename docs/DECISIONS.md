@@ -11,4 +11,6 @@ Short log of non-obvious choices. Newest at bottom. Format: date — decision �
 - 2026-11-12 — Install the plug-in the standard GIMP way (no custom installer) — GIMP docs and popular plug-ins (e.g. Batcher) use "put the folder in plug-ins, restart"; dev adds the repo folder via Preferences → Folders → Plug-ins; public gets a release zip.
 - 2026-11-12 — Pyright relaxed for `gimp_plugin/` (missing imports off) — GIMP's API ships only as a binary typelib, no type info; Ruff still lints it fully, real proof is running it in GIMP.
 - 2026-11-12 — Verify GIMP APIs with a re-runnable headless script (`experiments/verify_gimp_api.py`) and record results in `docs/GIMP_API.md` — models (and people) mix up GIMP 2/3 APIs; a script proves it and catches breakage after GIMP updates.
+- 2026-11-12 — Bridge waits with a blocking `select()` loop in the run function, not a GLib main loop or timer — copies GIMP's own Script-Fu Server; wakes instantly, no idle CPU, one thread so GIMP calls are safe; `GLib.io_add_watch` is unreliable for sockets on Windows. Replaces the earlier "GLib.io_add_watch" plan.
+- 2026-11-12 — Bridge has a `stop` command — restart the bridge without restarting GIMP.
 - 2026-11-12 — Export via `Gimp.file_save` by default; use `file-png-export` only when PNG options are needed — simplest call, format follows the extension.

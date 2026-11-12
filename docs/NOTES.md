@@ -7,6 +7,7 @@ How each feature works, in plain words. One heading per feature.
 - [Code quality tools](#code-quality-tools)
 - [GIMP plug-in](#gimp-plug-in)
 - [GIMP API check](#gimp-api-check)
+- [Talks to GIMP (the bridge)](#talks-to-gimp-the-bridge)
 
 ## Code quality tools
 
@@ -26,7 +27,7 @@ How each feature works, in plain words. One heading per feature.
 - A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
 - Each command is a "procedure": a name, a function to run, menu location, and arguments.
 - Edit the code, restart GIMP, and changes take effect.
-- Currently offers one test command: Filters → Development → MCP → Say Hello.
+- Offers one menu item: Filters → Development → MCP → Start Bridge.
 
 ## GIMP API check
 
@@ -36,3 +37,14 @@ How each feature works, in plain words. One heading per feature.
 - Export uses `Gimp.file_save`; the format comes from the file extension.
 - Prints PASS/FAIL per check and saves a test PNG to `experiments/out/`.
 - Re-run it after updating GIMP; verified patterns are written up in `docs/GIMP_API.md`.
+
+## Talks to GIMP (the bridge)
+
+- "Start Bridge" opens a socket on 127.0.0.1:10008, reachable only from this computer.
+- Messages are one JSON object per line; each request gets exactly one reply.
+- A blocking `select()` loop sleeps until data arrives, like GIMP's own Script-Fu Server.
+- Only the plug-in's process waits; GIMP's window stays usable.
+- Commands are looked up in a dictionary of handlers; unknown ones get a helpful error.
+- Every failure becomes an error reply, so bad input never crashes the bridge.
+- `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
+- `experiments/ping_bridge.py` sends a command and prints the reply.

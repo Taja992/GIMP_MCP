@@ -18,9 +18,10 @@ Call `Gegl.init(None)` once before using GEGL directly (e.g. `Gegl.has_operation
 
 ```python
 image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)
-layer = Gimp.Layer.new(image, "Background", 256, 256,
-                       Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL)
-image.insert_layer(layer, None, 0)   # parent=None (top level), position 0 (top)
+layer = Gimp.Layer.new(
+    image, "Background", 256, 256, Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+)
+image.insert_layer(layer, None, 0)  # parent=None (top level), position 0 (top)
 layer.fill(Gimp.FillType.WHITE)
 ```
 
@@ -29,10 +30,10 @@ layer.fill(Gimp.FillType.WHITE)
 ```python
 procedure = Gimp.get_pdb().lookup_procedure("gimp-drawable-edit-fill")  # None if missing
 config = procedure.create_config()
-config.set_property("drawable", layer)            # argument names use dashes
+config.set_property("drawable", layer)  # argument names use dashes
 config.set_property("fill-type", Gimp.FillType.FOREGROUND)
 result = procedure.run(config)
-status = result.index(0)                          # index 0 is always the status
+status = result.index(0)  # index 0 is always the status
 assert status == Gimp.PDBStatusType.SUCCESS
 ```
 
@@ -44,7 +45,7 @@ assert status == Gimp.PDBStatusType.SUCCESS
 ```python
 image.select_rectangle(Gimp.ChannelOps.REPLACE, x, y, width, height)
 Gimp.Selection.none(image)
-Gimp.context_set_foreground(Gegl.Color.new("red"))   # colors are Gegl.Color
+Gimp.context_set_foreground(Gegl.Color.new("red"))  # colors are Gegl.Color
 ```
 
 Fills and filters only affect the selection when one exists.
@@ -56,7 +57,7 @@ blur = Gimp.DrawableFilter.new(layer, "gegl:gaussian-blur", "Blur")
 config = blur.get_config()
 config.set_property("std-dev-x", 12.0)
 config.set_property("std-dev-y", 12.0)
-layer.merge_filter(blur)    # bake in permanently; append_filter keeps it editable
+layer.merge_filter(blur)  # bake in permanently; append_filter keeps it editable
 ```
 
 Confirmed available: `gegl:gaussian-blur`, `gegl:tile-seamless`, `gegl:normal-map`, `gegl:perlin-noise`, `gegl:simplex-noise`, `gegl:cell-noise`, `gegl:plasma`. Check others with `Gegl.has_operation(name)`.
@@ -75,6 +76,26 @@ With options, the PNG procedure is **`file-png-export`** (not 2.10's `file-png-s
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).
+
+## Long-running plug-in with a socket
+
+Verified with the bridge plug-in. Same pattern as GIMP's own Script-Fu Server:
+
+- The procedure's run function simply **doesn't return** until it's told to stop.
+- Inside, a blocking `select.select([listener, *clients], [], [])` loop sleeps until a socket has data, then handles it on the same thread. GIMP calls (`Gimp.version()`, `Gimp.get_images()`) work from there.
+- This blocks only the plug-in's process; GIMP's window stays usable.
+- No GLib main loop needed (that's only for plug-ins with their own dialogs). `GLib.io_add_watch` is avoided: unreliable for sockets on Windows.
+- `socket.create_server(("127.0.0.1", port))` raises `OSError` if the port is taken (e.g. bridge already running).
+- `Gimp.message(...)` shows a message in GIMP (in batch mode it prints as a warning).
+
+Run a procedure from batch mode (e.g. to test the bridge headless):
+
+```python
+p = Gimp.get_pdb().lookup_procedure("python-fu-mcp-start-bridge")
+c = p.create_config()
+c.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)
+p.run(c)
+```
 
 ## Running code headless (batch mode)
 

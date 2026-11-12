@@ -49,7 +49,9 @@ Error:
 ```
 
 - Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
-- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error.
+- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Any exception becomes an error reply (type = exception class name); the bridge never crashes on bad input.
+- `stop` is a bridge-control command (handled by the server, not `HANDLERS`): replies, then the plug-in exits cleanly.
+- The bridge waits with a blocking `select()` loop on one thread (same pattern as GIMP's Script-Fu Server). Multiple clients can connect; requests are handled one at a time.
 - Every mutating handler: undo group around the work, `Gimp.displays_flush()` after.
 - Default timeout 30s (filters on large images can be slow); configurable per call.
 

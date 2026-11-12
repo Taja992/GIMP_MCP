@@ -10,11 +10,12 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Lint/format tooling (ruff format + ruff check --fix, type checker, editor format-on-save)
 - [x] Hello-world GIMP 3.2 Python plug-in registers and shows in menu (proves install path + API) — confirmed: GIMP 3.2.6, Python 3.14.7
 - [x] Verify against 3.2: PDB config API, `Gimp.DrawableFilter`, export (`file-png-export`), needed GEGL ops — see [GIMP_API.md](GIMP_API.md)
-- [ ] Verify: plug-in stays running with a socket on the GLib main loop without freezing GIMP
+- [x] Verify: plug-in stays running with a socket (blocking `select()` loop) — tested headless; confirm GIMP window stays usable
 
 ## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
-- [ ] Bridge: persistent plug-in (menu item "Start MCP Bridge" + optional autostart), TCP server on main loop
-- [ ] Wire protocol v1 (see ARCHITECTURE.md): `ping`, `execute_python`, `get_version`
+- [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
+- [ ] Bridge: optional autostart when GIMP launches
+- [~] Wire protocol v1 (see ARCHITECTURE.md): `ping` ✓, `stop` ✓, `execute_python`, `get_version`
 - [ ] Server: `bridge_client.py` with connect/reconnect/timeout, FastMCP `server.py`
 - [ ] Tools: `ping_gimp`, `execute_python`
 - [ ] Mock bridge for tests

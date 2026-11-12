@@ -19,7 +19,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 ## Current status
 
-Phase 0 — hello-world plug-in works; image API verified headless (PDB, DrawableFilter, export, GEGL ops → [docs/GIMP_API.md](docs/GIMP_API.md)). Next: verify a socket on the GLib main loop inside a running plug-in, then Phase 1. See [docs/PLAN.md](docs/PLAN.md).
+Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP): socket on 127.0.0.1:10008, `ping` and `stop` commands, tested headless with `experiments/ping_bridge.py`; owner to confirm GIMP's window stays usable while it runs. Next: Phase 1 — start the MCP server package (`src/gimp_mcp`). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
@@ -69,7 +69,7 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 
 - Use GIMP 3 API: `gi.require_version('Gimp', '3.0'); from gi.repository import Gimp, GLib, Gegl`. **Never** `gimpfu`, `pdb.gimp_*` or GIMP 2.10 idioms.
 - Plug-in = subclass of `Gimp.PlugIn` + `Gimp.main(...)`. File needs a shebang and must be executable-registered by GIMP.
-- **All GIMP calls on GIMP's main thread.** Socket handling goes through `GLib.io_add_watch` / main-loop sources, never a worker thread touching Gimp objects.
+- **All GIMP calls on the plug-in's one thread.** The bridge waits with a blocking `select()` loop inside the run function (like GIMP's Script-Fu Server) — no worker threads touching Gimp objects, no `GLib.io_add_watch` (unreliable for sockets on Windows).
 - PDB calls: `Gimp.get_pdb().lookup_procedure(name)` → `create_config()` → `config.set_property(...)` → `proc.run(config)`. Prefer direct API objects (`Gimp.Image`, `Gimp.Layer`, `Gimp.Drawable`) when they exist.
 - GEGL filters on drawables: `Gimp.DrawableFilter.new(drawable, "gegl:op", name)` → `get_config().set_property(...)` → `drawable.merge_filter(f)` (verified).
 - **Verified patterns live in [docs/GIMP_API.md](docs/GIMP_API.md)** — check there first; add to it (and to `experiments/verify_gimp_api.py`) when verifying something new.
