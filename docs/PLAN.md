@@ -10,7 +10,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Lint/format tooling (ruff format + ruff check --fix, type checker, editor format-on-save)
 - [x] Hello-world GIMP 3.2 Python plug-in registers and shows in menu (proves install path + API) — confirmed: GIMP 3.2.6, Python 3.14.7
 - [x] Verify against 3.2: PDB config API, `Gimp.DrawableFilter`, export (`file-png-export`), needed GEGL ops — see [GIMP_API.md](GIMP_API.md)
-- [x] Verify: plug-in stays running with a socket (blocking `select()` loop) — tested headless; confirm GIMP window stays usable
+- [x] Verify: plug-in stays running with a socket (blocking `select()` loop) — tested headless and in GUI: GIMP stays usable, quits cleanly
 
 ## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
 - [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
@@ -58,7 +58,7 @@ Logo/brand:
 - [ ] `undo(steps)` / `redo(steps)`
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
 - [ ] Config (env vars): port, host, preview max size, allow_python, timeout
-- [ ] Structured error taxonomy + hints
+- [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 
 ## Phase 5 — Knowledge & multi-client
 - [ ] MCP resources: GIMP 3 Python cheatsheet, filter catalog, texture workflow guide, logo workflow guide

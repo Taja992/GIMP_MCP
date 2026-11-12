@@ -83,7 +83,7 @@ Verified with the bridge plug-in. Same pattern as GIMP's own Script-Fu Server:
 
 - The procedure's run function simply **doesn't return** until it's told to stop.
 - Inside, a blocking `select.select([listener, *clients], [], [])` loop sleeps until a socket has data, then handles it on the same thread. GIMP calls (`Gimp.version()`, `Gimp.get_images()`) work from there.
-- This blocks only the plug-in's process; GIMP's window stays usable.
+- This blocks only the plug-in's process; GIMP's window stays usable, and quitting GIMP while it runs is clean (tested in the GUI).
 - No GLib main loop needed (that's only for plug-ins with their own dialogs). `GLib.io_add_watch` is avoided: unreliable for sockets on Windows.
 - `socket.create_server(("127.0.0.1", port))` raises `OSError` if the port is taken (e.g. bridge already running).
 - `Gimp.message(...)` shows a message in GIMP (in batch mode it prints as a warning).
