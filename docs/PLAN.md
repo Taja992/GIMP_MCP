@@ -20,7 +20,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Tools: `ping_gimp` (verified in MCP Inspector against GUI GIMP), `execute_python` (verified end to end over stdio against headless GIMP; `GIMP_MCP_ALLOW_PYTHON` switch)
 - [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
 - [x] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch (protocol differs → warning; only version differs → note; tests keep both sides in sync)
-- [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
+- [x] README install steps: `uv sync`, point GIMP at the repo's `gimp_plugin` folder (Preferences → Folders → Plug-ins); plug-in marked executable in git for Linux/macOS
 - [x] Client setup: README says where each app's config is (Claude Desktop, LM Studio); full example in `examples/mcp_config.json` (verified launching as written)
 - [ ] Claude Desktop draws a red square from a prompt (the Phase 1 goal)
 
@@ -70,6 +70,7 @@ Logo/brand:
 - [ ] README: install, client configs, troubleshooting
 
 ## Later / ideas
+- Release zip of `gimp_mcp_bridge/` — once the server can be installed without the repo (e.g. published, run with `uvx`); until then the repo-folder route keeps plug-in and server in step
 - Optional image-generation hand-off (e.g. Qwen-Image / ComfyUI) → open result in GIMP for editing
 - Blender bridge: push textures straight onto a material
 - Eval set: fixed briefs + rubric to compare models/tool designs

@@ -29,7 +29,7 @@ How each feature works, in plain words. One heading per feature.
 ## GIMP plug-in
 
 - Lives in `gimp_plugin/gimp_mcp_bridge/`; the folder and `.py` file must share a name.
-- GIMP loads it from the repo because that folder is listed in Preferences → Folders → Plug-ins.
+- GIMP loads it from the repo folder listed in Preferences → Folders → Plug-ins; users install it the same way.
 - Runs on GIMP's own bundled Python 3.14, not our project's Python.
 - A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
 - Each command is a "procedure": a name, a function to run, menu location, and arguments.

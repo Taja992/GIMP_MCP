@@ -6,6 +6,22 @@ Focus areas: seamless textures for Blender, editing existing images, logo/brand 
 
 **Status:** early development (Phase 1: connectivity). See [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Install
+
+You need:
+
+- **GIMP 3.2**
+- **uv**, which runs the server and installs what it needs ([install guide](https://docs.astral.sh/uv/getting-started/installation/))
+- **This folder** on your computer (clone it with git, or download it from the Code button)
+
+Then:
+
+1. Open a terminal in this folder and run `uv sync` once. It downloads the server's packages, so the first start from your LLM app is quick.
+2. In GIMP, open Edit → Preferences → Folders → Plug-ins. Add a new entry and choose the `gimp_plugin` folder inside this folder.
+3. Restart GIMP. You should now have Filters → Development → MCP → Start Bridge.
+
+To update later, get the latest version of this folder (for example with `git pull`). That updates the server and the GIMP plug-in together. Then restart GIMP and your LLM app.
+
 ## Connect an LLM app
 
 Each LLM app keeps its own config file listing the MCP servers it may start. You add GIMP MCP to that file once.
