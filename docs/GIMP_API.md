@@ -137,4 +137,4 @@ Verified headless on 3.2.6 with a probe plug-in that ran the real `BridgeServer`
 - Adding one is a registration change, so it needs a GIMP restart.
 - Python names in 3.2.6: `Gimp.PDBProcType` = `INTERNAL, PERSISTENT, PLUGIN, TEMPORARY`; `Gimp.Procedure.persistent_ready`; `Gimp.PlugIn.persistent_enable` / `persistent_process` (only needed to serve temporary procedures).
 
-Testing tip: set `GIMP3_DIRECTORY` to a throwaway folder before launching `gimp-console-3.exe` to run GIMP with a separate user config (own `plug-ins\` folder), leaving the real preferences untouched.
+Testing tip: the owner's GUI GIMP often has the bridge running on 10008, so headless tests must not assume that port is free. Check it first (`Get-NetTCPConnection -LocalPort 10008 -State Listen`), and for plug-in tests use a copy of the plug-in on another port (e.g. 10009). Also: set `GIMP3_DIRECTORY` to a throwaway folder before launching `gimp-console-3.exe` to run GIMP with a separate user config (own `plug-ins\` folder), leaving the real preferences untouched.
