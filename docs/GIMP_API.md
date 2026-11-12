@@ -117,3 +117,10 @@ Verified headless on 3.2.6 through the bridge:
 - `Gimp.displays_flush()` is harmless in batch mode, where there are no displays.
 - `Gimp.Display.new(image)` opens the image in a new window (verified in the GUI); GIMP stays responsive.
 - An image created without a display shows up at quit as "a stray image seems to have been left around"; call `image.delete()` when done with temporary images.
+
+## When plug-in changes take effect
+
+Verified in the GUI (GIMP open since before the edit; the new `ping` fields appeared after Start Bridge):
+
+- Every plug-in run is a fresh Python process that rereads the `.py` file, so **code changes apply on the next run** (for the bridge: `stop`, then Start Bridge).
+- GIMP caches **registration** at startup (procedure names, menu entries, arguments from `do_query_procedures` / `do_create_procedure`). Changing those needs a GIMP restart.

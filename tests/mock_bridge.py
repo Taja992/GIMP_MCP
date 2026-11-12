@@ -8,9 +8,19 @@ import asyncio
 import json
 import socket
 from collections.abc import Awaitable, Callable
+from importlib.metadata import version
 from typing import Any
 
+from gimp_mcp.bridge_client import PROTOCOL_VERSION
+
 JsonDict = dict[str, Any]
+
+# What an up-to-date plug-in answers to "ping".
+PING_RESULT: JsonDict = {
+    "pong": True,
+    "bridge_version": version("gimp-mcp"),
+    "protocol_version": PROTOCOL_VERSION,
+}
 
 
 def free_port() -> int:
@@ -28,7 +38,7 @@ ReplyFunction = Callable[[JsonDict], Awaitable[bytes | None]]
 async def standard_reply(request: JsonDict) -> bytes | None:
     """Answer like the real bridge would, with canned results."""
     if request["cmd"] == "ping":
-        reply = {"id": request["id"], "ok": True, "result": {"pong": True}}
+        reply = {"id": request["id"], "ok": True, "result": PING_RESULT}
     elif request["cmd"] == "execute_python":
         reply = {"id": request["id"], "ok": True, "result": {"output": "hi\n", "result": 42}}
     else:

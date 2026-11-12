@@ -1,7 +1,7 @@
 import asyncio
 
 import pytest
-from mock_bridge import JsonDict, MockBridge, free_port
+from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port
 
 from gimp_mcp.bridge_client import (
     BridgeClient,
@@ -17,7 +17,7 @@ async def test_ping_returns_the_bridge_reply(bridge: MockBridge, client: BridgeC
     reply = await client.send("ping")
 
     assert reply["ok"] is True
-    assert reply["result"] == {"pong": True}
+    assert reply["result"] == PING_RESULT
     assert bridge.requests == [{"id": reply["id"], "cmd": "ping", "args": {}}]
 
 

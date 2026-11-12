@@ -8,15 +8,24 @@ import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from importlib.metadata import version
 from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from gimp_mcp.bridge_client import DEFAULT_PORT, DEFAULT_TIMEOUT, BridgeClient, BridgeError
+from gimp_mcp.bridge_client import (
+    DEFAULT_PORT,
+    DEFAULT_TIMEOUT,
+    PROTOCOL_VERSION,
+    BridgeClient,
+    BridgeError,
+)
 
 JsonDict = dict[str, Any]
+
+SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed package
 
 
 @dataclass
@@ -83,15 +92,44 @@ async def call_bridge(
     return reply
 
 
+def add_version_notice(reply: JsonDict) -> None:
+    """Add a "warning" or "note" to a ping reply if the GIMP plug-in doesn't match.
+
+    Different protocol: the two can't fully work together (warning).
+    Same protocol, different version: works, but a newer release exists (note).
+    """
+    result = reply["result"]
+    bridge_protocol = result.get("protocol_version", 0)  # early plug-ins didn't send it
+    bridge_version = result.get("bridge_version", "unknown")
+    if bridge_protocol != PROTOCOL_VERSION:
+        older = "GIMP plug-in" if bridge_protocol < PROTOCOL_VERSION else "MCP server"
+        reply["warning"] = (
+            f"The {older} is outdated (plug-in protocol {bridge_protocol}, server protocol"
+            f" {PROTOCOL_VERSION}); some tools will fail. Tell the user to update the {older},"
+            " then restart GIMP and the LLM app."
+        )
+    elif bridge_version != SERVER_VERSION:
+        reply["note"] = (
+            f"GIMP plug-in version {bridge_version} differs from server version"
+            f" {SERVER_VERSION}. Everything works; the user can update the older one when"
+            " convenient."
+        )
+
+
 @server.tool()
 async def ping_gimp(ctx: Context[AppContext]) -> JsonDict:
     """Check that GIMP is running and reachable. Call this first.
 
-    Returns {"ok": true, "result": {"pong": true, "gimp_version": "3.2.6",
-    "python_version": ..., "open_images": 0}} when connected. If not, returns
+    Returns {"ok": true, "result": {"pong": true, "bridge_version": ...,
+    "gimp_version": "3.2.6", "open_images": 0, ...}} when connected, plus a
+    "warning" (tools will fail) or "note" if the GIMP plug-in and server don't
+    match; pass those on to the user. If not connected, returns
     {"ok": false, "error": {...}} whose "hint" says what the user must do.
     """
-    return await call_bridge(ctx, "ping")
+    reply = await call_bridge(ctx, "ping")
+    if reply["ok"]:
+        add_version_notice(reply)
+    return reply
 
 
 @server.tool()

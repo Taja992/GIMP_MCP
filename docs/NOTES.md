@@ -12,6 +12,7 @@ How each feature works, in plain words. One heading per feature.
 - [Server talks to the bridge](#server-talks-to-the-bridge)
 - [MCP server](#mcp-server)
 - [Connect an LLM app](#connect-an-llm-app)
+- [Version check](#version-check)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
@@ -32,7 +33,7 @@ How each feature works, in plain words. One heading per feature.
 - Runs on GIMP's own bundled Python 3.14, not our project's Python.
 - A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
 - Each command is a "procedure": a name, a function to run, menu location, and arguments.
-- Edit the code, restart GIMP, and changes take effect.
+- Code edits apply when the bridge is restarted; new menu items or procedures need a GIMP restart.
 - Offers one menu item: Filters → Development → MCP → Start Bridge.
 
 ## GIMP API check
@@ -93,6 +94,15 @@ How each feature works, in plain words. One heading per feature.
 - Copy `examples/mcp_config.json` in, change the folder path, then fully restart the app.
 - The app starts our server itself with `uv --directory <repo> run gimp-mcp`.
 - Settings go in that config's `"env"` block; there's no `.env` file.
+
+## Version check
+
+- The plug-in and server update separately; GIMP may still run an old plug-in.
+- `ping` reports the plug-in's version and its protocol number.
+- Protocol number differs: `ping_gimp` adds a warning, because some tools will fail.
+- Only the version differs: a gentle note; everything still works.
+- The protocol number goes up whenever bridge commands or their arguments change.
+- Tests fail if the plug-in's numbers drift from the server's or from `pyproject.toml`.
 
 ## Tests without GIMP
 

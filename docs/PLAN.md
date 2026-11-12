@@ -15,11 +15,11 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
 - [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
 - [ ] Bridge: optional autostart when GIMP launches
-- [~] Wire protocol v1 (see ARCHITECTURE.md): `ping` ✓, `stop` ✓, `execute_python` ✓ (tested headless), `get_version`
+- [x] Wire protocol v1 (see ARCHITECTURE.md): `ping` (also reports versions; replaces a separate `get_version`), `stop`, `execute_python`
 - [x] Server: `bridge_client.py` with connect/reconnect/timeout, `server.py` (mcp 2.x `MCPServer`) + `gimp-mcp` entry point
 - [x] Tools: `ping_gimp` (verified in MCP Inspector against GUI GIMP), `execute_python` (verified end to end over stdio against headless GIMP; `GIMP_MCP_ALLOW_PYTHON` switch)
 - [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
-- [ ] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch
+- [x] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch (protocol differs → warning; only version differs → note; tests keep both sides in sync)
 - [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
 - [x] Client setup: README says where each app's config is (Claude Desktop, LM Studio); full example in `examples/mcp_config.json` (verified launching as written)
 - [ ] Claude Desktop draws a red square from a prompt (the Phase 1 goal)

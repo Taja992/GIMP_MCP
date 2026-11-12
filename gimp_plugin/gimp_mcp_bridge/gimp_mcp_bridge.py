@@ -30,6 +30,10 @@ HOST = "127.0.0.1"  # this computer only; never reachable from the network
 PORT = 10008
 START_PROCEDURE = "python-fu-mcp-start-bridge"
 
+# Reported by "ping" so the server can tell if this plug-in is out of date.
+BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
+PROTOCOL_VERSION = 1  # bump when commands or their arguments change (server checks)
+
 JsonDict = dict[str, Any]
 
 
@@ -51,6 +55,8 @@ def handle_ping(args: JsonDict) -> JsonDict:
     """Answer a health check, calling GIMP to prove the API works from here."""
     return {
         "pong": True,
+        "bridge_version": BRIDGE_VERSION,
+        "protocol_version": PROTOCOL_VERSION,
         "gimp_version": Gimp.version(),
         "python_version": platform.python_version(),
         "open_images": len(Gimp.get_images()),

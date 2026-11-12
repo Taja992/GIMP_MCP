@@ -1,8 +1,9 @@
+import json
 from collections.abc import AsyncIterator
 
 import pytest
 from mcp import Client
-from mock_bridge import MockBridge, free_port
+from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port
 
 from gimp_mcp.server import server
 
@@ -29,7 +30,7 @@ async def test_ping_gimp_is_listed_with_a_description(mcp_client: Client):
 async def test_ping_gimp_returns_bridge_result(mcp_client: Client):
     result = await mcp_client.call_tool("ping_gimp", {})
 
-    assert result.structured_content == {"ok": True, "result": {"pong": True}}
+    assert result.structured_content == {"ok": True, "result": PING_RESULT}  # no warning/note
 
 
 async def test_ping_gimp_without_bridge_returns_error_with_hint(monkeypatch: pytest.MonkeyPatch):
@@ -74,3 +75,48 @@ async def test_execute_python_can_be_turned_off(
     assert result.structured_content["error"]["type"] == "PythonDisabled"
     assert "GIMP_MCP_ALLOW_PYTHON" in result.structured_content["error"]["hint"]
     assert bridge.requests == []  # nothing reached GIMP
+
+
+async def ping_against_plugin(ping_result: JsonDict, monkeypatch: pytest.MonkeyPatch) -> JsonDict:
+    """Call ping_gimp against a mock plug-in that answers ping with `ping_result`."""
+
+    async def reply(request: JsonDict) -> bytes | None:
+        return json.dumps({"id": request["id"], "ok": True, "result": ping_result}).encode()
+
+    plugin = MockBridge(reply)
+    await plugin.start()
+    try:
+        monkeypatch.setenv("GIMP_MCP_PORT", str(plugin.port))
+        async with Client(server, raise_exceptions=True) as client:
+            result = await client.call_tool("ping_gimp", {})
+    finally:
+        await plugin.stop()
+    assert result.structured_content is not None
+    return result.structured_content
+
+
+async def test_ping_gimp_warns_when_plugin_protocol_is_older(monkeypatch: pytest.MonkeyPatch):
+    reply = await ping_against_plugin({**PING_RESULT, "protocol_version": 0}, monkeypatch)
+
+    assert reply["ok"] is True
+    assert "GIMP plug-in is outdated" in reply["warning"]
+    assert "note" not in reply
+
+
+async def test_ping_gimp_warns_when_plugin_sends_no_protocol(monkeypatch: pytest.MonkeyPatch):
+    reply = await ping_against_plugin({"pong": True}, monkeypatch)  # a plug-in from before this
+
+    assert "GIMP plug-in is outdated" in reply["warning"]
+
+
+async def test_ping_gimp_warns_when_server_protocol_is_older(monkeypatch: pytest.MonkeyPatch):
+    reply = await ping_against_plugin({**PING_RESULT, "protocol_version": 999}, monkeypatch)
+
+    assert "MCP server is outdated" in reply["warning"]
+
+
+async def test_ping_gimp_notes_when_only_version_differs(monkeypatch: pytest.MonkeyPatch):
+    reply = await ping_against_plugin({**PING_RESULT, "bridge_version": "0.0.9"}, monkeypatch)
+
+    assert "0.0.9" in reply["note"]
+    assert "warning" not in reply
