@@ -16,9 +16,9 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
 - [ ] Bridge: optional autostart when GIMP launches
 - [~] Wire protocol v1 (see ARCHITECTURE.md): `ping` ✓, `stop` ✓, `execute_python`, `get_version`
-- [ ] Server: `bridge_client.py` with connect/reconnect/timeout, FastMCP `server.py`
+- [~] Server: `bridge_client.py` with connect/reconnect/timeout ✓, FastMCP `server.py`
 - [ ] Tools: `ping_gimp`, `execute_python`
-- [ ] Mock bridge for tests
+- [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
 - [ ] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch
 - [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
 - [ ] Claude Desktop config snippet in README

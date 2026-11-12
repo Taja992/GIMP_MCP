@@ -19,7 +19,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 ## Current status
 
-Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP): socket on 127.0.0.1:10008, `ping` and `stop` commands, tested headless with `experiments/ping_bridge.py` and in the GUI (GIMP stays usable, quits cleanly with the bridge running). Next: Phase 1 — start the MCP server package (`src/gimp_mcp`): package skeleton + `bridge_client.py` + mock-bridge test. See [docs/PLAN.md](docs/PLAN.md).
+Phase 0 done. Bridge plug-in has "Start Bridge" (Filters → Development → MCP): socket on 127.0.0.1:10008, `ping` and `stop` commands, tested headless and in the GUI. Phase 1 started: `src/gimp_mcp` is an installable package (uv_build); `bridge_client.py` (async, fresh connection per command, connect/reply timeouts, `BridgeNotConnectedError`/`BridgeTimeoutError`/`BridgeReplyError` with hints) is tested against `tests/mock_bridge.py`. Next: `server.py` (FastMCP, `mcp` dependency) + `gimp-mcp` entry point + `ping_gimp` tool. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

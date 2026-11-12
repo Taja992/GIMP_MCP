@@ -6,10 +6,17 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
+# How to build our code into an installable package (like a .csproj producing
+# an assembly). uv's own builder finds the package in src/gimp_mcp/ by itself.
+[build-system]
+requires = ["uv_build>=0.11.13,<0.12"]
+build-backend = "uv_build"
+
 [dependency-groups]
 dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1.post1",
     "ruff>=0.17.4",
 ]
 
@@ -77,3 +84,4 @@ reportMissingImports = "none"
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto" # pytest-asyncio runs every `async def test_...` without a decorator

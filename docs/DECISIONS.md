@@ -14,3 +14,6 @@ Short log of non-obvious choices. Newest at bottom. Format: date — decision �
 - 2026-11-12 — Bridge waits with a blocking `select()` loop in the run function, not a GLib main loop or timer — copies GIMP's own Script-Fu Server; wakes instantly, no idle CPU, one thread so GIMP calls are safe; `GLib.io_add_watch` is unreliable for sockets on Windows. Replaces the earlier "GLib.io_add_watch" plan.
 - 2026-11-12 — Bridge has a `stop` command — restart the bridge without restarting GIMP.
 - 2026-11-12 — Export via `Gimp.file_save` by default; use `file-png-export` only when PNG options are needed — simplest call, format follows the extension.
+- 2026-11-12 — Bridge client is async (asyncio) — FastMCP is async; a slow GIMP command must not freeze the server.
+- 2026-11-12 — New TCP connection per bridge command, no retries — nothing goes stale after a GIMP restart, so "reconnect" is automatic; never retrying means a command can't run twice. Localhost connect cost is negligible.
+- 2026-11-12 — Bridge client raises exceptions for connection problems but returns `ok: false` replies as data — a failing GIMP command is a normal answer; only a broken link is exceptional. The server layer turns exceptions into structured errors.

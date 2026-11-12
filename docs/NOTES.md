@@ -8,6 +8,8 @@ How each feature works, in plain words. One heading per feature.
 - [GIMP plug-in](#gimp-plug-in)
 - [GIMP API check](#gimp-api-check)
 - [Talks to GIMP (the bridge)](#talks-to-gimp-the-bridge)
+- [Server talks to the bridge](#server-talks-to-the-bridge)
+- [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
 
@@ -48,3 +50,19 @@ How each feature works, in plain words. One heading per feature.
 - Every failure becomes an error reply, so bad input never crashes the bridge.
 - `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
 - `experiments/ping_bridge.py` sends a command and prints the reply.
+
+## Server talks to the bridge
+
+- `BridgeClient.send("ping")` opens a fresh connection, sends one line, reads one reply, closes.
+- Fresh connections mean a GIMP restart needs no reconnect logic; the next call just works.
+- Commands are never retried, so an edit can't accidentally happen twice.
+- It's async (like C# `async Task`), so a slow GIMP filter doesn't freeze the server.
+- Connecting gives up after 3 s; waiting for a reply gives up after 30 s (adjustable per call).
+- Connection problems raise errors with a `hint` saying what to do; GIMP's own error replies are returned as data.
+
+## Tests without GIMP
+
+- `tests/mock_bridge.py` is a fake bridge: a real TCP server on a free port with canned replies.
+- Each test can swap in its own reply function: slow, hang up, wrong id.
+- `conftest.py` holds shared fixtures, like xUnit fixtures, injected by parameter name.
+- Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.
