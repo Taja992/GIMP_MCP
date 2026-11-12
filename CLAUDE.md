@@ -15,7 +15,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 - **Ask real choices** with the AskUserQuestion menu in plain words, recommended option first. No lettered/numbered text lists of questions.
 - The owner wants to be able to **explain this code to others later** — favor clear, conventional code over clever code.
 - Leave changes uncommitted; suggest a commit message. The owner commits.
-- Skills: `next-step` (guided build step), `check` (format/lint/types/tests), `explain` (walk through code), `add-tool`.
+- Skills: `next-step` (guided build step), `check` (format/lint/types/tests), `explain` (walk through code), `add-tool`, `handoff` (wrap up and write a prompt for a fresh Claude instance).
 
 ## Current status
 
