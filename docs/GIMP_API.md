@@ -107,3 +107,13 @@ p.run(c)
 ```
 
 `print()` output shows in the terminal.
+
+## Running code sent to the bridge (`execute_python`)
+
+Verified headless on 3.2.6 through the bridge:
+
+- `exec()` on the bridge's `select()` thread can call the full API (create image, layers, selection, fill, export).
+- `Gegl.Color.new("red")` works inside the plug-in without calling `Gegl.init` (GIMP has already set GEGL up).
+- `Gimp.displays_flush()` is harmless in batch mode, where there are no displays.
+- `Gimp.Display.new(image)` opens the image in a new window (verified in the GUI); GIMP stays responsive.
+- An image created without a display shows up at quit as "a stray image seems to have been left around"; call `image.delete()` when done with temporary images.

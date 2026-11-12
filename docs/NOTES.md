@@ -8,6 +8,7 @@ How each feature works, in plain words. One heading per feature.
 - [GIMP plug-in](#gimp-plug-in)
 - [GIMP API check](#gimp-api-check)
 - [Talks to GIMP (the bridge)](#talks-to-gimp-the-bridge)
+- [Runs Python inside GIMP](#runs-python-inside-gimp)
 - [Server talks to the bridge](#server-talks-to-the-bridge)
 - [MCP server](#mcp-server)
 - [Tests without GIMP](#tests-without-gimp)
@@ -16,11 +17,11 @@ How each feature works, in plain words. One heading per feature.
 
 - `ruff format` rewrites code layout into one fixed style, like CSharpier does for C#.
 - `ruff check --fix` finds likely bugs and messy code, and fixes many automatically.
-- Pyright checks type hints; it's the same engine as VS Code's red squiggles.
-- Pyright also warns about deprecated code, which VS Code only shows as faint struck-through text.
+- Pyright checks type hints (same engine as VS Code's squiggles) and warns about deprecated code.
 - VS Code formats, fixes, and sorts imports every time a Python file is saved.
 - Rules live in `pyproject.toml`; each rule group has a comment saying why it's on.
 - The `check` skill runs everything and explains the results.
+- VS Code warns if the clashing mypy or autopep8 extensions are enabled.
 - Pyright is relaxed for the plug-in, because GIMP's API has no type info.
 
 ## GIMP plug-in
@@ -51,7 +52,17 @@ How each feature works, in plain words. One heading per feature.
 - Commands are looked up in a dictionary of handlers; unknown ones get a helpful error.
 - Every failure becomes an error reply, so bad input never crashes the bridge.
 - `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
-- `experiments/ping_bridge.py` sends a command and prints the reply.
+- `experiments/ping_bridge.py` sends a command (optionally with JSON args) and prints the reply.
+
+## Runs Python inside GIMP
+
+- `execute_python` runs code sent by the model inside GIMP, with `Gimp`, `Gegl`, `GLib` ready to use.
+- Whatever the code prints comes back as `output`; a variable named `result` comes back as JSON.
+- Things JSON can't hold, like a layer object, come back as text instead of failing.
+- Errors say which line failed and what was printed before it, so the model can fix itself.
+- Calling `exit()` just reports an error; the bridge keeps running.
+- Each call starts with fresh variables; nothing carries over between calls.
+- The code should wrap edits in an undo group itself; the bridge can't know which image.
 
 ## Server talks to the bridge
 

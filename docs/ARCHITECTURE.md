@@ -49,7 +49,8 @@ Error:
 ```
 
 - Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
-- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Any exception becomes an error reply (type = exception class name); the bridge never crashes on bad input.
+- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Handlers raise `CommandError(type, message, hint)` for expected failures (e.g. `InvalidArgument`); any other exception becomes an error reply (type = exception class name). The bridge never crashes on bad input.
+- `execute_python` (`args: {"code": str}`): runs the code with `exec()` on the bridge's thread, in a fresh namespace with `Gimp`, `Gegl`, `GLib`, `Gio`, `GObject`. Returns `{"output": <printed text>, "result": <the code's `result` variable, JSON-safe>}`. Errors carry the failing line and prior output in `hint`. No automatic undo group (the code may touch any image); `Gimp.displays_flush()` runs afterwards.
 - `stop` is a bridge-control command (handled by the server, not `HANDLERS`): replies, then the plug-in exits cleanly.
 - The bridge waits with a blocking `select()` loop on one thread (same pattern as GIMP's Script-Fu Server). Multiple clients can connect; requests are handled one at a time.
 - Every mutating handler: undo group around the work, `Gimp.displays_flush()` after.

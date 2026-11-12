@@ -1,3 +1,4 @@
 {
-  "recommendations": ["charliermarsh.ruff", "ms-python.python", "ms-python.vscode-pylance"]
+  "recommendations": ["charliermarsh.ruff", "ms-python.python", "ms-python.vscode-pylance"],
+  "unwantedRecommendations": ["ms-python.mypy-type-checker", "ms-python.autopep8"]
 }

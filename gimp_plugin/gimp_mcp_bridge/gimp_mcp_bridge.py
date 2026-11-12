@@ -8,19 +8,23 @@ It waits with a blocking select() loop on one thread, like GIMP's own
 Script-Fu Server. That only blocks this plug-in's process; GIMP stays usable.
 """
 
+import contextlib
+import io
 import json
 import platform
 import select
 import socket
 import sys
+import traceback
 from collections.abc import Callable
 from typing import Any
 
 import gi
 
-# Pick which version of GIMP's API to load *before* importing it.
+# Pick which versions of GIMP's libraries to load *before* importing them.
 gi.require_version("Gimp", "3.0")
-from gi.repository import Gimp, GLib, GObject  # noqa: E402  (must follow require_version)
+gi.require_version("Gegl", "0.4")
+from gi.repository import Gegl, Gimp, Gio, GLib, GObject  # noqa: E402  (must follow require_version)
 
 HOST = "127.0.0.1"  # this computer only; never reachable from the network
 PORT = 10008
@@ -31,6 +35,16 @@ JsonDict = dict[str, Any]
 
 # ---------------------------------------------------------------- command handlers
 # Each handler takes the request's "args" and returns the "result" dict.
+# To report an expected failure with advice, raise CommandError.
+
+
+class CommandError(Exception):
+    """A command failed in a way we can explain; becomes an error reply with a hint."""
+
+    def __init__(self, error_type: str, message: str, hint: str = "") -> None:
+        super().__init__(message)
+        self.error_type = error_type
+        self.hint = hint
 
 
 def handle_ping(args: JsonDict) -> JsonDict:
@@ -43,8 +57,67 @@ def handle_ping(args: JsonDict) -> JsonDict:
     }
 
 
+CODE_FILENAME = "<execute_python>"  # shows up in tracebacks, so we can find the model's lines
+
+
+def handle_execute_python(args: JsonDict) -> JsonDict:
+    """Run Python code inside GIMP; return what it printed and its `result` variable."""
+    code = args.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise CommandError(
+            "InvalidArgument",
+            "'code' must be a non-empty string of Python code",
+            'example args: {"code": "print(Gimp.version())"}',
+        )
+
+    # A fresh set of variables per call, with GIMP's libraries already imported.
+    namespace: JsonDict = {"Gimp": Gimp, "Gegl": Gegl, "GLib": GLib, "Gio": Gio, "GObject": GObject}
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output):  # print() writes into `output`
+            exec(compile(code, CODE_FILENAME, "exec"), namespace)
+    # Also catch SystemExit: if the code calls exit(), report it; don't stop the bridge.
+    except (Exception, SystemExit) as error:
+        message = "the code called exit()" if isinstance(error, SystemExit) else str(error)
+        raise CommandError(
+            type(error).__name__, message, describe_code_error(error, code, output.getvalue())
+        ) from error
+    finally:
+        Gimp.displays_flush()  # show any changes in GIMP's windows
+
+    return {"output": output.getvalue(), "result": to_json_value(namespace.get("result"))}
+
+
+def describe_code_error(error: BaseException, code: str, printed: str) -> str:
+    """Say which line of the model's code failed, plus anything printed before it."""
+    if isinstance(error, SyntaxError):
+        line_number = error.lineno
+    else:
+        frames = [
+            f for f in traceback.extract_tb(error.__traceback__) if f.filename == CODE_FILENAME
+        ]
+        line_number = frames[-1].lineno if frames else None
+
+    hint = "Fix the code and try again."
+    lines = code.splitlines()
+    if line_number is not None and 1 <= line_number <= len(lines):
+        hint = f"Failed at line {line_number}: {lines[line_number - 1].strip()}\n{hint}"
+    if printed:
+        hint += f"\nPrinted before the error:\n{printed}"
+    return hint
+
+
+def to_json_value(value: object) -> object:
+    """Make `value` sendable as JSON; parts that aren't (e.g. a Gimp.Layer) become text."""
+    try:
+        return json.loads(json.dumps(value, default=repr))  # `default` is called for each odd part
+    except ValueError:  # e.g. a list that contains itself
+        return repr(value)
+
+
 HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "ping": handle_ping,
+    "execute_python": handle_execute_python,
 }
 
 
@@ -119,7 +192,9 @@ class BridgeServer:
                     f"unknown command {command!r}",
                     f"known commands: {', '.join([*HANDLERS, 'stop'])}",
                 )
-        except Exception as error:  # report every failure; never crash the bridge
+        except CommandError as error:  # an expected failure, with advice for the model
+            return error_response(request_id, error.error_type, str(error), error.hint)
+        except Exception as error:  # report every other failure; never crash the bridge
             return error_response(request_id, type(error).__name__, str(error))
         return {"id": request_id, "ok": True, "result": result}
 
