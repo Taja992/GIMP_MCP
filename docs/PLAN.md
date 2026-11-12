@@ -12,7 +12,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Verify against 3.2: PDB config API, `Gimp.DrawableFilter`, export (`file-png-export`), needed GEGL ops — see [GIMP_API.md](GIMP_API.md)
 - [x] Verify: plug-in stays running with a socket (blocking `select()` loop) — tested headless and in GUI: GIMP stays usable, quits cleanly
 
-## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
+## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square) ✅
 - [x] Bridge: persistent plug-in (menu item "Start Bridge"), TCP server with `select()` loop
 - [x] Bridge: optional autostart when GIMP launches — no-argument `PERSISTENT` procedure checks `gimp_mcp_bridge.json` in GIMP's settings folder; off by default; menu "Toggle Bridge Autostart". Verified headless (off/on/busy/off); menu items now work with no image open
 - [x] Wire protocol v1 (see ARCHITECTURE.md): `ping` (also reports versions; replaces a separate `get_version`), `stop`, `execute_python`
@@ -22,8 +22,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch (protocol differs → warning; only version differs → note; tests keep both sides in sync)
 - [x] README install steps: `uv sync`, point GIMP at the repo's `gimp_plugin` folder (Preferences → Folders → Plug-ins); plug-in marked executable in git for Linux/macOS
 - [x] Client setup: config-file apps (LM Studio) use `examples/mcp_config.json` (verified launching as written)
-- [~] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension; launch verified by simulation + tests — owner to install in the app
-- [ ] Claude Desktop draws a red square from a prompt (the Phase 1 goal)
+- [x] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension — verified in Claude Desktop 5.1231
+- [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
 - [ ] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid
