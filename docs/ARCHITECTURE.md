@@ -69,7 +69,8 @@ Error:
 - `get_image_state`: structured JSON complement to the image.
 
 ## Multi-client notes
-- Claude Desktop: stdio via `claude_desktop_config.json` → `uv --directory <repo> run gimp-mcp`.
+- Claude Desktop (current versions): an extension defined by `manifest.json` at the repo root (MCP Bundle 0.4, `uv` server type), installed with "Install unpacked extension"; it runs `uv run --directory ${__dirname} gimp-mcp` and maps its "Allow Python in GIMP" setting to `GIMP_MCP_ALLOW_PYTHON`. Older versions: `claude_desktop_config.json`, same shape as `examples/mcp_config.json`.
+- The server itself is client-agnostic; each client only needs its own small registration (manifest, config snippet). Network clients (Open WebUI, ChatGPT) will need an HTTP transport (see PLAN Phase 5).
 - LM Studio: has an MCP host (`mcp.json`, same shape). Needs a model with tool calling + vision.
 - Ollama: not an MCP client itself; use an MCP-capable front end or a small agent loop script.
 - Qwen-Image is an image *generator*, not a tool-calling vision chat model. For the reviewing/driving model use a VLM with tool calling (e.g. Qwen-VL family). Qwen-Image may fit later as an asset-generation tool.

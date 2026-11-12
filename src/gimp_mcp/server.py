@@ -179,3 +179,7 @@ async def execute_python(
 def main() -> None:
     """Run the server over stdio (what `uv run gimp-mcp` starts)."""
     server.run("stdio")
+
+
+if __name__ == "__main__":  # also runnable as a file (the Claude Desktop extension's entry_point)
+    main()

@@ -99,11 +99,13 @@ How each feature works, in plain words. One heading per feature.
 
 ## Connect an LLM app
 
-- Each LLM app has its own config file listing the MCP servers it may start.
-- Claude Desktop: Settings → Developer → Edit Config. LM Studio: Program tab → Install → Edit `mcp.json`.
-- Copy `examples/mcp_config.json` in, change the folder path, then fully restart the app.
-- The app starts our server itself with `uv --directory <repo> run gimp-mcp`.
-- Settings go in that config's `"env"` block; there's no `.env` file.
+- One standard MCP server; each app only needs its own small way of registering it.
+- Claude Desktop: `manifest.json` makes the repo an extension; install it via Install unpacked extension.
+- The extension shows an "Allow Python in GIMP" checkbox and passes it to the server.
+- LM Studio and other config-file apps: copy `examples/mcp_config.json` in, change the path, restart.
+- Either way, the app starts our server itself with `uv run gimp-mcp` in the repo folder.
+- Settings are environment variables set by the app; there's no `.env` file.
+- Network apps (Open WebUI, ChatGPT) need an HTTP option, planned for later.
 
 ## Version check
 

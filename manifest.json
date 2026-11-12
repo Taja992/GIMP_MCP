@@ -1,0 +1,37 @@
+{
+  "manifest_version": "0.4",
+  "name": "gimp-mcp",
+  "display_name": "GIMP",
+  "version": "0.1.0",
+  "description": "Let Claude drive a live GIMP 3.2 and review its own work.",
+  "long_description": "Needs GIMP 3.2 with the GIMP MCP plug-in installed and its bridge started (Filters > Development > MCP > Start Bridge). See README.md for setup.",
+  "author": {
+    "name": "GIMP MCP contributors"
+  },
+  "server": {
+    "type": "uv",
+    "entry_point": "src/gimp_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "gimp-mcp"],
+      "env": {
+        "GIMP_MCP_ALLOW_PYTHON": "${user_config.allow_python}"
+      }
+    }
+  },
+  "user_config": {
+    "allow_python": {
+      "type": "boolean",
+      "title": "Allow Python in GIMP",
+      "description": "Lets the model run Python code inside GIMP (the execute_python tool). That code can do anything your user account can. See Security in README.md.",
+      "default": true
+    }
+  },
+  "compatibility": {
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": {
+      "python": ">=3.11"
+    }
+  },
+  "keywords": ["gimp", "image editing", "textures", "design"]
+}

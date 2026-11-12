@@ -21,7 +21,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
 - [x] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch (protocol differs → warning; only version differs → note; tests keep both sides in sync)
 - [x] README install steps: `uv sync`, point GIMP at the repo's `gimp_plugin` folder (Preferences → Folders → Plug-ins); plug-in marked executable in git for Linux/macOS
-- [x] Client setup: README says where each app's config is (Claude Desktop, LM Studio); full example in `examples/mcp_config.json` (verified launching as written)
+- [x] Client setup: config-file apps (LM Studio) use `examples/mcp_config.json` (verified launching as written)
+- [~] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension; launch verified by simulation + tests — owner to install in the app
 - [ ] Claude Desktop draws a red square from a prompt (the Phase 1 goal)
 
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
@@ -67,6 +68,8 @@ Logo/brand:
 - [ ] "Lite" tool profile for local models (fewer tools, smaller previews) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
 - [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI) or a tiny bundled agent loop script
+- [ ] HTTP transport option (`streamable-http`) alongside stdio, so network-based clients (Open WebUI natively, or via `mcpo`) can connect
+- [ ] Remote access for cloud clients (e.g. ChatGPT): HTTPS via a tunnel, authentication required, `execute_python` off by default when remote
 - [ ] README: install, client configs, troubleshooting
 
 ## Later / ideas

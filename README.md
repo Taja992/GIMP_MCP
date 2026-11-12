@@ -25,28 +25,42 @@ To update later, get the latest version of this folder (for example with `git pu
 
 ## Connect an LLM app
 
-Each LLM app keeps its own config file listing the MCP servers it may start. You add GIMP MCP to that file once.
+GIMP MCP is a standard MCP server, so any app that supports MCP can use it. Each app has its own way of adding one. First start the bridge in GIMP (Filters → Development → MCP → Start Bridge), then set up your app:
 
-1. Open the app's config:
-   - **Claude Desktop:** Settings → Developer → Edit Config. This opens `claude_desktop_config.json`.
-   - **LM Studio:** in the right-hand sidebar, open the Program tab → Install → Edit `mcp.json`.
+### Claude Desktop
+
+GIMP MCP installs as a Claude Desktop extension, straight from this folder.
+
+1. Open Settings → Desktop app → Extensions → Manage → Advanced settings.
+2. Under Extension developer, click **Install unpacked extension** and choose this folder (the one containing `manifest.json`).
+3. Confirm the install. The extension has one setting, **Allow Python in GIMP** (see Security below).
+4. Ask Claude to "check GIMP is connected".
+
+After updating this folder, install the extension again if Claude doesn't pick up the changes.
+
+Older Claude Desktop versions that have Settings → Developer → Edit Config can use the config file instead, as described for LM Studio below.
+
+### LM Studio, and other apps that use a config file
+
+1. Open the app's MCP config. In **LM Studio**: right-hand sidebar → Program tab → Install → Edit `mcp.json`.
 2. Copy the contents of [examples/mcp_config.json](examples/mcp_config.json) into it. If the file already lists other servers, add the `"gimp"` entry next to them.
 3. Change `C:/path/to/Gimp_MCP` to where this folder is on your computer. Use forward slashes.
 4. Save, then fully quit and reopen the app.
-5. In GIMP, choose Filters → Development → MCP → Start Bridge. Then ask the LLM to "check GIMP is connected".
 
 If the app says it can't find `uv`, replace `"uv"` in the config with the full path to `uv.exe` (run `where uv` in a terminal to find it).
 
-### Settings
-
-The `"env"` part of the config holds the settings:
+The `"env"` part of that config holds the settings:
 
 - **GIMP_MCP_ALLOW_PYTHON**: `1` lets the LLM run Python code inside GIMP; `0` turns that off. See Security below.
 - **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default. Leave it alone for now: the GIMP side always uses 10008.
+
+### Other apps
+
+Support for Ollama through Open WebUI, and for cloud apps such as ChatGPT, is planned. Those connect over the network rather than starting the server themselves; see [docs/PLAN.md](docs/PLAN.md).
 
 ## Security
 
 The `execute_python` tool lets the LLM run any Python code inside GIMP, with your user account's permissions: it can read, change, or delete your files, not just edit images. It is **on by default** because it makes the model far more capable.
 
-- Turn it off by setting `GIMP_MCP_ALLOW_PYTHON` to `0` in the app's config (see Settings above), then restart the app. The tool then refuses to run code.
+- Turn it off with the **Allow Python in GIMP** setting in Claude Desktop, or by setting `GIMP_MCP_ALLOW_PYTHON` to `0` in a config file. Then restart the app. The tool then refuses to run code.
 - The GIMP bridge only listens on `127.0.0.1` (this computer). The switch above controls the model; other programs on your computer could still talk to the bridge while it's running, so only start the bridge when you're using it. With autostart on, the bridge listens whenever GIMP is open.

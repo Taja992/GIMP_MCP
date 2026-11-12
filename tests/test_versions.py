@@ -1,10 +1,11 @@
-"""Keep the version numbers on both sides of the bridge in sync.
+"""Keep the version numbers in sync: plug-in, server, pyproject.toml, manifest.json.
 
 The plug-in runs inside GIMP and can't be imported here (it needs GIMP's `gi`),
 so these tests read its constants straight from the source file.
 """
 
 import ast
+import json
 import tomllib
 from pathlib import Path
 
@@ -25,10 +26,20 @@ def bridge_constant(name: str) -> object:
     raise AssertionError(f"{name} not found in {BRIDGE_FILE.name}")
 
 
-def test_plugin_version_matches_pyproject():
+def pyproject_version() -> str:
+    """The project version from pyproject.toml (the source of truth)."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return pyproject["project"]["version"]
 
-    assert bridge_constant("BRIDGE_VERSION") == pyproject["project"]["version"]
+
+def test_plugin_version_matches_pyproject():
+    assert bridge_constant("BRIDGE_VERSION") == pyproject_version()
+
+
+def test_claude_extension_version_matches_pyproject():
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+
+    assert manifest["version"] == pyproject_version()
 
 
 def test_plugin_protocol_matches_server():
