@@ -3,6 +3,7 @@
 
 "Start Bridge" opens a socket on 127.0.0.1 and answers commands from the MCP
 server, one newline-delimited JSON message at a time (see docs/ARCHITECTURE.md).
+"Toggle Bridge Autostart" makes GIMP start the bridge by itself at every launch.
 
 It waits with a blocking select() loop on one thread, like GIMP's own
 Script-Fu Server. That only blocks this plug-in's process; GIMP stays usable.
@@ -17,6 +18,7 @@ import socket
 import sys
 import traceback
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import gi
@@ -28,7 +30,10 @@ from gi.repository import Gegl, Gimp, Gio, GLib, GObject  # noqa: E402  (must fo
 
 HOST = "127.0.0.1"  # this computer only; never reachable from the network
 PORT = 10008
-START_PROCEDURE = "python-fu-mcp-start-bridge"
+START_PROCEDURE = "python-fu-mcp-start-bridge"  # menu: Start Bridge
+TOGGLE_PROCEDURE = "python-fu-mcp-toggle-autostart"  # menu: Toggle Bridge Autostart
+AUTOSTART_PROCEDURE = "python-fu-mcp-autostart"  # no menu; GIMP runs it at every launch
+SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings folder
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
@@ -213,24 +218,98 @@ def error_response(request_id: object, error_type: str, message: str, hint: str 
     return {"id": request_id, "ok": False, "error": error}
 
 
+# ---------------------------------------------------------------- settings
+# A small JSON file in GIMP's user settings folder, e.g. %APPDATA%\GIMP\3.2\.
+# Missing or unreadable file = defaults (autostart off).
+
+
+def settings_path() -> Path:
+    """Where the settings file lives."""
+    return Path(Gimp.directory()) / SETTINGS_FILE_NAME
+
+
+def load_settings() -> JsonDict:
+    """Read the settings, or return {} if there's no usable file yet."""
+    try:
+        settings = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return settings if isinstance(settings, dict) else {}
+
+
+def save_settings(settings: JsonDict) -> None:
+    """Write the settings file (raises OSError if it can't)."""
+    settings_path().write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
 # ---------------------------------------------------------------- GIMP plug-in
+
+
+def success(procedure: Gimp.Procedure) -> Gimp.ValueArray:
+    """The return value for "it worked"."""
+    return procedure.new_return_values(Gimp.PDBStatusType.SUCCESS, GLib.Error())
+
+
+def failure(procedure: Gimp.Procedure, message: str) -> Gimp.ValueArray:
+    """Show `message` in GIMP and return it as an error."""
+    Gimp.message(message)
+    return procedure.new_return_values(Gimp.PDBStatusType.EXECUTION_ERROR, GLib.Error(message))
+
+
+def run_bridge(procedure: Gimp.Procedure, quiet_if_busy: bool) -> Gimp.ValueArray:
+    """Listen on HOST:PORT until a "stop" command arrives (or GIMP quits)."""
+    try:
+        server = BridgeServer(HOST, PORT)
+    except OSError as error:
+        if quiet_if_busy:  # autostart: a bridge is probably running already; don't nag
+            return success(procedure)
+        return failure(
+            procedure,
+            f"GIMP MCP bridge could not listen on {HOST}:{PORT} (already running?)\n{error}",
+        )
+
+    Gimp.message(f"GIMP MCP bridge listening on {HOST}:{PORT}")
+    server.serve_forever()
+    Gimp.message("GIMP MCP bridge stopped")
+    return success(procedure)
 
 
 def start_bridge(
     procedure: Gimp.Procedure, config: Gimp.ProcedureConfig, data: object
 ) -> Gimp.ValueArray:
-    """Run the bridge until a "stop" command arrives (or GIMP quits)."""
-    try:
-        server = BridgeServer(HOST, PORT)
-    except OSError as error:
-        message = f"GIMP MCP bridge could not listen on {HOST}:{PORT} (already running?)\n{error}"
-        Gimp.message(message)
-        return procedure.new_return_values(Gimp.PDBStatusType.EXECUTION_ERROR, GLib.Error(message))
+    """Menu "Start Bridge": run the bridge now."""
+    return run_bridge(procedure, quiet_if_busy=False)
 
-    Gimp.message(f"GIMP MCP bridge listening on {HOST}:{PORT}")
-    server.serve_forever()
-    Gimp.message("GIMP MCP bridge stopped")
-    return procedure.new_return_values(Gimp.PDBStatusType.SUCCESS, GLib.Error())
+
+def autostart_bridge(
+    procedure: Gimp.Procedure, config: Gimp.ProcedureConfig, data: object
+) -> Gimp.ValueArray:
+    """Run by GIMP at every launch; starts the bridge only if autostart is turned on."""
+    procedure.persistent_ready()  # tell GIMP we're up first, or its startup waits forever
+    if not load_settings().get("autostart", False):
+        return success(procedure)  # autostart is off: do nothing
+    return run_bridge(procedure, quiet_if_busy=True)
+
+
+def toggle_autostart(
+    procedure: Gimp.Procedure, config: Gimp.ProcedureConfig, data: object
+) -> Gimp.ValueArray:
+    """Menu "Toggle Bridge Autostart": flip the setting and say what it is now."""
+    settings = load_settings()
+    settings["autostart"] = not settings.get("autostart", False)
+    try:
+        save_settings(settings)
+    except OSError as error:
+        return failure(procedure, f"Could not save {settings_path()}: {error}")
+
+    if settings["autostart"]:
+        Gimp.message(
+            "GIMP MCP bridge autostart is ON: the bridge starts whenever GIMP launches."
+            " Use Start Bridge to start it now."
+        )
+    else:
+        Gimp.message("GIMP MCP bridge autostart is OFF. Use Start Bridge when you need it.")
+    return success(procedure)
 
 
 class GimpMcpBridge(Gimp.PlugIn):
@@ -242,21 +321,55 @@ class GimpMcpBridge(Gimp.PlugIn):
 
     def do_query_procedures(self) -> list[str]:
         """List the names of the commands (procedures) this plug-in provides."""
-        return [START_PROCEDURE]
+        return [START_PROCEDURE, TOGGLE_PROCEDURE, AUTOSTART_PROCEDURE]
 
     def do_create_procedure(self, name: str) -> Gimp.Procedure | None:
         """Describe one command: what runs, its menu entry, and its arguments."""
-        if name != START_PROCEDURE:
-            return None
+        if name == START_PROCEDURE:
+            return self._menu_procedure(
+                name,
+                start_bridge,
+                "Start _Bridge",
+                "Start the GIMP MCP bridge",
+                f"Listens on {HOST}:{PORT} for commands from the GIMP MCP server.",
+            )
+        if name == TOGGLE_PROCEDURE:
+            return self._menu_procedure(
+                name,
+                toggle_autostart,
+                "Toggle Bridge _Autostart",
+                "Turn GIMP MCP bridge autostart on or off",
+                "When on, the bridge starts by itself every time GIMP launches.",
+            )
+        if name == AUTOSTART_PROCEDURE:
+            # PERSISTENT with no arguments = GIMP starts it at every launch (see GIMP_API.md).
+            procedure = Gimp.Procedure.new(
+                self, name, Gimp.PDBProcType.PERSISTENT, autostart_bridge, None
+            )
+            procedure.set_documentation(
+                "Start the GIMP MCP bridge at launch if autostart is on",
+                "Run by GIMP itself; turn it on with Toggle Bridge Autostart.",
+                name,
+            )
+            procedure.set_attribution("GIMP MCP", "GIMP MCP", "2026")
+            return procedure
+        return None
 
-        procedure = Gimp.Procedure.new(self, name, Gimp.PDBProcType.PLUGIN, start_bridge, None)
-        procedure.set_menu_label("Start _Bridge")
+    def _menu_procedure(
+        self, name: str, run: Callable[..., Gimp.ValueArray], label: str, blurb: str, help_text: str
+    ) -> Gimp.Procedure:
+        """Build a command shown under Filters → Development → MCP."""
+        procedure = Gimp.Procedure.new(self, name, Gimp.PDBProcType.PLUGIN, run, None)
+        procedure.set_menu_label(label)
         procedure.add_menu_path("<Image>/Filters/Development/MCP")
-        procedure.set_documentation(
-            "Start the GIMP MCP bridge",
-            f"Listens on {HOST}:{PORT} for commands from the GIMP MCP server.",
-            name,
+        # Clickable whether or not an image is open (by default it needs one).
+        procedure.set_sensitivity_mask(
+            Gimp.ProcedureSensitivityMask.NO_IMAGE
+            | Gimp.ProcedureSensitivityMask.NO_DRAWABLES
+            | Gimp.ProcedureSensitivityMask.DRAWABLE
+            | Gimp.ProcedureSensitivityMask.DRAWABLES
         )
+        procedure.set_documentation(blurb, help_text, name)
         procedure.set_attribution("GIMP MCP", "GIMP MCP", "2026")
         # Every menu command must take "run-mode" first: it tells the command
         # whether a person clicked it (interactive) or a script called it.

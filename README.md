@@ -19,6 +19,7 @@ Then:
 1. Open a terminal in this folder and run `uv sync` once. It downloads the server's packages, so the first start from your LLM app is quick.
 2. In GIMP, open Edit → Preferences → Folders → Plug-ins. Add a new entry and choose the `gimp_plugin` folder inside this folder.
 3. Restart GIMP. You should now have Filters → Development → MCP → Start Bridge.
+4. Optional: Filters → Development → MCP → Toggle Bridge Autostart makes the bridge start by itself whenever GIMP opens. It's off by default; see Security below.
 
 To update later, get the latest version of this folder (for example with `git pull`). That updates the server and the GIMP plug-in together. Then restart GIMP and your LLM app.
 
@@ -48,4 +49,4 @@ The `"env"` part of the config holds the settings:
 The `execute_python` tool lets the LLM run any Python code inside GIMP, with your user account's permissions: it can read, change, or delete your files, not just edit images. It is **on by default** because it makes the model far more capable.
 
 - Turn it off by setting `GIMP_MCP_ALLOW_PYTHON` to `0` in the app's config (see Settings above), then restart the app. The tool then refuses to run code.
-- The GIMP bridge only listens on `127.0.0.1` (this computer). The switch above controls the model; other programs on your computer could still talk to the bridge while it's running, so only start the bridge when you're using it.
+- The GIMP bridge only listens on `127.0.0.1` (this computer). The switch above controls the model; other programs on your computer could still talk to the bridge while it's running, so only start the bridge when you're using it. With autostart on, the bridge listens whenever GIMP is open.

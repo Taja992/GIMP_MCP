@@ -8,6 +8,7 @@ How each feature works, in plain words. One heading per feature.
 - [GIMP plug-in](#gimp-plug-in)
 - [GIMP API check](#gimp-api-check)
 - [Talks to GIMP (the bridge)](#talks-to-gimp-the-bridge)
+- [Bridge autostart](#bridge-autostart)
 - [Runs Python inside GIMP](#runs-python-inside-gimp)
 - [Server talks to the bridge](#server-talks-to-the-bridge)
 - [MCP server](#mcp-server)
@@ -34,7 +35,7 @@ How each feature works, in plain words. One heading per feature.
 - A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
 - Each command is a "procedure": a name, a function to run, menu location, and arguments.
 - Code edits apply when the bridge is restarted; new menu items or procedures need a GIMP restart.
-- Offers one menu item: Filters → Development → MCP → Start Bridge.
+- Menu items: Filters → Development → MCP → Start Bridge, Toggle Bridge Autostart; usable with no image open.
 
 ## GIMP API check
 
@@ -55,6 +56,15 @@ How each feature works, in plain words. One heading per feature.
 - Every failure becomes an error reply, so bad input never crashes the bridge.
 - `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
 - `experiments/ping_bridge.py` sends a command (optionally with JSON args) and prints the reply.
+
+## Bridge autostart
+
+- Filters → Development → MCP → Toggle Bridge Autostart turns it on or off; off by default.
+- GIMP starts a hidden "persistent" procedure at every launch; it checks the setting first.
+- Off: it quits straight away. On: it runs the same bridge as Start Bridge.
+- The setting lives in `gimp_mcp_bridge.json` in GIMP's settings folder; delete it to reset.
+- If a bridge is already running, autostart quietly does nothing.
+- Quitting GIMP ends the bridge and frees the port.
 
 ## Runs Python inside GIMP
 

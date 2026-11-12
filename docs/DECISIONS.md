@@ -35,3 +35,6 @@ Short log of non-obvious choices. Newest at bottom. Format: date — decision �
 - 2026-11-12 — No separate `get_version` bridge command; `ping` carries the versions — the model calls `ping_gimp` first anyway; one less command.
 - 2026-11-12 — Install the plug-in by pointing GIMP at the repo's `gimp_plugin` folder; no release zip yet — users need the repo for the server anyway, and one `git pull` updates both sides; a zipped copy would drift. Zip returns when the server ships without the repo.
 - 2026-11-12 — Plug-in file stored executable in git (`git update-index --chmod=+x`) — GIMP on Linux/macOS only runs executable plug-ins; Windows can't set the bit on disk, so it's set in the index.
+- 2026-11-12 — Autostart is opt-in (off by default) with a menu toggle — GIMP always starts an installed no-argument `PERSISTENT` procedure, so the procedure checks a saved setting itself; off by default keeps `execute_python` unreachable unless the user wants the bridge running.
+- 2026-11-12 — Autostart setting is a small JSON file (`gimp_mcp_bridge.json`) in GIMP's settings folder, not a GIMP parasite — plain text the user can inspect or delete; no unverified API.
+- 2026-11-12 — Bridge menu items are usable with no image open (`set_sensitivity_mask` incl. `NO_IMAGE`) — the bridge doesn't need an image; by default GIMP greys plug-in menu items out without one.

@@ -124,3 +124,17 @@ Verified in the GUI (GIMP open since before the edit; the new `ping` fields appe
 
 - Every plug-in run is a fresh Python process that rereads the `.py` file, so **code changes apply on the next run** (for the bridge: `stop`, then Start Bridge).
 - GIMP caches **registration** at startup (procedure names, menu entries, arguments from `do_query_procedures` / `do_create_procedure`). Changing those needs a GIMP restart.
+
+## Autostart at GIMP launch (`PERSISTENT` procedures)
+
+Verified headless on 3.2.6 with a probe plug-in that ran the real `BridgeServer`:
+
+- GIMP 3 automatically starts every procedure of type **`Gimp.PDBProcType.PERSISTENT` with no arguments** at launch (GIMP 2 called these "extensions"; there is no `EXTENSION` type in 3.x). Script-Fu's server starts the same way.
+- The run function must call **`procedure.persistent_ready()`** first. GIMP's startup waits for it; never calling it locks GIMP up.
+- After that it may block forever (e.g. a `select()` loop). GIMP calls (`Gimp.Image.new`, `Gimp.get_images`) work from it.
+- On quit, GIMP terminates the process (a `finally:` block does not run); the OS frees the port.
+- GIMP has no setting to disable one: if it's installed, it starts. "Optional" must be done by the procedure itself (check a setting, return early).
+- Adding one is a registration change, so it needs a GIMP restart.
+- Python names in 3.2.6: `Gimp.PDBProcType` = `INTERNAL, PERSISTENT, PLUGIN, TEMPORARY`; `Gimp.Procedure.persistent_ready`; `Gimp.PlugIn.persistent_enable` / `persistent_process` (only needed to serve temporary procedures).
+
+Testing tip: set `GIMP3_DIRECTORY` to a throwaway folder before launching `gimp-console-3.exe` to run GIMP with a separate user config (own `plug-ins\` folder), leaving the real preferences untouched.
