@@ -6,6 +6,7 @@ How each feature works, in plain words. One heading per feature.
 
 - [Code quality tools](#code-quality-tools)
 - [GIMP plug-in](#gimp-plug-in)
+- [GIMP API check](#gimp-api-check)
 
 ## Code quality tools
 
@@ -26,3 +27,12 @@ How each feature works, in plain words. One heading per feature.
 - Each command is a "procedure": a name, a function to run, menu location, and arguments.
 - Edit the code, restart GIMP, and changes take effect.
 - Currently offers one test command: Filters → Development → MCP → Say Hello.
+
+## GIMP API check
+
+- A script runs inside headless GIMP (batch mode, no window) and tests the API calls we rely on.
+- PDB: look up a command by name, fill its config, run it, read the status.
+- GEGL filters are applied with `DrawableFilter`, then merged into the layer.
+- Export uses `Gimp.file_save`; the format comes from the file extension.
+- Prints PASS/FAIL per check and saves a test PNG to `experiments/out/`.
+- Re-run it after updating GIMP; verified patterns are written up in `docs/GIMP_API.md`.

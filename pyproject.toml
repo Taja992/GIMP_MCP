@@ -68,6 +68,12 @@ root = "gimp_plugin"
 pythonVersion = "3.14"
 reportMissingImports = "none"
 
+# Experiments also run inside GIMP (batch mode), so same rules.
+[[tool.pyright.executionEnvironments]]
+root = "experiments"
+pythonVersion = "3.14"
+reportMissingImports = "none"
+
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]

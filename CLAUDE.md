@@ -19,7 +19,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 ## Current status
 
-Phase 0 — hello-world plug-in works in GIMP (Filters → Development → MCP → Say Hello). Next: remaining Phase 0 API checks (DrawableFilter, PDB config, export, GLib socket watch), then Phase 1. See [docs/PLAN.md](docs/PLAN.md).
+Phase 0 — hello-world plug-in works; image API verified headless (PDB, DrawableFilter, export, GEGL ops → [docs/GIMP_API.md](docs/GIMP_API.md)). Next: verify a socket on the GLib main loop inside a running plug-in, then Phase 1. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
@@ -62,6 +62,7 @@ uv run ruff format .                     # auto-format (like CSharpier)
 uv run ruff check --fix .                # lint + auto-fix (rules + reasons in pyproject.toml)
 uv run pyright                           # type check (same engine as VS Code Pylance)
 uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
+# Verify GIMP API headless (command in experiments/verify_gimp_api.py docstring)
 ```
 
 ## GIMP 3 API rules (the model WILL get these wrong — check every time)
@@ -70,7 +71,8 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 - Plug-in = subclass of `Gimp.PlugIn` + `Gimp.main(...)`. File needs a shebang and must be executable-registered by GIMP.
 - **All GIMP calls on GIMP's main thread.** Socket handling goes through `GLib.io_add_watch` / main-loop sources, never a worker thread touching Gimp objects.
 - PDB calls: `Gimp.get_pdb().lookup_procedure(name)` → `create_config()` → `config.set_property(...)` → `proc.run(config)`. Prefer direct API objects (`Gimp.Image`, `Gimp.Layer`, `Gimp.Drawable`) when they exist.
-- GEGL filters on drawables: `Gimp.DrawableFilter` (verify exact API against 3.2 docs before relying on it).
+- GEGL filters on drawables: `Gimp.DrawableFilter.new(drawable, "gegl:op", name)` → `get_config().set_property(...)` → `drawable.merge_filter(f)` (verified).
+- **Verified patterns live in [docs/GIMP_API.md](docs/GIMP_API.md)** — check there first; add to it (and to `experiments/verify_gimp_api.py`) when verifying something new.
 - Wrap each mutating command in `image.undo_group_start()` / `undo_group_end()` so one tool call = one undo step. Call `Gimp.displays_flush()` after edits.
 - Colors are `Gegl.Color`, not tuples.
 - When unsure of an API, verify (GIMP 3.2 Python API docs / `Gimp` GIR introspection / `search_procedures` tool) rather than guessing.

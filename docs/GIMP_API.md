@@ -1,0 +1,88 @@
+# GIMP 3.2 API — verified patterns
+
+Every pattern here was **run against GIMP 3.2.6** by [experiments/verify_gimp_api.py](../experiments/verify_gimp_api.py). Re-run it after a GIMP update. Later this becomes the cheatsheet MCP resource for the model.
+
+## Setup (every file that uses GIMP)
+
+```python
+import gi
+
+gi.require_version("Gimp", "3.0")  # API version is 3.0 even on GIMP 3.2
+gi.require_version("Gegl", "0.4")
+from gi.repository import Gegl, Gimp, Gio
+```
+
+Call `Gegl.init(None)` once before using GEGL directly (e.g. `Gegl.has_operation`).
+
+## Create an image with a layer (direct object API)
+
+```python
+image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)
+layer = Gimp.Layer.new(image, "Background", 256, 256,
+                       Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL)
+image.insert_layer(layer, None, 0)   # parent=None (top level), position 0 (top)
+layer.fill(Gimp.FillType.WHITE)
+```
+
+## Call any PDB procedure (generic pattern)
+
+```python
+procedure = Gimp.get_pdb().lookup_procedure("gimp-drawable-edit-fill")  # None if missing
+config = procedure.create_config()
+config.set_property("drawable", layer)            # argument names use dashes
+config.set_property("fill-type", Gimp.FillType.FOREGROUND)
+result = procedure.run(config)
+status = result.index(0)                          # index 0 is always the status
+assert status == Gimp.PDBStatusType.SUCCESS
+```
+
+- `Gimp.get_pdb().procedure_exists(name)` checks a name.
+- `[spec.name for spec in procedure.get_arguments()]` lists argument names.
+
+## Selections and colors
+
+```python
+image.select_rectangle(Gimp.ChannelOps.REPLACE, x, y, width, height)
+Gimp.Selection.none(image)
+Gimp.context_set_foreground(Gegl.Color.new("red"))   # colors are Gegl.Color
+```
+
+Fills and filters only affect the selection when one exists.
+
+## GEGL filters (`Gimp.DrawableFilter`)
+
+```python
+blur = Gimp.DrawableFilter.new(layer, "gegl:gaussian-blur", "Blur")
+config = blur.get_config()
+config.set_property("std-dev-x", 12.0)
+config.set_property("std-dev-y", 12.0)
+layer.merge_filter(blur)    # bake in permanently; append_filter keeps it editable
+```
+
+Confirmed available: `gegl:gaussian-blur`, `gegl:tile-seamless`, `gegl:normal-map`, `gegl:perlin-noise`, `gegl:simplex-noise`, `gegl:cell-noise`, `gegl:plasma`. Check others with `Gegl.has_operation(name)`.
+
+## Export
+
+Simple, format picked from the extension:
+
+```python
+file = Gio.File.new_for_path(r"C:\path\out.png")
+Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, image, file, None)
+```
+
+With options, the PNG procedure is **`file-png-export`** (not 2.10's `file-png-save`). Arguments: `run-mode, image, file, options, interlaced, compression, bkgd, offs, phys, time, save-transparent, optimize-palette, format, include-exif, include-iptc, include-xmp, include-color-profile, include-thumbnail, include-comment`.
+
+## Cleanup
+
+`image.delete()` frees an image that has no display (always do this for temporary images).
+
+## Running code headless (batch mode)
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\GIMP 3\bin\gimp-console-3.exe" -i `
+    --batch-interpreter=python-fu-eval `
+    -b "import runpy; runpy.run_path(r'C:\full\path\script.py', run_name='__main__')" `
+    --quit
+```
+
+`print()` output shows in the terminal.

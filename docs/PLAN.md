@@ -5,11 +5,12 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 0 — Groundwork & API verification
 - [x] Project docs, CLAUDE.md, `.claude/` setup
 - [x] `pyproject.toml` with dev tools (ruff, pyright, pytest); runtime deps get added when first needed
-- [ ] `git init` (owner)
+- [x] `git init` (owner)
 - [x] Locate GIMP 3.2 install + bundled Python version; record in CLAUDE.md
 - [x] Lint/format tooling (ruff format + ruff check --fix, type checker, editor format-on-save)
 - [x] Hello-world GIMP 3.2 Python plug-in registers and shows in menu (proves install path + API) — confirmed: GIMP 3.2.6, Python 3.14.7
-- [ ] Verify against 3.2: `Gimp.DrawableFilter` usage, PDB config API, export procedure names (`file-png-export`?), GLib io watch inside a plug-in
+- [x] Verify against 3.2: PDB config API, `Gimp.DrawableFilter`, export (`file-png-export`), needed GEGL ops — see [GIMP_API.md](GIMP_API.md)
+- [ ] Verify: plug-in stays running with a socket on the GLib main loop without freezing GIMP
 
 ## Phase 1 — Connectivity (goal: Claude Desktop makes GIMP draw a red square)
 - [ ] Bridge: persistent plug-in (menu item "Start MCP Bridge" + optional autostart), TCP server on main loop
@@ -42,7 +43,7 @@ Shared:
 Textures (Blender):
 - [ ] `make_seamless` + `get_tiled_preview(tiles=2|3)` so the model can spot seams
 - [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
-- [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — verify normal-map availability in 3.2
+- [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
 - [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
 
 Logo/brand:
