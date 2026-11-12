@@ -11,6 +11,7 @@ How each feature works, in plain words. One heading per feature.
 - [Runs Python inside GIMP](#runs-python-inside-gimp)
 - [Server talks to the bridge](#server-talks-to-the-bridge)
 - [MCP server](#mcp-server)
+- [Connect an LLM app](#connect-an-llm-app)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
@@ -63,6 +64,7 @@ How each feature works, in plain words. One heading per feature.
 - Calling `exit()` just reports an error; the bridge keeps running.
 - Each call starts with fresh variables; nothing carries over between calls.
 - The code should wrap edits in an undo group itself; the bridge can't know which image.
+- With `GIMP_MCP_ALLOW_PYTHON=0` the tool refuses with a hint, and nothing reaches GIMP.
 
 ## Server talks to the bridge
 
@@ -81,8 +83,16 @@ How each feature works, in plain words. One heading per feature.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
-- `GIMP_MCP_PORT` changes the bridge port (default 10008).
+- Settings are environment variables: `GIMP_MCP_PORT` (default 10008), `GIMP_MCP_ALLOW_PYTHON` (default on).
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
+
+## Connect an LLM app
+
+- Each LLM app has its own config file listing the MCP servers it may start.
+- Claude Desktop: Settings → Developer → Edit Config. LM Studio: Program tab → Install → Edit `mcp.json`.
+- Copy `examples/mcp_config.json` in, change the folder path, then fully restart the app.
+- The app starts our server itself with `uv --directory <repo> run gimp-mcp`.
+- Settings go in that config's `"env"` block; there's no `.env` file.
 
 ## Tests without GIMP
 

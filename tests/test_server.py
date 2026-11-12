@@ -42,3 +42,35 @@ async def test_ping_gimp_without_bridge_returns_error_with_hint(monkeypatch: pyt
     error = result.structured_content["error"]
     assert error["type"] == "BridgeNotConnectedError"
     assert "Start Bridge" in error["hint"]
+
+
+async def test_execute_python_forwards_code_and_returns_result(
+    bridge: MockBridge, mcp_client: Client
+):
+    result = await mcp_client.call_tool("execute_python", {"code": "print('hi')\nresult = 42"})
+
+    assert result.structured_content == {"ok": True, "result": {"output": "hi\n", "result": 42}}
+    assert bridge.requests[-1]["cmd"] == "execute_python"
+    assert bridge.requests[-1]["args"] == {"code": "print('hi')\nresult = 42"}
+
+
+async def test_execute_python_rejects_out_of_range_timeout(mcp_client: Client):
+    result = await mcp_client.call_tool("execute_python", {"code": "x = 1", "timeout_seconds": 0})
+
+    assert result.is_error  # rejected by the SDK's argument check before our code runs
+
+
+@pytest.mark.parametrize("value", ["0", "false", "No", "off"])
+async def test_execute_python_can_be_turned_off(
+    bridge: MockBridge, monkeypatch: pytest.MonkeyPatch, value: str
+):
+    monkeypatch.setenv("GIMP_MCP_PORT", str(bridge.port))
+    monkeypatch.setenv("GIMP_MCP_ALLOW_PYTHON", value)
+    async with Client(server, raise_exceptions=True) as client:
+        result = await client.call_tool("execute_python", {"code": "print('hi')"})
+
+    assert result.structured_content is not None
+    assert result.structured_content["ok"] is False
+    assert result.structured_content["error"]["type"] == "PythonDisabled"
+    assert "GIMP_MCP_ALLOW_PYTHON" in result.structured_content["error"]["hint"]
+    assert bridge.requests == []  # nothing reached GIMP

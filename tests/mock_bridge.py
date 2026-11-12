@@ -26,9 +26,11 @@ ReplyFunction = Callable[[JsonDict], Awaitable[bytes | None]]
 
 
 async def standard_reply(request: JsonDict) -> bytes | None:
-    """Answer like the real bridge: "ping" works, anything else is unknown."""
+    """Answer like the real bridge would, with canned results."""
     if request["cmd"] == "ping":
         reply = {"id": request["id"], "ok": True, "result": {"pong": True}}
+    elif request["cmd"] == "execute_python":
+        reply = {"id": request["id"], "ok": True, "result": {"output": "hi\n", "result": 42}}
     else:
         error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
         reply = {"id": request["id"], "ok": False, "error": error}

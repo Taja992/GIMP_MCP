@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3.0,<3",
+    "pydantic>=2.13",
 ]
 
 # Console commands created on install, like a console app's Main.

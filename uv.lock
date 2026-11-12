@@ -238,6 +238,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
+    { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
@@ -249,7 +250,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mcp", specifier = ">=2.3.0,<3" }]
+requires-dist = [
+    { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "pydantic", specifier = ">=2.13" },
+]
 
 [package.metadata.requires-dev]
 dev = [

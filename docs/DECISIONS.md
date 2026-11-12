@@ -26,3 +26,8 @@ Short log of non-obvious choices. Newest at bottom. Format: date — decision �
 - 2026-11-12 — `execute_python` doesn't wrap undo groups automatically — the code may touch several images or none; the tool docstring tells the model to do it.
 - 2026-11-12 — `GIMP_MCP_ALLOW_PYTHON` will gate the model, not the socket — any local program can reach 127.0.0.1:10008, but such a program already runs as the user; documented rather than locked down.
 - 2026-11-12 — `.vscode/extensions.json` lists mypy and autopep8 as unwanted — they clash with Pyright/Ruff and cause confusing duplicate errors.
+- 2026-11-12 — With `GIMP_MCP_ALLOW_PYTHON` off, `execute_python` stays listed but refuses with a `PythonDisabled` error and hint — testable via the lifespan; hiding it would need the switch read at import time and module reloads in tests.
+- 2026-11-12 — `execute_python` takes `timeout_seconds` (1–300, default 30), validated by the SDK via pydantic `Field` — slow filters need longer; the range stops nonsense values. A timeout doesn't stop GIMP; the docstring warns the model.
+- 2026-11-12 — `pydantic` declared as a direct dependency — `server.py` imports it; relying on it arriving via `mcp` would be fragile.
+- 2026-11-12 — No `.env` / `.env.example`; settings live in the MCP client's config `"env"` block — that's how clients pass settings to servers they launch; a second place would repeat it and confuse when they disagree.
+- 2026-11-12 — README stays plain prose; the ready-to-copy client config lives in `examples/mcp_config.json` — owner wants the README an easy read; Claude Desktop and LM Studio share the same config shape, so one example serves both.

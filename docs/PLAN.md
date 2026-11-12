@@ -17,11 +17,12 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] Bridge: optional autostart when GIMP launches
 - [~] Wire protocol v1 (see ARCHITECTURE.md): `ping` ✓, `stop` ✓, `execute_python` ✓ (tested headless), `get_version`
 - [x] Server: `bridge_client.py` with connect/reconnect/timeout, `server.py` (mcp 2.x `MCPServer`) + `gimp-mcp` entry point
-- [~] Tools: `ping_gimp` ✓ (mock-tested + verified in MCP Inspector against GUI GIMP), `execute_python` (bridge side done; server tool next)
+- [x] Tools: `ping_gimp` (verified in MCP Inspector against GUI GIMP), `execute_python` (verified end to end over stdio against headless GIMP; `GIMP_MCP_ALLOW_PYTHON` switch)
 - [x] Mock bridge for tests (`tests/mock_bridge.py`, real TCP on a free port)
 - [ ] Bridge reports its version; server warns "GIMP plug-in outdated" on mismatch
 - [ ] Release zip of `gimp_mcp_bridge/` + README install steps (Preferences → Folders → Plug-ins)
-- [ ] Claude Desktop config snippet in README
+- [x] Client setup: README says where each app's config is (Claude Desktop, LM Studio); full example in `examples/mcp_config.json` (verified launching as written)
+- [ ] Claude Desktop draws a red square from a prompt (the Phase 1 goal)
 
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
 - [ ] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid
@@ -57,7 +58,7 @@ Logo/brand:
 - [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
 - [ ] `undo(steps)` / `redo(steps)`
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
-- [ ] Config (env vars): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python, timeout
+- [ ] Config (env vars): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 
 ## Phase 5 — Knowledge & multi-client

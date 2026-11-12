@@ -8,12 +8,13 @@ import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from pydantic import Field
 
-from gimp_mcp.bridge_client import DEFAULT_PORT, BridgeClient, BridgeError
+from gimp_mcp.bridge_client import DEFAULT_PORT, DEFAULT_TIMEOUT, BridgeClient, BridgeError
 
 JsonDict = dict[str, Any]
 
@@ -23,17 +24,30 @@ class AppContext:
     """Things every tool shares, created once when the server starts."""
 
     bridge: BridgeClient
+    allow_python: bool  # may execute_python run code in GIMP?
+
+
+def env_flag(name: str, default: bool) -> bool:
+    """Read an on/off environment variable. "0", "false", "no", "off" mean off."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() not in {"0", "false", "no", "off"}
 
 
 @asynccontextmanager
 async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     """Set up shared things at startup; code after `yield` would run at shutdown.
 
-    The bridge port comes from the GIMP_MCP_PORT environment variable
-    (default 10008), in case that port is taken on someone's machine.
+    Settings come from environment variables:
+    GIMP_MCP_PORT: bridge port (default 10008), in case that port is taken.
+    GIMP_MCP_ALLOW_PYTHON: lets execute_python run code (default on; see README Security).
     """
     port = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))
-    yield AppContext(bridge=BridgeClient(port=port))
+    yield AppContext(
+        bridge=BridgeClient(port=port),
+        allow_python=env_flag("GIMP_MCP_ALLOW_PYTHON", default=True),
+    )
 
 
 server = MCPServer(
@@ -43,8 +57,16 @@ server = MCPServer(
 )
 
 
+def error_result(error_type: str, message: str, hint: str) -> JsonDict:
+    """Build the standard error result the model sees."""
+    return {"ok": False, "error": {"type": error_type, "message": message, "hint": hint}}
+
+
 async def call_bridge(
-    ctx: Context[AppContext], command: str, args: JsonDict | None = None
+    ctx: Context[AppContext],
+    command: str,
+    args: JsonDict | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> JsonDict:
     """Run a bridge command; turn connection problems into the standard error shape.
 
@@ -54,12 +76,9 @@ async def call_bridge(
     """
     bridge = ctx.request_context.lifespan_context.bridge
     try:
-        reply = await bridge.send(command, args)
+        reply = await bridge.send(command, args, timeout)
     except BridgeError as error:
-        return {
-            "ok": False,
-            "error": {"type": type(error).__name__, "message": error.message, "hint": error.hint},
-        }
+        return error_result(type(error).__name__, error.message, error.hint)
     reply.pop("id", None)  # the request id is plumbing; the model doesn't need it
     return reply
 
@@ -73,6 +92,50 @@ async def ping_gimp(ctx: Context[AppContext]) -> JsonDict:
     {"ok": false, "error": {...}} whose "hint" says what the user must do.
     """
     return await call_bridge(ctx, "ping")
+
+
+@server.tool()
+async def execute_python(
+    ctx: Context[AppContext],
+    code: Annotated[str, Field(description="Python code to run inside GIMP.")],
+    timeout_seconds: Annotated[
+        float, Field(ge=1, le=300, description="Seconds to wait for GIMP to finish.")
+    ] = DEFAULT_TIMEOUT,
+) -> JsonDict:
+    """Run Python code inside GIMP 3.2 for anything the other tools don't cover.
+
+    Ready to use: Gimp, Gegl, GLib, Gio, GObject (GIMP 3 API). Never use gimpfu
+    or pdb.gimp_* (GIMP 2 API; they don't exist here). Colors are
+    Gegl.Color.new("red"), not tuples. Coordinates are pixels from the top-left.
+
+    Send data back with print() (returned as "output") or by setting a variable
+    named `result` to a JSON value (returned as "result"). Variables don't carry
+    over between calls. Wrap edits to an existing image in
+    image.undo_group_start() / image.undo_group_end() so they undo in one step.
+    Errors return {"ok": false, ...} with the failing line in "hint". After a
+    timeout GIMP keeps running the code, so wait before sending more.
+
+    Example (draw a red square on a new image and show it):
+        image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)
+        layer = Gimp.Layer.new(image, "bg", 256, 256, Gimp.ImageType.RGB_IMAGE,
+                               100.0, Gimp.LayerMode.NORMAL)
+        image.insert_layer(layer, None, 0)
+        layer.fill(Gimp.FillType.WHITE)
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 64, 64, 128, 128)
+        Gimp.context_set_foreground(Gegl.Color.new("red"))
+        layer.edit_fill(Gimp.FillType.FOREGROUND)
+        Gimp.Selection.none(image)
+        Gimp.Display.new(image)
+        result = {"image_id": image.get_id()}
+    """
+    if not ctx.request_context.lifespan_context.allow_python:
+        return error_result(
+            "PythonDisabled",
+            "execute_python is turned off on this server",
+            "Use the other tools instead. The user can turn it on by setting"
+            " GIMP_MCP_ALLOW_PYTHON=1 for the MCP server and restarting it.",
+        )
+    return await call_bridge(ctx, "execute_python", {"code": code}, timeout_seconds)
 
 
 def main() -> None:
