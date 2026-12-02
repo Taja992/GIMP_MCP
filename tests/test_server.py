@@ -3,11 +3,18 @@ from collections.abc import AsyncIterator
 
 import pytest
 from mcp import Client
+from mcp.types import TextContent
 from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port
 
 from gimp_mcp.server import server
 
 pytestmark = pytest.mark.anyio  # run every async test in this file with anyio
+
+
+def json_text_of(result) -> JsonDict:
+    """The JSON text block of a tool result (for tools that reply as text)."""
+    [text] = [block for block in result.content if isinstance(block, TextContent)]
+    return json.loads(text.text)
 
 
 @pytest.fixture
@@ -50,9 +57,11 @@ async def test_execute_python_forwards_code_and_returns_result(
 ):
     result = await mcp_client.call_tool("execute_python", {"code": "print('hi')\nresult = 42"})
 
-    assert result.structured_content == {"ok": True, "result": {"output": "hi\n", "result": 42}}
-    assert bridge.requests[-1]["cmd"] == "execute_python"
-    assert bridge.requests[-1]["args"] == {"code": "print('hi')\nresult = 42"}
+    info = json_text_of(result)  # execute_python replies as text, since it can carry a picture
+    assert info["ok"] is True
+    assert info["result"] == {"output": "hi\n", "result": 42}
+    assert bridge.requests[0]["cmd"] == "execute_python"  # then export_preview (test_auto_preview)
+    assert bridge.requests[0]["args"] == {"code": "print('hi')\nresult = 42"}
 
 
 async def test_execute_python_rejects_out_of_range_timeout(mcp_client: Client):
@@ -70,10 +79,10 @@ async def test_execute_python_can_be_turned_off(
     async with Client(server, raise_exceptions=True) as client:
         result = await client.call_tool("execute_python", {"code": "print('hi')"})
 
-    assert result.structured_content is not None
-    assert result.structured_content["ok"] is False
-    assert result.structured_content["error"]["type"] == "PythonDisabled"
-    assert "GIMP_MCP_ALLOW_PYTHON" in result.structured_content["error"]["hint"]
+    info = json_text_of(result)
+    assert info["ok"] is False
+    assert info["error"]["type"] == "PythonDisabled"
+    assert "GIMP_MCP_ALLOW_PYTHON" in info["error"]["hint"]
     assert bridge.requests == []  # nothing reached GIMP
 
 

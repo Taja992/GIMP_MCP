@@ -2,8 +2,8 @@
 
 No menu needed: the server sends these texts on its own. instructions_text() goes
 to the app when it connects (some apps put it in the model's background rules);
-checklist_text() rides along with every get_preview reply (every app shows tool
-replies). The planned Ollama agent (PLAN Phase 2b) will reuse CHECKS and
+checklist_text() rides along with every get_preview reply, and auto_preview_text()
+with the picture execute_python sends back after a run (every app shows tool replies). The planned Ollama agent (PLAN Phase 2b) will reuse CHECKS and
 max_rounds_from_env(), so both ways of looping check the same things.
 """
 
@@ -69,6 +69,18 @@ def checklist_text(max_rounds: int) -> str:
     )
 
 
+def auto_preview_text(image_id: int, max_rounds: int) -> str:
+    """The "next" line for the picture execute_python sends back after a run.
+
+    The server can't tell which image the code changed, so it shows the newest one
+    and says so: the model can ask for the right image if it worked on another.
+    """
+    return (
+        f"The picture shows image {image_id}, the newest open image; if you changed "
+        "another image, call get_preview with its image_id. " + checklist_text(max_rounds)
+    )
+
+
 def instructions_text(max_rounds: int) -> str:
     """The server instructions sent when an app connects."""
     return f"""\
@@ -79,7 +91,8 @@ Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 2. Make the change with execute_python. Colors are hex only, like \
 Gegl.Color.new("#ff8800"). Wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush().
-3. Look with get_preview. Judge the looks without the grid; use grid=True only to \
+3. Look at the picture execute_python sends back. For a bigger view or another \
+image, call get_preview; judge the looks without the grid, and use grid=True only to \
 check or fix positions (its numbers are image pixels). layer_id shows one layer alone.
 4. Write PASS or FAIL with a short reason for each: {checks_text()}.
 5. All PASS: stop. Otherwise fix only the FAIL items (step 2) and look again \

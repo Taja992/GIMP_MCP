@@ -9,6 +9,7 @@ from gimp_mcp.guidance import (
     CHECKS,
     DEFAULT_ROUNDS,
     ROUNDS_SETTING,
+    auto_preview_text,
     checklist_text,
     instructions_text,
     max_rounds_from_env,
@@ -97,6 +98,6 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
     for tool in tools:
         known.update(tool.input_schema.get("properties", {}))
 
-    for text in (instructions_text(3), checklist_text(3)):
+    for text in (instructions_text(3), checklist_text(3), auto_preview_text(1, 3)):
         unknown = set(SNAKE_CASE_WORD.findall(text)) - known
         assert not unknown, f"guidance mentions names no tool has: {sorted(unknown)}"

@@ -26,13 +26,19 @@ from gimp_mcp.bridge_client import (
     BridgeClient,
     BridgeError,
 )
-from gimp_mcp.guidance import checklist_text, instructions_text, max_rounds_from_env
+from gimp_mcp.guidance import (
+    auto_preview_text,
+    checklist_text,
+    instructions_text,
+    max_rounds_from_env,
+)
 from gimp_mcp.imaging import make_preview
 
 JsonDict = dict[str, Any]
 
 SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed package
 DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
+AUTO_PREVIEW_SIZE = 512  # px; the picture execute_python adds after every run, kept small
 # Read once at startup: the server instructions are fixed when `server` is created below.
 MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see guidance.py
 
@@ -161,7 +167,7 @@ async def execute_python(
     timeout_seconds: Annotated[
         float, Field(ge=1, le=300, description="Seconds to wait for GIMP to finish.")
     ] = DEFAULT_TIMEOUT,
-) -> JsonDict:
+) -> list[Image | str] | JsonDict:
     """Run Python code inside GIMP 3.2 for anything the other tools don't cover.
 
     Ready to use: Gimp, Gegl, GLib, Gio, GObject (GIMP 3 API). Never use gimpfu
@@ -174,8 +180,13 @@ async def execute_python(
     over between calls. Wrap edits to an existing image in
     image.undo_group_start() / image.undo_group_end() so they undo in one step.
     Errors return {"ok": false, ...} with the failing line in "hint". After a
-    timeout GIMP keeps running the code, so wait before sending more. After
-    changing an image, call get_preview to check the result.
+    timeout GIMP keeps running the code, so wait before sending more.
+
+    After a successful run the reply also has a small picture of the newest
+    open image, so you can check your change: the info text then has
+    "preview" (image_id, sizes, scale, as in get_preview) and "next" (how to
+    check it). With no image open there is no picture, and "no_preview" says
+    why. Call get_preview for a bigger view, the grid, or another image.
 
     Example (draw a red square on a new image and show it):
         image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)
@@ -197,7 +208,71 @@ async def execute_python(
             "Use the other tools instead. The user can turn it on by setting"
             " GIMP_MCP_ALLOW_PYTHON=1 for the MCP server and restarting it.",
         )
-    return await call_bridge(ctx, "execute_python", {"code": code}, timeout_seconds)
+    reply = await call_bridge(ctx, "execute_python", {"code": code}, timeout_seconds)
+    if not reply["ok"]:
+        return reply
+
+    # Show the result without being asked: small models often skip calling
+    # get_preview and say "done" without looking. Python can't know which image
+    # the code changed, so this is the newest one; the "next" text says so.
+    rendered = await render_preview(ctx, {}, AUTO_PREVIEW_SIZE, grid=False)
+    if isinstance(rendered, dict):  # nothing to show (e.g. no image open): not an error
+        reply["no_preview"] = rendered["error"]["message"]
+        return reply
+    png, preview_info = rendered
+    reply["preview"] = preview_info
+    reply["next"] = auto_preview_text(preview_info["image_id"], MAX_ROUNDS)
+    return [Image(data=png, format="png"), json.dumps(reply)]
+
+
+async def render_preview(
+    ctx: Context[AppContext], args: JsonDict, max_size: int, grid: bool
+) -> tuple[bytes, JsonDict] | JsonDict:
+    """Export a preview through the bridge and shrink it (used by get_preview and execute_python).
+
+    Returns (png bytes, info) on success, or the standard error dict.
+    """
+    reply = await call_bridge(ctx, "export_preview", args)
+    if not reply["ok"]:
+        return reply
+
+    exported = reply["result"]
+    path = Path(exported["path"])
+    try:
+        png = path.read_bytes()
+    except OSError as error:
+        return error_result(
+            "PreviewFailed",
+            f"could not read the preview file GIMP saved: {error}",
+            "Try again; if it keeps failing, restart the bridge in GIMP.",
+        )
+    finally:
+        path.unlink(missing_ok=True)  # the temp file is ours to clean up
+
+    try:
+        # Resizing a big image takes a moment of CPU time; a worker thread keeps the
+        # server responsive meanwhile (like Task.Run in C#).
+        preview = await asyncio.to_thread(make_preview, png, max_size, grid)
+    except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
+        return error_result(
+            "PreviewFailed",
+            f"the preview file could not be read as an image: {error}",
+            "Try again; if it keeps failing, restart the bridge in GIMP.",
+        )
+
+    result: JsonDict = {
+        "image_id": exported["image_id"],
+        "width": exported["width"],
+        "height": exported["height"],
+        "preview_width": preview.width,
+        "preview_height": preview.height,
+        "scale": round(exported["width"] / preview.width, 4),
+    }
+    if "layer_id" in exported:
+        result["layer_id"] = exported["layer_id"]
+    if preview.grid_step is not None:
+        result["grid_step"] = preview.grid_step
+    return preview.png, result
 
 
 @server.tool()
@@ -247,50 +322,14 @@ async def get_preview(
         args["image_id"] = image_id
     if layer_id is not None:
         args["layer_id"] = layer_id
-    reply = await call_bridge(ctx, "export_preview", args)
-    if not reply["ok"]:
-        return reply
-
-    exported = reply["result"]
-    path = Path(exported["path"])
-    try:
-        png = path.read_bytes()
-    except OSError as error:
-        return error_result(
-            "PreviewFailed",
-            f"could not read the preview file GIMP saved: {error}",
-            "Try again; if it keeps failing, restart the bridge in GIMP.",
-        )
-    finally:
-        path.unlink(missing_ok=True)  # the temp file is ours to clean up
-
-    try:
-        # Resizing a big image takes a moment of CPU time; a worker thread keeps the
-        # server responsive meanwhile (like Task.Run in C#).
-        preview = await asyncio.to_thread(make_preview, png, max_size, grid)
-    except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
-        return error_result(
-            "PreviewFailed",
-            f"the preview file could not be read as an image: {error}",
-            "Try again; if it keeps failing, restart the bridge in GIMP.",
-        )
-
-    result: JsonDict = {
-        "image_id": exported["image_id"],
-        "width": exported["width"],
-        "height": exported["height"],
-        "preview_width": preview.width,
-        "preview_height": preview.height,
-        "scale": round(exported["width"] / preview.width, 4),
-    }
-    if "layer_id" in exported:
-        result["layer_id"] = exported["layer_id"]
-    if preview.grid_step is not None:
-        result["grid_step"] = preview.grid_step
+    rendered = await render_preview(ctx, args, max_size, grid)
+    if isinstance(rendered, dict):
+        return rendered
+    png, result = rendered
     # "next" carries the checklist: every app shows tool replies to the model,
     # unlike the server instructions, which some apps never pass on.
     info = {"ok": True, "result": result, "next": checklist_text(MAX_ROUNDS)}
-    return [Image(data=preview.png, format="png"), json.dumps(info)]
+    return [Image(data=png, format="png"), json.dumps(info)]
 
 
 @server.tool()

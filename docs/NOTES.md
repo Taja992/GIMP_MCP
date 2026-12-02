@@ -79,6 +79,7 @@ How each feature works, in plain words. One heading per feature.
 - Calling `exit()` just reports an error; the bridge keeps running.
 - Colors must be hex like `"#ffa500"`; names raise a clear error, since GEGL silently turns most into cyan.
 - Each call starts with fresh variables; nothing carries over between calls.
+- A successful run also returns a small picture of the newest open image; none if no image is open.
 - The code should wrap edits in an undo group itself; the bridge can't know which image.
 - With `GIMP_MCP_ALLOW_PYTHON=0` the tool refuses with a hint, and nothing reaches GIMP.
 
@@ -145,11 +146,12 @@ How each feature works, in plain words. One heading per feature.
 
 - Any normal request should loop: change the image, look, check, fix; no menu to pick.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
-- So every preview reply also carries the checklist, since every app shows tool replies.
+- After `execute_python` runs, its reply includes a small (512 px) picture, so the model always sees its work.
+- That picture and every preview reply carry the checklist, since every app shows tool replies.
 - Checks: brief, layout, colors, edges, fit; the model writes PASS or FAIL for each.
 - It fixes only what failed, and stops when all pass or the round limit is reached.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.
-- This tells the model what to do; it can't force it. Our own Ollama agent will force it later.
+- The looking is forced; the fixing and stopping are up to the model. Our Ollama agent will force those.
 - A test fails if the texts name a tool or setting the server doesn't have.
 
 ## Activity log

@@ -25,7 +25,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension — verified in Claude Desktop 5.1231
 - [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
-## Phase 2 — The eyes (goal: full loop works end-to-end)
+## Phase 2 — The eyes (goal: full loop works end-to-end) ✅
 - [x] `get_preview(image_id=None, max_size=768)` → visible layers merged on a copy, transparency as checkerboard, downscaled, picture + info JSON with `scale` (verified end to end against headless GIMP)
 - [x] `get_preview` labeled coordinate grid option (`grid=True`): magenta lines every round step (≈8 lines), numbers in real image pixels, `grid_step` in the info
 - [x] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize, no color names in `Gegl.Color.new`); `execute_python` takes hex colors only (protocol 3; unknown names silently became cyan)
@@ -33,9 +33,9 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] `get_image_state(image_id=None)` → JSON: size, name/file, layers top first (id, name, offsets, size, opacity, mode, visible, alpha; groups nest `children`), selected layer ids, selection box, fg/bg as hex, open images (protocol 4; verified end to end against headless GIMP)
 - [x] One-layer preview: `get_preview(layer_id=...)` (option, not a separate tool): the layer's pixels at full strength, on a canvas the size of its image (protocol 5; verified end to end against headless GIMP)
 - [x] ~~Loop prompt `create_and_refine`~~ (built, then removed in Step A below: a menu prompt only runs when the user picks it)
-- [ ] **Loop on every request, no menu** (the `create_and_refine` prompt only runs if the user picks it from the app's menu; the owner wants any normal request to loop):
+- [x] **Loop on every request, no menu** (the `create_and_refine` prompt only runs if the user picks it from the app's menu; the owner wants any normal request to loop):
   - [x] Step A — tell the model: server instructions (`MCPServer(instructions=...)`, used by some apps) + a checklist `"next"` line in `get_preview`'s reply (every app shows tool replies); `GIMP_MCP_MAX_ROUNDS` setting (default 3, 1–10, bad value → 3 + stderr warning; in `manifest.json` and `examples/mcp_config.json`); remove the `create_and_refine` prompt (`prompts.py` → `guidance.py`); keep the guard that names in the texts are real tools/parameters
-  - [ ] Step B — automatic preview: after a successful `execute_python`, the server exports the newest open image and returns it at 512 px with the checklist line (no picture if nothing to show; says which image id it shows); `execute_python` becomes text-only like `get_preview`
+  - [x] Step B — automatic preview: after a successful `execute_python`, the server exports the newest open image and returns it at 512 px with the checklist line (no picture if nothing to show; says which image id it shows); `execute_python` becomes text-only like `get_preview`
 
 ## Phase 2b — Ollama agent (after the loop fix, in a new session)
 Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\MachineLearning\Research Agent`: PydanticAI + Ollama, Python runs fixed steps, the LLM only judges, answers as structured JSON). Here Python *forces* the loop, which the MCP server alone can't (it never sees the chat):
