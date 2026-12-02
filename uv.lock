@@ -572,6 +572,7 @@ agent = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "gimp-mcp", extra = ["agent"] },
     { name = "mcp", extra = ["cli"] },
     { name = "pyright" },
     { name = "pytest" },
@@ -590,6 +591,7 @@ provides-extras = ["agent"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "gimp-mcp", extras = ["agent"] },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3.0,<3" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },

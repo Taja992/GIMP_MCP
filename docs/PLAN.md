@@ -43,7 +43,7 @@ Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\Machine
 - [ ] Steps: LLM draws (tools / execute_python) → CODE takes a preview → LLM judges the picture as JSON PASS/FAIL (brief, layout, colors, edges, fit) → CODE stops at all PASS or the round limit, else loops with the fails → CODE prints a summary
 - [x] Model choice: one model draws and judges, `qwen3-vl:8b` (vision + tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
 - [x] Step 1: optional `agent` extra (PydanticAI), `gimp-agent` entry point, `--check` asks Ollama if the model can see pictures and call tools; README section
-- [ ] Step 2: judge step: picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`)
+- [x] Step 2: judge step: picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`, one field per check); thinking off by default (`GIMP_AGENT_THINKING`); tried for real on a test picture
 - [ ] Step 3: draw step through our MCP server's tools (verify PydanticAI's MCP client + how it sends images to Ollama)
 - [ ] Step 4: the Python loop: round counting (`max_rounds_from_env()`), stop at all PASS or the limit, summary
 - [ ] Step 5: tests with a fake model, then a real Ollama run against headless GIMP

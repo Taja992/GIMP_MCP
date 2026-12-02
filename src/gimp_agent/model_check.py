@@ -14,6 +14,8 @@ MODEL_SETTING = "GIMP_AGENT_MODEL"
 DEFAULT_MODEL = "qwen3-vl:8b"  # sees pictures and calls tools; fits a 16 GB GPU (DECISIONS.md)
 URL_SETTING = "GIMP_AGENT_OLLAMA_URL"
 DEFAULT_URL = "http://localhost:11434"  # Ollama's own address, without /v1
+THINKING_SETTING = "GIMP_AGENT_THINKING"
+ON_WORDS = {"1", "true", "yes", "on"}
 TIMEOUT_SECONDS = 10
 
 # What the agent needs from the model: Ollama's capability name -> why, in plain words.
@@ -39,6 +41,14 @@ def model_from_env() -> str:
 def ollama_url_from_env() -> str:
     """Ollama's address: GIMP_AGENT_OLLAMA_URL, default http://localhost:11434."""
     return (os.environ.get(URL_SETTING, "").strip() or DEFAULT_URL).rstrip("/")
+
+
+def thinking_from_env() -> bool:
+    """GIMP_AGENT_THINKING: let the judge think before answering. Off unless 1/true/yes/on.
+
+    Off by default: in a test the verdicts were the same, but thinking took 3-10x longer.
+    """
+    return os.environ.get(THINKING_SETTING, "").strip().lower() in ON_WORDS
 
 
 def check_model(

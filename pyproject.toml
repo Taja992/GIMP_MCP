@@ -36,6 +36,7 @@ module-name = ["gimp_mcp", "gimp_agent"] # the server, and the Ollama agent
 
 [dependency-groups]
 dev = [
+    "gimp-mcp[agent]", # our own agent extra, so the agent's tests can run
     "mcp[cli]>=2.3.0,<3",
     "pyright>=1.1.414",
     "pytest>=9.2.0",

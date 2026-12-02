@@ -10,11 +10,13 @@ from gimp_agent.model_check import (
     DEFAULT_MODEL,
     DEFAULT_URL,
     MODEL_SETTING,
+    THINKING_SETTING,
     URL_SETTING,
     ModelCheck,
     check_model,
     model_from_env,
     ollama_url_from_env,
+    thinking_from_env,
 )
 
 
@@ -73,6 +75,18 @@ def test_settings_are_read(monkeypatch):
     monkeypatch.setenv(URL_SETTING, "http://192.168.1.5:11434/")
     assert model_from_env() == "llava:13b"
     assert ollama_url_from_env() == "http://192.168.1.5:11434"  # trailing / removed
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, False), ("", False), ("0", False), ("off", False), ("1", True), (" Yes ", True)],
+)
+def test_thinking_setting(monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv(THINKING_SETTING, raising=False)
+    else:
+        monkeypatch.setenv(THINKING_SETTING, value)
+    assert thinking_from_env() is expected
 
 
 def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):

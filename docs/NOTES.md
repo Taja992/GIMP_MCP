@@ -159,11 +159,12 @@ How each feature works, in plain words. One heading per feature.
 
 - `gimp-agent` is our own program for Ollama users; Python will force the change-look-fix loop.
 - One model draws and judges: `qwen3-vl:8b` by default, set with `GIMP_AGENT_MODEL`.
-- Its packages (PydanticAI) are an optional extra: run it with `uv run --extra agent gimp-agent`.
-- Forgetting `--extra agent` prints how to run it, instead of an import error.
+- PydanticAI is an optional extra: `uv run --extra agent gimp-agent`; forgetting it prints how to run it.
 - `--check` asks Ollama's `/api/show` whether the model is installed and lists "vision" and "tools".
-- Every problem (Ollama off, model missing, text-only model) comes with the fix to type.
-- Tests use a fake Ollama (`httpx2.MockTransport`), so they run without Ollama.
+- The judge gets the request and a picture, and must answer PASS/FAIL plus a reason for each check.
+- Ollama is forced to write JSON with one field per check, so it can't skip one.
+- Thinking is off by default (`GIMP_AGENT_THINKING`): same verdicts in our test, several times faster.
+- Tests fake Ollama (`httpx2.MockTransport`) and the model (`FunctionModel`), so no Ollama is needed.
 
 ## Activity log
 
