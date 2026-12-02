@@ -31,7 +31,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Phase 2 ("the eyes") in progress:** bridge command `export_preview` done (protocol 2, verified headless on port 10009): merges visible layers on a duplicate, full canvas size, transparency kept, temp PNG path returned. **Activity log** done: SDK middleware (`activity.py`) writes every tool call as a JSON line to `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` (`GIMP_MCP_ACTIVITY_LOG` path or `off`); viewer `experiments/watch_activity.py`; the line format is the contract for a future frontend. Tests redirect it to a temp file (autouse fixture in `conftest.py`).
 
-**Next:** server tool `get_preview`: Pillow (new dep) reads the PNG, puts transparency on a checkerboard, downscales to `max_size`, deletes the file, returns `[Image, info text]` (mcp 2.x `mcp.server.mcpserver.Image`; an `Image` return type makes the tool unstructured, so errors arrive as JSON text). Mock-bridge tests. Then the labeled grid. See [docs/PLAN.md](docs/PLAN.md).
+`get_preview` server tool done: `imaging.make_preview` (Pillow) puts transparency on a checkerboard and shrinks to `max_size` (default 768, range 64–2048); returns `[Image, info JSON text]` with `scale` for mapping preview → image coords; an `Image` return type makes the tool unstructured, so errors arrive as JSON text. Verified end to end against headless GIMP. It already caught a GIMP trap: unknown `Gegl.Color` names silently become cyan (GIMP_API.md).
+
+**Next:** tiny step: guard tests for the GIMP traps (`get_by_id` → `is_valid()`, `merge_visible_layers` → `resize_to_image_size`), and maybe steer `execute_python` toward hex colors. Then the labeled grid. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
@@ -94,7 +96,7 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 - Tools: verb_noun names (`create_canvas`, `get_preview`), typed params with defaults, docstrings written *for the LLM* (what it does, units, coordinate origin top-left, valid ranges, an example). Docstrings are the product — keep them precise and short.
 - Errors returned as structured data (`{"ok": false, "error": {"type", "message", "hint"}}`) so the model can self-correct. Never let a bridge exception kill the bridge loop.
 - Keep the tool count small (~25 high-level tools). Long-tail functionality goes through `search_procedures` / `call_procedure` / `execute_python`, not new tools.
-- Images returned to the model are downscaled (default max 1024px) PNG/JPEG via MCP `ImageContent`. Token cost matters — local models especially.
+- Images returned to the model are downscaled (default max 768px, `DEFAULT_PREVIEW_SIZE`) PNG via MCP `ImageContent`. Token cost matters: local vision models pay by image size, and every preview stays in the chat.
 - Model-agnostic, local first: no vendor-specific behavior. Must work well with LM Studio / Ollama-backed clients using tool-calling VLMs (short tool lists, plain JSON, small previews by default).
 - New tool = bridge handler + server tool + mock-bridge test + PLAN.md checkbox. Use the `add-tool` skill.
 - New or changed bridge command → bump `PROTOCOL_VERSION` in **both** the bridge and `bridge_client.py`. Release → bump `BRIDGE_VERSION` with `pyproject.toml`'s version. `tests/test_versions.py` enforces both.

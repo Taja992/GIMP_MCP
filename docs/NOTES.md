@@ -123,9 +123,10 @@ How each feature works, in plain words. One heading per feature.
 - Bridge command `export_preview` saves what the image looks like to a temporary PNG and returns its path.
 - It works on a duplicate, so the real image and its undo history never change.
 - Visible layers are merged and grown back to full canvas size, so pixels match image coordinates.
-- Transparency is kept; the server will show it as a checkerboard (many vision models show it black).
 - No `image_id` means the newest open image; a wrong id gets a hint listing open ids.
-- Next: the server tool shrinks the PNG with Pillow and hands the picture to the model.
+- The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default 768).
+- Transparent areas get a grey checkerboard, because many vision models show transparency as black.
+- The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 
 ## Activity log
 

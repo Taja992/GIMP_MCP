@@ -26,7 +26,9 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
-- [~] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid — bridge `export_preview` done (protocol 2, verified headless); server tool next, then grid
+- [x] `get_preview(image_id=None, max_size=768)` → visible layers merged on a copy, transparency as checkerboard, downscaled, picture + info JSON with `scale` (verified end to end against headless GIMP)
+- [ ] `get_preview` labeled coordinate grid option (`grid=True`)
+- [ ] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize); steer `execute_python` toward hex colors (unknown names silently become cyan)
 - [x] Activity log: every tool call as a JSON line (`GIMP_MCP_ACTIVITY_LOG`), live viewer `experiments/watch_activity.py`; ready for a frontend later
 - [ ] `get_image_state()` → JSON: images, size, layers (name, offsets, size, opacity, mode, visible), selection bounds, fg/bg colors
 - [ ] `get_layer_preview(layer)`

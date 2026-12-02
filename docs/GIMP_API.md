@@ -50,6 +50,8 @@ Gimp.context_set_foreground(Gegl.Color.new("red"))  # colors are Gegl.Color
 
 Fills and filters only affect the selection when one exists.
 
+**Color names trap (verified 3.2.6):** `Gegl.Color.new(name)` does **not** fail on names it doesn't know. It silently returns semi-transparent cyan `[0, 1, 1, 0.67]`. `"orange"`, `"gold"` and any typo give that cyan; `"red"` works. Use hex: `Gegl.Color.new("#ffa500")` is correct. `"rgb(255,165,0)"` is wrong too (gives 255.0, not 1.0). `get_rgba()` returns linear-light values (hex `a5` → 0.376, not 0.647). Found by `get_preview`: an orange square showed up cyan.
+
 ## GEGL filters (`Gimp.DrawableFilter`)
 
 ```python

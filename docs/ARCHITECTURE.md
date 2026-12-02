@@ -77,7 +77,7 @@ Error:
 - Coordinates: pixels, origin top-left of the image.
 
 ## Review loop support
-- `get_preview`: flatten-copy → export PNG → downscale to `max_size` → optional grid (labelled every N px in *original* image coordinates, so model reads true coords).
+- `get_preview(image_id=None, max_size=768)`: bridge `export_preview` → server reads and deletes the PNG → `imaging.make_preview` (Pillow, in a worker thread) paints transparency over a checkerboard and shrinks to `max_size` (never enlarges) → returns `[ImageContent, info text]`. Info: `{"ok": true, "result": {image_id, width, height, preview_width, preview_height, scale}}`; preview position × `scale` = image position. Errors come back as the usual JSON, as text (a tool returning images has no structured output). Planned: optional grid labelled in *original* image coordinates.
 - `get_tiled_preview`: tile N×N to expose seams in textures.
 - `compare`: two renders side-by-side with labels.
 - `get_image_state`: structured JSON complement to the image.

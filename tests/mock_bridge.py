@@ -7,9 +7,13 @@ against GIMP. Only the replies are fake.
 import asyncio
 import json
 import socket
+import tempfile
 from collections.abc import Awaitable, Callable
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 from gimp_mcp.bridge_client import PROTOCOL_VERSION
 
@@ -35,12 +39,30 @@ def free_port() -> int:
 ReplyFunction = Callable[[JsonDict], Awaitable[bytes | None]]
 
 
+PREVIEW_SIZE = (400, 200)  # the image the standard export_preview reply "exports"
+
+
+def write_temp_png(size: tuple[int, int], color: tuple[int, ...] = (255, 0, 0, 255)) -> Path:
+    """Save a one-color RGBA PNG to a temp file, like the bridge's export_preview does."""
+    with tempfile.NamedTemporaryFile(prefix="mock_preview_", suffix=".png", delete=False) as file:
+        Image.new("RGBA", size, color).save(file, format="PNG")
+    return Path(file.name)
+
+
+def export_preview_result(path: Path, size: tuple[int, int], image_id: int = 1) -> JsonDict:
+    """The result the real bridge returns for export_preview."""
+    return {"image_id": image_id, "width": size[0], "height": size[1], "path": str(path)}
+
+
 async def standard_reply(request: JsonDict) -> bytes | None:
     """Answer like the real bridge would, with canned results."""
     if request["cmd"] == "ping":
         reply = {"id": request["id"], "ok": True, "result": PING_RESULT}
     elif request["cmd"] == "execute_python":
         reply = {"id": request["id"], "ok": True, "result": {"output": "hi\n", "result": 42}}
+    elif request["cmd"] == "export_preview":
+        result = export_preview_result(write_temp_png(PREVIEW_SIZE), PREVIEW_SIZE)
+        reply = {"id": request["id"], "ok": True, "result": result}
     else:
         error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
         reply = {"id": request["id"], "ok": False, "error": error}
