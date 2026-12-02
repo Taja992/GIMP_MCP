@@ -25,14 +25,14 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension — verified in Claude Desktop 5.1231
 - [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
-## Phase 2 — The eyes (goal: full loop works end-to-end)
+## Phase 2 — The eyes (goal: full loop works end-to-end) ✅
 - [x] `get_preview(image_id=None, max_size=768)` → visible layers merged on a copy, transparency as checkerboard, downscaled, picture + info JSON with `scale` (verified end to end against headless GIMP)
 - [x] `get_preview` labeled coordinate grid option (`grid=True`): magenta lines every round step (≈8 lines), numbers in real image pixels, `grid_step` in the info
 - [x] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize, no color names in `Gegl.Color.new`); `execute_python` takes hex colors only (protocol 3; unknown names silently became cyan)
 - [x] Activity log: every tool call as a JSON line (`GIMP_MCP_ACTIVITY_LOG`), live viewer `experiments/watch_activity.py`; ready for a frontend later
 - [x] `get_image_state(image_id=None)` → JSON: size, name/file, layers top first (id, name, offsets, size, opacity, mode, visible, alpha; groups nest `children`), selected layer ids, selection box, fg/bg as hex, open images (protocol 4; verified end to end against headless GIMP)
 - [x] One-layer preview: `get_preview(layer_id=...)` (option, not a separate tool): the layer's pixels at full strength, on a canvas the size of its image (protocol 5; verified end to end against headless GIMP)
-- [ ] Loop prompt (`create_and_refine`) with critique rubric + max iterations
+- [x] Loop prompt `create_and_refine(brief, max_rounds=3)`: draw → look → PASS/FAIL check (brief, layout, colors, edges, fit) → fix only fails; grid only to check positions; guard test keeps its tool names real
 
 ## Phase 3 — Core toolset
 Shared:
@@ -50,6 +50,7 @@ Textures (Blender):
 - [ ] `make_seamless` + `get_tiled_preview(tiles=2|3)` so the model can spot seams
 - [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
 - [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
+- [ ] Check GEGL edge handling ("abyss") for filters on tileable textures: blur/noise near edges must wrap, or seams appear (verify in GIMP first)
 - [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
 
 Logo/brand:

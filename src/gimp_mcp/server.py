@@ -27,6 +27,7 @@ from gimp_mcp.bridge_client import (
     BridgeError,
 )
 from gimp_mcp.imaging import make_preview
+from gimp_mcp.prompts import DEFAULT_ROUNDS, MAX_ROUNDS, create_and_refine_text
 
 JsonDict = dict[str, Any]
 
@@ -308,6 +309,18 @@ async def get_image_state(
     """
     args = {} if image_id is None else {"image_id": image_id}
     return await call_bridge(ctx, "get_image_state", args)
+
+
+@server.prompt(title="Create and refine")
+def create_and_refine(
+    brief: Annotated[str, Field(description="What to make, e.g. 'a red circle logo, 512x512'.")],
+    max_rounds: Annotated[
+        int,
+        Field(ge=1, le=MAX_ROUNDS, description=f"Draw-look-fix rounds, 1-{MAX_ROUNDS}."),
+    ] = DEFAULT_ROUNDS,
+) -> str:
+    """Make something in GIMP, then look at it and fix it, round by round."""
+    return create_and_refine_text(brief, max_rounds)
 
 
 def main() -> None:

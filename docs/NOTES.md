@@ -16,6 +16,7 @@ How each feature works, in plain words. One heading per feature.
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
+- [Draw-look-fix prompt](#draw-look-fix-prompt)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -139,6 +140,17 @@ How each feature works, in plain words. One heading per feature.
 - Groups list their own layers under `children`, like folders in GIMP's Layers panel.
 - Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
 - Layer ids from here pick a layer, e.g. `get_preview(layer_id=4)` to see it alone.
+
+## Draw-look-fix prompt
+
+- `create_and_refine` is an MCP prompt: the user picks it from the app's menu, not the model.
+- The user types what to make (`brief`) and optionally `max_rounds` (default 3, allowed 1–10).
+- It becomes the first chat message, telling the model to draw, preview, check, and fix in rounds.
+- Each round the model writes PASS or FAIL for: brief, layout, colors, edges, fit.
+- It fixes only what failed, and turns on the grid only to check positions.
+- It stops when all pass or rounds run out, then sums up what's still wrong.
+- Kept short, because it stays in the chat and every round adds a picture.
+- A test fails if the prompt names a tool or setting the server doesn't have.
 
 ## Activity log
 

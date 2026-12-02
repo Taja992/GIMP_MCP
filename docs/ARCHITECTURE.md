@@ -26,7 +26,7 @@ src/gimp_mcp/
   tools/             # canvas, layers, selection, drawing, text, transform, adjust,
                      # filters, texture, logo, review, pdb, history
   resources/         # markdown knowledge files exposed as MCP resources
-  prompts.py
+  prompts.py         # prompt texts (create_and_refine); registered in server.py
 tests/               # mock_bridge.py + per-module tests
 docs/
 ```
@@ -79,6 +79,7 @@ Error:
 
 ## Review loop support
 - `get_preview(image_id=None, max_size=768)`: bridge `export_preview` → server reads and deletes the PNG → `imaging.make_preview` (Pillow, in a worker thread) paints transparency over a checkerboard and shrinks to `max_size` (never enlarges) → returns `[ImageContent, info text]`. Info: `{"ok": true, "result": {image_id, width, height, preview_width, preview_height, scale}}`; preview position × `scale` = image position. Errors come back as the usual JSON, as text (a tool returning images has no structured output). `grid=True`: `imaging.draw_grid` overlays see-through magenta lines every `grid_step` image pixels (a round number from 10, 20, 25, 50 × 10ⁿ giving ≤ 8 lines, fewer on small previews so lines stay ≥ 40 preview px apart), labelled in *original* image pixels along the top and left edges, inside the picture (size and `scale` unchanged); the info gains `grid_step`. `layer_id=N` passes through to the bridge for a one-layer export; everything after (shrink, checkerboard, scale, grid) is the same, and the info gains `layer_id`.
+- `create_and_refine(brief, max_rounds=3)` (MCP **prompt**, `prompts.py`, registered in `server.py`): the user picks it in the client; it returns one user message that runs the loop: `get_image_state` → draw with `execute_python` (hex colors, undo group) → `get_preview` (grid only to check positions, `layer_id` for one layer) → one PASS/FAIL line each for brief, layout, colors, edges, fit → fix only fails → stop at all PASS or after `max_rounds` (1–10; validated by the SDK, out-of-range → `MCPError`) with a summary. Short on purpose: it stays in the chat. `tests/test_prompts.py` fails if it names a tool or parameter the server doesn't have.
 - `get_tiled_preview`: tile N×N to expose seams in textures.
 - `compare`: two renders side-by-side with labels.
 - `get_image_state(image_id=None)`: the bridge's `get_image_state` reply, passed through as structured JSON; the numbers behind the picture (layer ids for later tools, positions, colors as hex).
