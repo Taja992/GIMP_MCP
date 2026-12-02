@@ -35,7 +35,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Hex colors only (protocol 3):** while `execute_python` code runs, the bridge swaps `Gegl.Color.new` for a hex-only version (`hex_colors_only()`, pattern borrowed from Blender MCP's `weak_sandbox.py`); names raise `InvalidColorError`. `tests/test_gimp_traps.py` guards the known GIMP traps by scanning the source.
 
-**Next:** the labeled grid on `get_preview`. See [docs/PLAN.md](docs/PLAN.md).
+**Grid done:** `get_preview(grid=True)` overlays magenta lines labeled in real image pixels (`imaging.grid_step` / `draw_grid`, server only); info gains `grid_step`.
+
+**Next (owner's chosen order):** `get_image_state` → `get_layer_preview` → `create_and_refine` loop prompt. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

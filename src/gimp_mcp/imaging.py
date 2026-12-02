@@ -3,30 +3,40 @@
 import io
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 CHECKER_SQUARE = 8  # checkerboard square size, in preview pixels
 CHECKER_LIGHT = (255, 255, 255)  # same look as GIMP's transparent canvas
 CHECKER_DARK = (204, 204, 204)
 
+GRID_MAX_LINES = 8  # at most this many lines across the longest side
+GRID_MIN_SPACING = 40  # preview pixels between lines, so labels don't overlap
+GRID_LINE_COLOR = (255, 0, 255, 200)  # see-through magenta, like guides in image editors
+GRID_LABEL_BOX = (0, 0, 0, 170)  # dark box behind each number: readable on any image
+GRID_LABEL_TEXT = (255, 255, 255, 255)
+GRID_FONT_SIZE = 11
+
 
 @dataclass(frozen=True)  # frozen: read-only after creation, like a C# record
 class Preview:
-    """A finished preview: PNG bytes plus its size in pixels."""
+    """A finished preview: PNG bytes, its size in pixels, and the grid step if drawn."""
 
     png: bytes
     width: int
     height: int
+    grid_step: int | None = None  # in image pixels; None when no grid was drawn
 
 
-def make_preview(png: bytes, max_size: int) -> Preview:
+def make_preview(png: bytes, max_size: int, grid: bool = False) -> Preview:
     """Shrink a PNG so its longest side is at most `max_size`, showing transparency.
 
     Never enlarges a small image. Transparent areas are painted over a light
     checkerboard, because many vision models show transparent pixels as black.
+    With `grid`, lines labeled in *original* image pixels are drawn on top.
     """
     with Image.open(io.BytesIO(png)) as opened:
         image = opened.convert("RGBA")  # one known format, whatever GIMP saved
+    original_width, original_height = image.size
     image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)  # keeps the aspect ratio
 
     fully_opaque = image.getchannel("A").getextrema() == (255, 255)  # (lowest, highest) alpha
@@ -37,9 +47,65 @@ def make_preview(png: bytes, max_size: int) -> Preview:
     else:
         image = image.convert("RGB")  # no alpha needed: smaller file
 
+    step = None
+    if grid:
+        step = grid_step(max(original_width, original_height), max(image.size))
+        image = draw_grid(image, scale=original_width / image.width, step=step)
+
     output = io.BytesIO()
     image.save(output, format="PNG")
-    return Preview(png=output.getvalue(), width=image.width, height=image.height)
+    return Preview(png=output.getvalue(), width=image.width, height=image.height, grid_step=step)
+
+
+def grid_step(image_side: int, preview_side: int) -> int:
+    """Pick a round line spacing, in image pixels: 10, 20, 25, 50, 100, 200, 250, 500...
+
+    The smallest one that gives at most GRID_MAX_LINES lines, and fewer on a small
+    preview so lines stay at least GRID_MIN_SPACING preview pixels apart.
+    """
+    max_lines = max(1, min(GRID_MAX_LINES, preview_side // GRID_MIN_SPACING))
+    magnitude = 1
+    while True:
+        for multiple in (10, 20, 25, 50):
+            step = multiple * magnitude
+            if (image_side - 1) // step <= max_lines:  # lines at step, 2*step, ... below the edge
+                return step
+        magnitude *= 10
+
+
+def draw_grid(image: Image.Image, scale: float, step: int) -> Image.Image:
+    """Draw lines every `step` image pixels, labeled with image coordinates.
+
+    `scale` is image pixels per preview pixel. Numbers sit along the top edge
+    (x) and the left edge (y), inside the picture, so its size doesn't change.
+    """
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))  # drawn separately, then blended
+    draw = ImageDraw.Draw(overlay)
+    font = ImageFont.load_default(size=GRID_FONT_SIZE)
+    width, height = image.size
+
+    def label(left: float, top: float, text: str) -> None:
+        """Number just right of/below a line; flipped to the other side near the edge."""
+        _, _, text_width, text_height = draw.textbbox((0, 0), text, font=font)
+        if left + text_width + 2 > width:
+            left -= text_width + 6
+        if top + text_height + 2 > height:
+            top -= text_height + 6
+        draw.rectangle(
+            (left - 1, top - 1, left + text_width + 1, top + text_height + 1), GRID_LABEL_BOX
+        )
+        draw.text((left, top), text, font=font, fill=GRID_LABEL_TEXT)
+
+    for x in range(step, round(width * scale), step):  # x in image pixels
+        left = round(x / scale)
+        draw.line((left, 0, left, height - 1), fill=GRID_LINE_COLOR)
+        label(left + 3, 2, str(x))
+    for y in range(step, round(height * scale), step):
+        top = round(y / scale)
+        draw.line((0, top, width - 1, top), fill=GRID_LINE_COLOR)
+        label(3, top + 3, str(y))
+
+    return Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
 
 
 def checkerboard(size: tuple[int, int]) -> Image.Image:

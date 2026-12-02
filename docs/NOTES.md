@@ -128,6 +128,7 @@ How each feature works, in plain words. One heading per feature.
 - The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default 768).
 - Transparent areas get a grey checkerboard, because many vision models show transparency as black.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
+- `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.
 
 ## Activity log
 

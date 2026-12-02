@@ -15,7 +15,13 @@ from mock_bridge import (
 )
 from PIL import Image
 
-from gimp_mcp.imaging import CHECKER_DARK, CHECKER_LIGHT, CHECKER_SQUARE, make_preview
+from gimp_mcp.imaging import (
+    CHECKER_DARK,
+    CHECKER_LIGHT,
+    CHECKER_SQUARE,
+    grid_step,
+    make_preview,
+)
 from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, server
 
 pytestmark = pytest.mark.anyio
@@ -61,6 +67,56 @@ def test_transparent_areas_show_a_checkerboard_not_black():
     assert image.mode == "RGB"
     assert image.getpixel((0, 0)) == CHECKER_LIGHT
     assert image.getpixel((CHECKER_SQUARE, 0)) == CHECKER_DARK  # the next square over
+
+
+# ---------------------------------------------------------------- grid
+
+
+@pytest.mark.parametrize(
+    ("image_side", "preview_side", "expected"),
+    [
+        (768, 768, 100),  # lines at 100..700: 7 lines
+        (1600, 768, 200),
+        (2048, 768, 250),  # 250..2000: 8 lines
+        (4096, 768, 500),
+        (64, 64, 50),  # tiny preview: room for one line only
+        (2000, 64, 1000),
+    ],
+)
+def test_grid_step_is_a_round_number_with_few_lines(
+    image_side: int, preview_side: int, expected: int
+):
+    assert grid_step(image_side, preview_side) == expected
+
+
+WHITE = (255, 255, 255)
+
+
+def test_no_grid_by_default():
+    preview = make_preview(png_of((400, 200), (*WHITE, 255)), max_size=400)
+
+    assert preview.grid_step is None
+    assert open_png(preview.png).getpixel((50, 125)) == WHITE
+
+
+def test_grid_lines_are_drawn_every_step():
+    preview = make_preview(png_of((400, 200), (*WHITE, 255)), max_size=400, grid=True)
+    image = open_png(preview.png)
+
+    assert preview.grid_step == 50
+    assert image.getpixel((50, 125)) != WHITE  # vertical line at x=50
+    assert image.getpixel((75, 125)) == WHITE  # between lines
+    assert image.getpixel((200, 100)) != WHITE  # horizontal line at y=100
+
+
+def test_grid_is_in_image_pixels_not_preview_pixels():
+    # 800x400 shown at 400x200 (scale 2): the line for image x=100 is at preview x=50.
+    preview = make_preview(png_of((800, 400), (*WHITE, 255)), max_size=400, grid=True)
+    image = open_png(preview.png)
+
+    assert preview.grid_step == 100
+    assert image.getpixel((50, 125)) != WHITE
+    assert image.getpixel((75, 125)) == WHITE
 
 
 # ---------------------------------------------------------------- get_preview tool
@@ -121,6 +177,12 @@ async def test_max_size_shrinks_and_reports_scale(mcp_client: Client):
     info = info_of(result)["result"]
     assert (info["preview_width"], info["preview_height"]) == (100, 50)
     assert info["scale"] == 4.0  # preview point (25, 10) is image point (100, 40)
+
+
+async def test_grid_adds_grid_step_to_info(mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {"grid": True})
+
+    assert info_of(result)["result"]["grid_step"] == 50  # mock image is 400x200
 
 
 async def test_image_id_is_sent_only_when_given(bridge: MockBridge, mcp_client: Client):

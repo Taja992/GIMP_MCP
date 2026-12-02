@@ -203,6 +203,9 @@ async def get_preview(
     max_size: Annotated[
         int, Field(ge=64, le=2048, description="Longest side of the preview, in pixels.")
     ] = DEFAULT_PREVIEW_SIZE,
+    grid: Annotated[
+        bool, Field(description="Draw lines labeled in real image pixels, to read positions.")
+    ] = False,
 ) -> list[Image | str] | JsonDict:
     """See what an image looks like now: returns a picture plus a JSON info text.
 
@@ -215,6 +218,11 @@ async def get_preview(
     in the preview by "scale" to get the real image position (scale 2.0:
     preview point 100,50 is image point 200,100). Ask for a bigger max_size
     to check fine detail.
+
+    grid=True draws magenta lines whose numbers are real image pixels (x along
+    the top, y down the left), so positions can be read off directly; the info
+    then also has "grid_step", the image pixels between lines. Leave the grid
+    off when judging colors or fine detail.
 
     Errors return {"ok": false, "error": {...}} with a "hint" instead of a picture.
     """
@@ -239,7 +247,7 @@ async def get_preview(
     try:
         # Resizing a big image takes a moment of CPU time; a worker thread keeps the
         # server responsive meanwhile (like Task.Run in C#).
-        preview = await asyncio.to_thread(make_preview, png, max_size)
+        preview = await asyncio.to_thread(make_preview, png, max_size, grid)
     except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
         return error_result(
             "PreviewFailed",
@@ -247,17 +255,17 @@ async def get_preview(
             "Try again; if it keeps failing, restart the bridge in GIMP.",
         )
 
-    info = {
-        "ok": True,
-        "result": {
-            "image_id": exported["image_id"],
-            "width": exported["width"],
-            "height": exported["height"],
-            "preview_width": preview.width,
-            "preview_height": preview.height,
-            "scale": round(exported["width"] / preview.width, 4),
-        },
+    result: JsonDict = {
+        "image_id": exported["image_id"],
+        "width": exported["width"],
+        "height": exported["height"],
+        "preview_width": preview.width,
+        "preview_height": preview.height,
+        "scale": round(exported["width"] / preview.width, 4),
     }
+    if preview.grid_step is not None:
+        result["grid_step"] = preview.grid_step
+    info = {"ok": True, "result": result}
     return [Image(data=preview.png, format="png"), json.dumps(info)]
 
 
