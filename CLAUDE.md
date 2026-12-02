@@ -37,7 +37,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Grid done:** `get_preview(grid=True)` overlays magenta lines labeled in real image pixels (`imaging.grid_step` / `draw_grid`, server only); info gains `grid_step`.
 
-**Next (owner's chosen order):** `get_image_state` → `get_layer_preview` → `create_and_refine` loop prompt. See [docs/PLAN.md](docs/PLAN.md).
+**`get_image_state` done (protocol 4):** read-only JSON of an image: size, layers top first (groups nest `children`), selected layer ids, selection box, fg/bg as hex, open images. Verified end to end against headless GIMP. `ping_bridge.py` now honors `GIMP_MCP_PORT` (it used to hard-code 10008; guard test added).
+
+**Next (owner's chosen order):** `get_layer_preview` → `create_and_refine` loop prompt. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

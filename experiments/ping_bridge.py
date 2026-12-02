@@ -7,17 +7,21 @@ Start the bridge first: GIMP → Filters → Development → MCP → Start Bridg
     uv run python experiments/ping_bridge.py stop     # stops the bridge
     uv run python experiments/ping_bridge.py execute_python '{"code": "print(Gimp.version())"}'
 
-The optional second argument is the command's args as JSON.
+The optional second argument is the command's args as JSON. Like the server,
+it uses the port in GIMP_MCP_PORT (default 10008), e.g. a test bridge on 10009.
 """
 
 import json
+import os
 import socket
 import sys
 import uuid
 from typing import Any
 
-HOST = "127.0.0.1"
-PORT = 10008
+from gimp_mcp.bridge_client import DEFAULT_HOST, DEFAULT_PORT
+
+HOST = DEFAULT_HOST
+PORT = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))  # same setting as the server
 
 
 def send_command(command: str, args: dict[str, Any]) -> dict[str, Any]:

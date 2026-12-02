@@ -98,6 +98,18 @@ finally:
 - `Gimp.get_images()` lists **newest first**.
 - `Gimp.Image.get_by_id(id)` returns an object **even for ids that don't exist**; check `image.is_valid()`.
 
+## Reading image state
+
+Verified on 3.2.6 (used by `get_image_state`):
+
+- `image.get_width()`, `get_height()`, `get_name()` (`"[Untitled]"` if new), `get_file()` (`None` until saved), `is_dirty()`, `get_base_type().value_nick` (`"rgb"`).
+- `image.get_layers()` = top-level layers, **top first**. `image.get_selected_layers()` = the active layer(s).
+- Groups: `Gimp.GroupLayer.new(image, name)`, insert children with `image.insert_layer(layer, group, 0)`; `layer.is_group()`, `group.get_children()` (top first), `layer.get_parent()`.
+- `layer.get_offsets()` returns **`(ok, x, y)`**; `get_opacity()` is 0–100; `get_mode().value_nick` (`"multiply"`); `get_visible()`, `has_alpha()`.
+- `Gimp.Layer.get_by_id(bad)` returns `None` (unlike `Gimp.Image.get_by_id`).
+- `Gimp.Selection.bounds(image)` returns **`(ok, non_empty, x1, y1, x2, y2)`**; with no selection `non_empty` is False and the box is the whole image.
+- Color → exact hex: `bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()` (needs `gi.require_version("Babl", "0.1")`); `#ffa500` round-trips to `ffa500ff`. `get_bytes` returns a `GLib.Bytes`, so call `.get_data()`.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).

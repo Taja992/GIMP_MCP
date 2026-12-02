@@ -269,6 +269,32 @@ async def get_preview(
     return [Image(data=preview.png, format="png"), json.dumps(info)]
 
 
+@server.tool()
+async def get_image_state(
+    ctx: Context[AppContext],
+    image_id: Annotated[
+        int | None, Field(description="Image to describe. Leave out for the newest open image.")
+    ] = None,
+) -> JsonDict:
+    """Describe an image as JSON: size, layers, selection and colors. Changes nothing.
+
+    Use it to learn layer ids and names before editing, and with get_preview to
+    check what you see. Returns {"ok": true, "result": {"image_id", "name",
+    "file" (null if never saved), "width", "height", "mode", "unsaved_changes",
+    "selection" ({"x", "y", "width", "height"} or null), "foreground" and
+    "background" (current colors as hex), "selected_layer_ids", "layers",
+    "open_images" (id, name, size of every open image)}}.
+
+    "layers" is top layer first, like GIMP's Layers panel. Each layer has "id",
+    "name", "visible", "opacity" (0-100), "mode" (blend mode), "x", "y" (its
+    top-left corner in the image), "width", "height", "has_alpha"; a layer group
+    also has "children", its own layers in the same form. Positions are pixels
+    from the image's top-left; a layer can stick out past the canvas.
+    """
+    args = {} if image_id is None else {"image_id": image_id}
+    return await call_bridge(ctx, "get_image_state", args)
+
+
 def main() -> None:
     """Run the server over stdio (what `uv run gimp-mcp` starts)."""
     server.run("stdio")

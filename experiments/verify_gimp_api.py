@@ -22,7 +22,8 @@ import gi
 # Pick the API versions *before* importing them.
 gi.require_version("Gimp", "3.0")
 gi.require_version("Gegl", "0.4")
-from gi.repository import Gegl, Gimp, Gio  # noqa: E402  (must follow require_version)
+gi.require_version("Babl", "0.1")
+from gi.repository import Babl, Gegl, Gimp, Gio  # noqa: E402  (must follow require_version)
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
 SIZE = 256
@@ -174,6 +175,33 @@ def check_color_strings() -> str:
     return "hex parses; unknown names -> transparent cyan, no error"
 
 
+def check_image_state_calls() -> str:
+    """The calls get_image_state uses: groups, offsets, selection bounds, color -> hex."""
+    image = Gimp.Image.new(300, 200, Gimp.ImageBaseType.RGB)
+    try:
+        group = Gimp.GroupLayer.new(image, "Group")
+        image.insert_layer(group, None, 0)
+        layer = Gimp.Layer.new(
+            image, "Inner", 100, 80, Gimp.ImageType.RGBA_IMAGE, 75.0, Gimp.LayerMode.MULTIPLY
+        )
+        image.insert_layer(layer, group, 0)
+        layer.set_offsets(40, 30)
+        if not group.is_group() or [c.get_name() for c in group.get_children()] != ["Inner"]:
+            raise RuntimeError("group children not as expected")
+        if tuple(layer.get_offsets()) != (True, 40, 30):  # (ok, x, y)
+            raise RuntimeError(f"offsets gave {tuple(layer.get_offsets())}")
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 10, 20, 50, 60)
+        if tuple(Gimp.Selection.bounds(image)) != (True, True, 10, 20, 60, 80):
+            raise RuntimeError(f"bounds gave {tuple(Gimp.Selection.bounds(image))}")
+        color = Gegl.Color.new("#ffa500")
+        data = bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data())
+        if data.hex() != "ffa500ff":
+            raise RuntimeError(f"color bytes gave {data.hex()}")
+    finally:
+        image.delete()
+    return "groups, offsets (ok, x, y), bounds (ok, non_empty, x1, y1, x2, y2), exact hex"
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -207,6 +235,7 @@ def main() -> None:
         ("Preview export", lambda: export_preview_copy(image)),
         ("Image lookup", lambda: check_image_lookup(image)),
         ("Color strings", check_color_strings),
+        ("Image state calls", check_image_state_calls),
     ]
     results = [run_check(name, check) for name, check in checks]
 

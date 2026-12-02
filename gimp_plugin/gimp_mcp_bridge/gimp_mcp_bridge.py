@@ -29,7 +29,8 @@ import gi
 # Pick which versions of GIMP's libraries to load *before* importing them.
 gi.require_version("Gimp", "3.0")
 gi.require_version("Gegl", "0.4")
-from gi.repository import Gegl, Gimp, Gio, GLib, GObject  # noqa: E402  (must follow require_version)
+gi.require_version("Babl", "0.1")
+from gi.repository import Babl, Gegl, Gimp, Gio, GLib, GObject  # noqa: E402  (after require_version)
 
 HOST = "127.0.0.1"  # this computer only; never reachable from the network
 PORT = 10008
@@ -40,7 +41,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 3  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 4  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -226,10 +227,74 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
     }
 
 
+def handle_get_image_state(args: JsonDict) -> JsonDict:
+    """Describe an image as JSON: size, layers, selection, colors. Changes nothing."""
+    image = find_image(args)
+    file = image.get_file()  # None until the image is saved or opened from disk
+    return {
+        "image_id": image.get_id(),
+        "name": image.get_name(),
+        "file": file.get_path() if file else None,
+        "width": image.get_width(),
+        "height": image.get_height(),
+        "mode": image.get_base_type().value_nick,  # "rgb", "gray" or "indexed"
+        "unsaved_changes": image.is_dirty(),
+        "selection": selection_box(image),
+        "foreground": color_to_hex(Gimp.context_get_foreground()),
+        "background": color_to_hex(Gimp.context_get_background()),
+        "selected_layer_ids": [layer.get_id() for layer in image.get_selected_layers()],
+        "layers": [describe_layer(layer) for layer in image.get_layers()],  # top first
+        "open_images": [
+            {
+                "image_id": i.get_id(),
+                "name": i.get_name(),
+                "width": i.get_width(),
+                "height": i.get_height(),
+            }
+            for i in Gimp.get_images()  # newest first
+        ],
+    }
+
+
+def describe_layer(layer: Gimp.Layer) -> JsonDict:
+    """One layer as JSON; a group also lists its own layers under "children" (top first)."""
+    _, x, y = layer.get_offsets()  # (ok, x, y): position of the layer's top-left corner
+    info: JsonDict = {
+        "id": layer.get_id(),
+        "name": layer.get_name(),
+        "visible": layer.get_visible(),
+        "opacity": round(layer.get_opacity(), 1),  # 0-100
+        "mode": layer.get_mode().value_nick,  # e.g. "normal", "multiply"
+        "x": x,
+        "y": y,
+        "width": layer.get_width(),
+        "height": layer.get_height(),
+        "has_alpha": layer.has_alpha(),
+    }
+    if layer.is_group():
+        info["children"] = [describe_layer(child) for child in layer.get_children()]
+    return info
+
+
+def selection_box(image: Gimp.Image) -> JsonDict | None:
+    """The selection's bounding box in image pixels, or None when nothing is selected."""
+    _, non_empty, x1, y1, x2, y2 = Gimp.Selection.bounds(image)
+    if not non_empty:
+        return None
+    return {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}
+
+
+def color_to_hex(color: Gegl.Color) -> str:
+    """'#rrggbb' (or '#rrggbbaa' if see-through): the same form colors are given in."""
+    data = bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data())  # sRGB, 0-255
+    return "#" + (data[:3].hex() if data[3] == 255 else data.hex())
+
+
 HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "ping": handle_ping,
     "execute_python": handle_execute_python,
     "export_preview": handle_export_preview,
+    "get_image_state": handle_get_image_state,
 }
 
 

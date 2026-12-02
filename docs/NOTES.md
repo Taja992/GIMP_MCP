@@ -15,6 +15,7 @@ How each feature works, in plain words. One heading per feature.
 - [Connect an LLM app](#connect-an-llm-app)
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
+- [Describes an image](#describes-an-image)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -57,7 +58,7 @@ How each feature works, in plain words. One heading per feature.
 - Commands are looked up in a dictionary of handlers; unknown ones get a helpful error.
 - Every failure becomes an error reply, so bad input never crashes the bridge.
 - `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
-- `experiments/ping_bridge.py` sends a command (optionally with JSON args) and prints the reply.
+- `experiments/ping_bridge.py` sends a command (optionally with JSON args) and prints the reply; it uses `GIMP_MCP_PORT` like the server.
 
 ## Bridge autostart
 
@@ -129,6 +130,15 @@ How each feature works, in plain words. One heading per feature.
 - Transparent areas get a grey checkerboard, because many vision models show transparency as black.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 - `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.
+
+## Describes an image
+
+- `get_image_state` returns the numbers behind the picture as JSON; it changes nothing.
+- Size, name, file path, unsaved changes, and the list of all open images with ids.
+- Every layer: id, name, position, size, opacity, blend mode, visible; top layer first.
+- Groups list their own layers under `children`, like folders in GIMP's Layers panel.
+- Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
+- Layer ids from here are what later tools use to pick a layer.
 
 ## Activity log
 

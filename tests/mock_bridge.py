@@ -54,6 +54,64 @@ def export_preview_result(path: Path, size: tuple[int, int], image_id: int = 1) 
     return {"image_id": image_id, "width": size[0], "height": size[1], "path": str(path)}
 
 
+# What the real bridge returned for a test image (verified against GIMP 3.2.6):
+# a hidden background and a group holding one layer.
+IMAGE_STATE_RESULT: JsonDict = {
+    "image_id": 1,
+    "name": "[Untitled]",
+    "file": None,
+    "width": 300,
+    "height": 200,
+    "mode": "rgb",
+    "unsaved_changes": True,
+    "selection": {"x": 10, "y": 20, "width": 50, "height": 60},
+    "foreground": "#ffa500",
+    "background": "#1e66f5",
+    "selected_layer_ids": [4],
+    "layers": [
+        {
+            "id": 3,
+            "name": "Logo group",
+            "visible": True,
+            "opacity": 100.0,
+            "mode": "normal",
+            "x": 40,
+            "y": 30,
+            "width": 100,
+            "height": 80,
+            "has_alpha": True,
+            "children": [
+                {
+                    "id": 4,
+                    "name": "Circle",
+                    "visible": True,
+                    "opacity": 75.0,
+                    "mode": "multiply",
+                    "x": 40,
+                    "y": 30,
+                    "width": 100,
+                    "height": 80,
+                    "has_alpha": True,
+                }
+            ],
+        },
+        {
+            "id": 2,
+            "name": "Background",
+            "visible": False,
+            "opacity": 100.0,
+            "mode": "normal",
+            "x": 0,
+            "y": 0,
+            "width": 300,
+            "height": 200,
+            "has_alpha": False,
+        },
+    ],
+    "open_images": [{"image_id": 1, "name": "[Untitled]", "width": 300, "height": 200}],
+}
+
+
 async def standard_reply(request: JsonDict) -> bytes | None:
     """Answer like the real bridge would, with canned results."""
     if request["cmd"] == "ping":
@@ -63,6 +121,8 @@ async def standard_reply(request: JsonDict) -> bytes | None:
     elif request["cmd"] == "export_preview":
         result = export_preview_result(write_temp_png(PREVIEW_SIZE), PREVIEW_SIZE)
         reply = {"id": request["id"], "ok": True, "result": result}
+    elif request["cmd"] == "get_image_state":
+        reply = {"id": request["id"], "ok": True, "result": IMAGE_STATE_RESULT}
     else:
         error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
         reply = {"id": request["id"], "ok": False, "error": error}
