@@ -3,7 +3,9 @@
 An MCP server that lets an LLM drive a live GIMP 3.2 instance and visually review its own work:
 **prompt → act in GIMP → preview image → model critiques → edit → repeat until satisfied.**
 
-The MCP server only exposes tools; the *client* (Claude Desktop, LM Studio, etc.) runs the loop.
+The MCP server only exposes tools; the *client* (LM Studio, Ollama front ends, Claude Desktop, etc.) runs the loop.
+
+**Local models first.** The main target is local tool-calling vision models (Ollama, LM Studio, e.g. Qwen-VL); big paid models (Claude, GPT) are supported but secondary. Justify design choices from local-model behavior: small context windows, weaker tool calling, image cost set by resolution. Never reason from one vendor's behavior, and call it "the client", not a specific app.
 
 ## How we work (read first)
 
@@ -14,6 +16,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 - **Relate examples to .NET / C#** — the owner knows C# best. Compare Python concepts to their C# counterparts (e.g. decorator ≈ attribute, `pyproject.toml` ≈ `.csproj`, `async def` ≈ `async Task`, Protocol ≈ interface, `ruff format` ≈ CSharpier) and say where the analogy breaks.
 - **Ask real choices** with the AskUserQuestion menu in plain words, recommended option first. No lettered/numbered text lists of questions.
 - The owner wants to be able to **explain this code to others later** — favor clear, conventional code over clever code.
+- **Fixed a mistake? Make it impossible to repeat.** A comment explaining the fix isn't enough: add an automatic check that fails if the same mistake comes back, and run it in `check`. Prefer, in order: turn on an existing Ruff rule; ban the bad API or import with Ruff's `flake8-tidy-imports` `banned-api` (with a message saying what to use instead); otherwise a small guard test that scans the source (like `tests/test_versions.py`). Explain the new check to the owner, and note it in DECISIONS.md if it's non-obvious.
 - Leave changes uncommitted; suggest a commit message. The owner commits.
 - Skills: `next-step` (guided build step), `check` (format/lint/types/tests), `explain` (walk through code), `add-tool`, `handoff` (wrap up and write a prompt for a fresh Claude instance).
 
@@ -26,7 +29,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 - **Clients:** Claude Desktop 5.x via `manifest.json` (MCP Bundle 0.4, `uv` type, installed with "Install unpacked extension"); config-file apps (LM Studio) via `examples/mcp_config.json`. Server is client-agnostic; HTTP transport for network clients is planned (PLAN Phase 5).
 - **Tests** (27): anyio pytest plugin, in-memory `Client(server)` against `tests/mock_bridge.py`; `test_versions.py` / `test_manifest.py` keep versions and the manifest in sync.
 
-**Next:** Phase 2, "the eyes": `get_preview` so the model can see its work. See [docs/PLAN.md](docs/PLAN.md).
+**Phase 2 ("the eyes") in progress:** bridge command `export_preview` done (protocol 2, verified headless on port 10009): merges visible layers on a duplicate, full canvas size, transparency kept, temp PNG path returned. **Activity log** done: SDK middleware (`activity.py`) writes every tool call as a JSON line to `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` (`GIMP_MCP_ACTIVITY_LOG` path or `off`); viewer `experiments/watch_activity.py`; the line format is the contract for a future frontend. Tests redirect it to a temp file (autouse fixture in `conftest.py`).
+
+**Next:** server tool `get_preview`: Pillow (new dep) reads the PNG, puts transparency on a checkerboard, downscales to `max_size`, deletes the file, returns `[Image, info text]` (mcp 2.x `mcp.server.mcpserver.Image`; an `Image` return type makes the tool unstructured, so errors arrive as JSON text). Mock-bridge tests. Then the labeled grid. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
@@ -90,7 +95,7 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 - Errors returned as structured data (`{"ok": false, "error": {"type", "message", "hint"}}`) so the model can self-correct. Never let a bridge exception kill the bridge loop.
 - Keep the tool count small (~25 high-level tools). Long-tail functionality goes through `search_procedures` / `call_procedure` / `execute_python`, not new tools.
 - Images returned to the model are downscaled (default max 1024px) PNG/JPEG via MCP `ImageContent`. Token cost matters — local models especially.
-- Model-agnostic: no Claude-specific behavior. Must work with LM Studio / Ollama-backed clients using tool-calling VLMs.
+- Model-agnostic, local first: no vendor-specific behavior. Must work well with LM Studio / Ollama-backed clients using tool-calling VLMs (short tool lists, plain JSON, small previews by default).
 - New tool = bridge handler + server tool + mock-bridge test + PLAN.md checkbox. Use the `add-tool` skill.
 - New or changed bridge command → bump `PROTOCOL_VERSION` in **both** the bridge and `bridge_client.py`. Release → bump `BRIDGE_VERSION` with `pyproject.toml`'s version. `tests/test_versions.py` enforces both.
 

@@ -15,6 +15,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
+from gimp_mcp.activity import ActivityLog, log_path_from_env, log_tool_calls
 from gimp_mcp.bridge_client import (
     DEFAULT_PORT,
     DEFAULT_TIMEOUT,
@@ -34,6 +35,7 @@ class AppContext:
 
     bridge: BridgeClient
     allow_python: bool  # may execute_python run code in GIMP?
+    activity: ActivityLog | None  # where tool calls are recorded; None = log turned off
 
 
 def env_flag(name: str, default: bool) -> bool:
@@ -51,18 +53,28 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     Settings come from environment variables:
     GIMP_MCP_PORT: bridge port (default 10008), in case that port is taken.
     GIMP_MCP_ALLOW_PYTHON: lets execute_python run code (default on; see README Security).
+    GIMP_MCP_ACTIVITY_LOG: activity log file, or "off" (default: a gimp-mcp folder in
+        the user's log folder; see activity.default_log_path).
     """
     port = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))
-    yield AppContext(
-        bridge=BridgeClient(port=port),
-        allow_python=env_flag("GIMP_MCP_ALLOW_PYTHON", default=True),
-    )
+    log_path = log_path_from_env()
+    activity = ActivityLog(log_path) if log_path else None
+    try:
+        yield AppContext(
+            bridge=BridgeClient(port=port),
+            allow_python=env_flag("GIMP_MCP_ALLOW_PYTHON", default=True),
+            activity=activity,
+        )
+    finally:  # server shutting down: close the log file
+        if activity:
+            activity.close()
 
 
 server = MCPServer(
     "GIMP",
     instructions="Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.",
     lifespan=lifespan,
+    middleware=[log_tool_calls],  # every request passes through these first (activity.py)
 )
 
 

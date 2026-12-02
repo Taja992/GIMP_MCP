@@ -1,6 +1,7 @@
 """Shared test setup. pytest loads this file automatically."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from mock_bridge import MockBridge
@@ -16,6 +17,14 @@ def anyio_backend() -> str:
     with `pytestmark = pytest.mark.anyio`.
     """
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)  # autouse: applies to every test without being asked for
+def activity_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Send the server's activity log to a temp file, never the user's real log folder."""
+    path = tmp_path / "activity.jsonl"
+    monkeypatch.setenv("GIMP_MCP_ACTIVITY_LOG", str(path))
+    return path
 
 
 @pytest.fixture

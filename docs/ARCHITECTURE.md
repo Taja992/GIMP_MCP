@@ -51,12 +51,26 @@ Error:
 - Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
 - Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Handlers raise `CommandError(type, message, hint)` for expected failures (e.g. `InvalidArgument`); any other exception becomes an error reply (type = exception class name). The bridge never crashes on bad input.
 - `execute_python` (`args: {"code": str}`): runs the code with `exec()` on the bridge's thread, in a fresh namespace with `Gimp`, `Gegl`, `GLib`, `Gio`, `GObject`. Returns `{"output": <printed text>, "result": <the code's `result` variable, JSON-safe>}`. Errors carry the failing line and prior output in `hint`. No automatic undo group (the code may touch any image); `Gimp.displays_flush()` runs afterwards.
+- `export_preview` (`args: {"image_id": int}`, optional; default = newest open image): saves the visible layers, merged on a duplicate at full canvas size with transparency, to `gimp_mcp_preview_<random>.png` in the temp folder. Returns `{"image_id", "width", "height", "path"}`; the server reads and deletes the file. Errors: `NoImage`, `InvalidArgument` (hint lists open ids), `NothingVisible`, `ExportFailed`. Doesn't touch the original image (no undo step).
 - Versions: `ping` returns `bridge_version` (must equal `pyproject.toml`'s version) and `protocol_version` (an integer, bumped whenever bridge commands or their arguments change; server's copy is `bridge_client.PROTOCOL_VERSION`). `ping_gimp` adds a `warning` if the protocols differ (tools will fail) or a `note` if only the versions differ. `tests/test_versions.py` fails if the constants drift.
 - Procedures the plug-in registers: **Start Bridge** and **Toggle Bridge Autostart** (menu, usable with no image open) and a hidden `PERSISTENT` autostart procedure GIMP runs at every launch. Autostart reads `{"autostart": bool}` from `gimp_mcp_bridge.json` in `Gimp.directory()` (missing file = off) and, if on, runs the same bridge as the menu item; if the port is taken it exits quietly.
 - `stop` is a bridge-control command (handled by the server, not `HANDLERS`): replies, then the plug-in exits cleanly.
 - The bridge waits with a blocking `select()` loop on one thread (same pattern as GIMP's Script-Fu Server). Multiple clients can connect; requests are handled one at a time.
 - Every mutating handler: undo group around the work, `Gimp.displays_flush()` after.
 - Default timeout 30s (filters on large images can be slow); configurable per call.
+
+## Activity log
+
+- Every tool call is recorded by `activity.log_tool_calls`, an mcp 2.x **server middleware** (wraps every request, like ASP.NET Core middleware; only `tools/call` is logged). It sees calls that never reach GIMP too (refusals, bad arguments, unknown tools).
+- One JSON object per line (JSON Lines), appended to `GIMP_MCP_ACTIVITY_LOG` (a path, or `off`). Default: `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` (macOS `~/Library/Logs/gimp-mcp/`, Linux `~/.local/state/gimp-mcp/`). Rolls over at ~1 MB, keeps 3 old files.
+- Event (the contract for viewers and a future frontend; renaming/removing a field bumps `schema`):
+  ```json
+  {"schema": 1, "time": "2026-12-02T08:33:35.944+00:00", "event": "tool_call", "tool": "ping_gimp",
+   "args": {}, "ok": false, "error_type": "BridgeNotConnectedError", "duration_ms": 2036, "pid": 6452}
+  ```
+  `ok`/`error_type` come from our `{"ok": false, "error": {"type"}}` replies (structured or JSON text); SDK failures (`isError`) are `ToolError`. String args over 200 chars are cut. Images are never logged. `pid` tells apart servers run by different apps.
+- Never written to stdout (stdout carries MCP in stdio mode). Viewer: `experiments/watch_activity.py`, which opens the file only briefly so rollover works on Windows.
+- Known limit: two servers writing at once (two apps) share the file; a rollover can then fail with a "Logging error" on stderr, and logging carries on.
 
 ## Images & IDs
 - Images/layers referenced by GIMP integer IDs (`image.get_id()`, `Gimp.Image.get_by_id`). `image_id` optional on most tools → defaults to the most recently created/active image.

@@ -26,7 +26,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
-- [ ] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid
+- [~] `get_preview(max_size=1024, grid=False, format="png")` → flattened export, downscaled, optional labeled coordinate grid — bridge `export_preview` done (protocol 2, verified headless); server tool next, then grid
+- [x] Activity log: every tool call as a JSON line (`GIMP_MCP_ACTIVITY_LOG`), live viewer `experiments/watch_activity.py`; ready for a frontend later
 - [ ] `get_image_state()` → JSON: images, size, layers (name, offsets, size, opacity, mode, visible), selection bounds, fg/bg colors
 - [ ] `get_layer_preview(layer)`
 - [ ] Loop prompt (`create_and_refine`) with critique rubric + max iterations
@@ -68,6 +69,7 @@ Logo/brand:
 - [ ] "Lite" tool profile for local models (fewer tools, smaller previews) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
 - [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI) or a tiny bundled agent loop script
+- [ ] Simple frontend: live activity view (reads the activity log's JSON lines)
 - [ ] HTTP transport option (`streamable-http`) alongside stdio, so network-based clients (Open WebUI natively, or via `mcpo`) can connect
 - [ ] Remote access for cloud clients (e.g. ChatGPT): HTTPS via a tunnel, authentication required, `execute_python` off by default when remote
 - [ ] README: install, client configs, troubleshooting

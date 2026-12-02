@@ -14,18 +14,20 @@ How each feature works, in plain words. One heading per feature.
 - [MCP server](#mcp-server)
 - [Connect an LLM app](#connect-an-llm-app)
 - [Version check](#version-check)
+- [Takes a preview](#takes-a-preview)
+- [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
 
 - `ruff format` rewrites code layout into one fixed style, like CSharpier does for C#.
 - `ruff check --fix` finds likely bugs and messy code, and fixes many automatically.
-- Pyright checks type hints (same engine as VS Code's squiggles) and warns about deprecated code.
+- Pyright checks type hints (same engine as VS Code's squiggles); relaxed for the plug-in, which has no type info.
 - VS Code formats, fixes, and sorts imports every time a Python file is saved.
 - Rules live in `pyproject.toml`; each rule group has a comment saying why it's on.
 - The `check` skill runs everything and explains the results.
 - VS Code warns if the clashing mypy or autopep8 extensions are enabled.
-- Pyright is relaxed for the plug-in, because GIMP's API has no type info.
+- A fixed mistake gets an automatic check (lint rule or guard test), so it can't sneak back.
 
 ## GIMP plug-in
 
@@ -100,9 +102,9 @@ How each feature works, in plain words. One heading per feature.
 ## Connect an LLM app
 
 - One standard MCP server; each app only needs its own small way of registering it.
+- LM Studio and other config-file apps: copy `examples/mcp_config.json` in, change the path, restart.
 - Claude Desktop: `manifest.json` makes the repo an extension; install it via Install unpacked extension.
 - The extension shows an "Allow Python in GIMP" checkbox and passes it to the server.
-- LM Studio and other config-file apps: copy `examples/mcp_config.json` in, change the path, restart.
 - Either way, the app starts our server itself with `uv run gimp-mcp` in the repo folder.
 - Settings are environment variables set by the app; there's no `.env` file.
 - Network apps (Open WebUI, ChatGPT) need an HTTP option, planned for later.
@@ -116,6 +118,25 @@ How each feature works, in plain words. One heading per feature.
 - The protocol number goes up whenever bridge commands or their arguments change.
 - Tests fail if the plug-in's numbers drift from the server's or from `pyproject.toml`.
 
+## Takes a preview
+
+- Bridge command `export_preview` saves what the image looks like to a temporary PNG and returns its path.
+- It works on a duplicate, so the real image and its undo history never change.
+- Visible layers are merged and grown back to full canvas size, so pixels match image coordinates.
+- Transparency is kept; the server will show it as a checkerboard (many vision models show it black).
+- No `image_id` means the newest open image; a wrong id gets a hint listing open ids.
+- Next: the server tool shrinks the PNG with Pillow and hands the picture to the model.
+
+## Activity log
+
+- Every tool call the model makes becomes one line in a log file: tool, args, ok or error, time taken.
+- A middleware (like ASP.NET Core middleware) wraps every request, so nothing slips past, even refused calls.
+- File: `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`; `GIMP_MCP_ACTIVITY_LOG` changes it or sets it `off`.
+- Lines are JSON, so a future frontend can read the same file without server changes.
+- `uv run python experiments/watch_activity.py` shows the calls live and readable in a second terminal.
+- Long code is shortened and images are never logged; the file rolls over at about 1 MB.
+- Never printed to stdout, because stdout carries the MCP conversation.
+
 ## Tests without GIMP
 
 - `tests/mock_bridge.py` is a fake bridge: a real TCP server on a free port with canned replies.
@@ -123,4 +144,5 @@ How each feature works, in plain words. One heading per feature.
 - `conftest.py` holds shared fixtures, like xUnit fixtures, injected by parameter name.
 - Async tests run with anyio's pytest plugin; each test file opts in with `pytestmark = pytest.mark.anyio`.
 - Server tests use the SDK's in-memory `Client(server)`: real MCP calls, no subprocess.
+- Tests send the activity log to a temp file, never the real log folder.
 - Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.

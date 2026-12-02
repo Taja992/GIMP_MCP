@@ -73,6 +73,27 @@ Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, image, file, None)
 
 With options, the PNG procedure is **`file-png-export`** (not 2.10's `file-png-save`). Arguments: `run-mode, image, file, options, interlaced, compression, bkgd, offs, phys, time, save-transparent, optimize-palette, format, include-exif, include-iptc, include-xmp, include-color-profile, include-thumbnail, include-comment`.
 
+## Preview export (what the image looks like, original untouched)
+
+```python
+copy = image.duplicate()
+try:
+    merged = copy.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)  # None if nothing visible
+    merged.resize_to_image_size()  # REQUIRED: else it's only as big as the visible content
+    Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, copy, Gio.File.new_for_path(path), None)
+finally:
+    copy.delete()
+```
+
+- Without `resize_to_image_size()`, a 300×200 image with a hidden background exported as 50×50 (just the visible layer's area).
+- The PNG keeps transparency (RGBA). Works with layer groups. The original's layers, visibility and undo history are unchanged.
+- Speed: 4096² noise image ≈ 0.7 s with `file_save`; `file-png-export` with `compression=1` saved only ≈ 0.2 s, so not worth it.
+
+## Finding images
+
+- `Gimp.get_images()` lists **newest first**.
+- `Gimp.Image.get_by_id(id)` returns an object **even for ids that don't exist**; check `image.is_valid()`.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).

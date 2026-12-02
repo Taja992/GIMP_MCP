@@ -16,7 +16,9 @@ import platform
 import select
 import socket
 import sys
+import tempfile
 import traceback
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -37,7 +39,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 1  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 2  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -126,9 +128,70 @@ def to_json_value(value: object) -> object:
         return repr(value)
 
 
+def find_image(args: JsonDict) -> Gimp.Image:
+    """Return the image named by args["image_id"], or the newest open image if none is given."""
+    image_id = args.get("image_id")
+    open_images = Gimp.get_images()  # newest first (verified on 3.2.6)
+    if image_id is None:
+        if not open_images:
+            raise CommandError(
+                "NoImage", "no image is open in GIMP", "Create or open an image first."
+            )
+        return open_images[0]
+
+    if not isinstance(image_id, int) or isinstance(image_id, bool):  # bool is a kind of int
+        raise CommandError(
+            "InvalidArgument", "'image_id' must be an integer", 'e.g. {"image_id": 1}'
+        )
+    image = Gimp.Image.get_by_id(image_id)
+    # get_by_id returns an object even for ids that don't exist; is_valid() tells the truth.
+    if image is None or not image.is_valid():
+        open_ids = ", ".join(str(i.get_id()) for i in open_images) or "none"
+        raise CommandError(
+            "InvalidArgument",
+            f"no open image with id {image_id}",
+            f"Open image ids: {open_ids}. Leave image_id out to use the newest image.",
+        )
+    return image
+
+
+def handle_export_preview(args: JsonDict) -> JsonDict:
+    """Save what the image looks like (visible layers merged) to a temporary PNG.
+
+    Works on a duplicate, so the user's image and its undo history are untouched.
+    The caller reads the file and deletes it.
+    """
+    image = find_image(args)
+    path = Path(tempfile.gettempdir()) / f"gimp_mcp_preview_{uuid.uuid4().hex}.png"
+    copy = image.duplicate()
+    try:
+        merged = copy.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+        if merged is None:  # GIMP returns None when no layer is visible
+            raise CommandError(
+                "NothingVisible",
+                f"image {image.get_id()} has no visible layers",
+                "Make at least one layer visible, then try again.",
+            )
+        # The merged layer only covers the visible content; grow it back to the
+        # full canvas so preview pixels line up with image coordinates.
+        merged.resize_to_image_size()
+        file = Gio.File.new_for_path(str(path))
+        if not Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, copy, file, None):
+            raise CommandError("ExportFailed", f"GIMP could not write {path}")
+    finally:
+        copy.delete()  # free the duplicate, even if something failed
+    return {
+        "image_id": image.get_id(),
+        "width": image.get_width(),
+        "height": image.get_height(),
+        "path": str(path),
+    }
+
+
 HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "ping": handle_ping,
     "execute_python": handle_execute_python,
+    "export_preview": handle_export_preview,
 }
 
 

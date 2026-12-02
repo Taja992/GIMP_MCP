@@ -12,6 +12,7 @@ Prints PASS/FAIL for each check and writes experiments/out/verify_result.png
 (a blurred red square on white).
 """
 
+import struct
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -100,6 +101,61 @@ def export_png(image: Gimp.Image) -> str:
     return f"wrote {path}"
 
 
+def png_size(path: Path) -> tuple[int, int]:
+    """Read width and height from a PNG file's header (bytes 16-24)."""
+    header = path.read_bytes()[:24]
+    return struct.unpack(">II", header[16:24])
+
+
+def export_preview_copy(image: Gimp.Image) -> str:
+    """Export visible layers via a duplicate, full size, leaving the original untouched.
+
+    Without resize_to_image_size() the merged layer only covers the visible
+    content (e.g. 50x50 instead of 256x256 when the background is hidden).
+    """
+    top = Gimp.Layer.new(
+        image, "top", 100, 100, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+    )
+    image.insert_layer(top, None, 0)
+    top.set_offsets(SIZE - 50, SIZE - 50)  # half off the canvas
+    background = image.get_layers()[1]
+    background.set_visible(False)
+    layers_before = len(image.get_layers())
+
+    copy = image.duplicate()
+    try:
+        merged = copy.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+        merged.resize_to_image_size()
+        path = OUT_DIR / "verify_preview.png"
+        if not Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, copy, Gio.File.new_for_path(str(path)), None
+        ):
+            raise RuntimeError("file_save returned False")
+    finally:
+        copy.delete()
+
+    background.set_visible(True)
+    if png_size(path) != (SIZE, SIZE):
+        raise RuntimeError(f"preview is {png_size(path)}, expected {(SIZE, SIZE)}")
+    if len(image.get_layers()) != layers_before:
+        raise RuntimeError("the original image was changed")
+    return f"{SIZE}x{SIZE} preview, original untouched"
+
+
+def check_image_lookup(image: Gimp.Image) -> str:
+    """get_images() lists newest first; get_by_id() needs is_valid() for unknown ids."""
+    newer = Gimp.Image.new(8, 8, Gimp.ImageBaseType.RGB)
+    try:
+        if Gimp.get_images()[0].get_id() != newer.get_id():
+            raise RuntimeError("get_images() is not newest first")
+    finally:
+        newer.delete()
+    missing = Gimp.Image.get_by_id(99999)
+    if missing is not None and missing.is_valid():
+        raise RuntimeError("get_by_id(99999) looks valid")
+    return "newest first; unknown id -> object with is_valid() False"
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -130,6 +186,8 @@ def main() -> None:
         ("PNG export name", find_png_export),
         ("Export to file", lambda: export_png(image)),
         ("GEGL operations", check_gegl_ops),
+        ("Preview export", lambda: export_preview_copy(image)),
+        ("Image lookup", lambda: check_image_lookup(image)),
     ]
     results = [run_check(name, check) for name, check in checks]
 
