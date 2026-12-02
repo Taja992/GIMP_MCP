@@ -185,6 +185,20 @@ async def test_grid_adds_grid_step_to_info(mcp_client: Client):
     assert info_of(result)["result"]["grid_step"] == 50  # mock image is 400x200
 
 
+async def test_layer_id_is_sent_and_reported(bridge: MockBridge, mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {"layer_id": 4})
+
+    assert bridge.requests[0]["args"] == {"layer_id": 4}
+    assert info_of(result)["result"]["layer_id"] == 4
+    assert isinstance(result.content[0], ImageContent)
+
+
+async def test_whole_image_preview_has_no_layer_id(mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {})
+
+    assert "layer_id" not in info_of(result)["result"]
+
+
 async def test_image_id_is_sent_only_when_given(bridge: MockBridge, mcp_client: Client):
     await mcp_client.call_tool("get_preview", {})
     await mcp_client.call_tool("get_preview", {"image_id": 3})

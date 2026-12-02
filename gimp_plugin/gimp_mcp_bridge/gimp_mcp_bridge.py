@@ -41,7 +41,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 4  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 5  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -194,15 +194,54 @@ def find_image(args: JsonDict) -> Gimp.Image:
     return image
 
 
-def handle_export_preview(args: JsonDict) -> JsonDict:
-    """Save what the image looks like (visible layers merged) to a temporary PNG.
+def find_layer(layer_id: object) -> Gimp.Layer:
+    """Return the layer with this id (in any open image), or raise a helpful error."""
+    if not isinstance(layer_id, int) or isinstance(layer_id, bool):  # bool is a kind of int
+        raise CommandError(
+            "InvalidArgument", "'layer_id' must be an integer", 'e.g. {"layer_id": 4}'
+        )
+    layer = Gimp.Layer.get_by_id(layer_id)  # None for unknown ids and non-layers (verified)
+    if layer is None or not layer.is_valid():
+        raise CommandError(
+            "InvalidArgument",
+            f"no layer with id {layer_id}",
+            "Call get_image_state to see the layer ids of an image.",
+        )
+    return layer
 
-    Works on a duplicate, so the user's image and its undo history are untouched.
-    The caller reads the file and deletes it.
+
+def image_with_only(layer: Gimp.Layer) -> Gimp.Image:
+    """A new temporary image, canvas-sized, holding a copy of `layer` at its position.
+
+    The copy is shown as painted: visible, full opacity, normal mode, even if
+    the original is hidden or faded. The original layer is not touched.
     """
-    image = find_image(args)
+    source = layer.get_image()
+    alone = Gimp.Image.new(source.get_width(), source.get_height(), source.get_base_type())
+    copy = Gimp.Layer.new_from_drawable(layer, alone)  # keeps the offsets; groups keep children
+    alone.insert_layer(copy, None, 0)
+    copy.set_visible(True)
+    copy.set_opacity(100.0)
+    copy.set_mode(Gimp.LayerMode.NORMAL)
+    return alone
+
+
+def handle_export_preview(args: JsonDict) -> JsonDict:
+    """Save what the image (or one layer) looks like to a temporary PNG.
+
+    Whole image: visible layers merged, on a duplicate. With "layer_id": only
+    that layer, on a canvas the size of its image. Either way the user's image
+    and its undo history are untouched. The caller reads the file and deletes it.
+    """
+    layer_id = args.get("layer_id")
+    if layer_id is None:
+        image = find_image(args)
+        copy = image.duplicate()
+    else:
+        layer = find_layer(layer_id)
+        image = layer.get_image()
+        copy = image_with_only(layer)
     path = Path(tempfile.gettempdir()) / f"gimp_mcp_preview_{uuid.uuid4().hex}.png"
-    copy = image.duplicate()
     try:
         merged = copy.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
         if merged is None:  # GIMP returns None when no layer is visible
@@ -219,12 +258,15 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
             raise CommandError("ExportFailed", f"GIMP could not write {path}")
     finally:
         copy.delete()  # free the duplicate, even if something failed
-    return {
+    result: JsonDict = {
         "image_id": image.get_id(),
         "width": image.get_width(),
         "height": image.get_height(),
         "path": str(path),
     }
+    if layer_id is not None:
+        result["layer_id"] = layer_id
+    return result
 
 
 def handle_get_image_state(args: JsonDict) -> JsonDict:

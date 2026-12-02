@@ -39,7 +39,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **`get_image_state` done (protocol 4):** read-only JSON of an image: size, layers top first (groups nest `children`), selected layer ids, selection box, fg/bg as hex, open images. Verified end to end against headless GIMP. `ping_bridge.py` now honors `GIMP_MCP_PORT` (it used to hard-code 10008; guard test added).
 
-**Next (owner's chosen order):** `get_layer_preview` → `create_and_refine` loop prompt. See [docs/PLAN.md](docs/PLAN.md).
+**One-layer preview done (protocol 5):** `get_preview(layer_id=N)` (an option, not a separate tool): bridge copies the layer with `Gimp.Layer.new_from_drawable` into a temporary canvas-sized image, at full strength (visible, 100%, normal). Verified end to end against headless GIMP.
+
+**Next:** `create_and_refine` loop prompt, the last Phase 2 item. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

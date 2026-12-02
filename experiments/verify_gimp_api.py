@@ -202,6 +202,36 @@ def check_image_state_calls() -> str:
     return "groups, offsets (ok, x, y), bounds (ok, non_empty, x1, y1, x2, y2), exact hex"
 
 
+def check_layer_alone() -> str:
+    """Layer.new_from_drawable copies one layer (or a whole group) into another image."""
+    image = Gimp.Image.new(300, 200, Gimp.ImageBaseType.RGB)
+    alone = Gimp.Image.new(300, 200, Gimp.ImageBaseType.RGB)
+    try:
+        group = Gimp.GroupLayer.new(image, "Group")
+        image.insert_layer(group, None, 0)
+        inner = Gimp.Layer.new(
+            image, "Inner", 50, 40, Gimp.ImageType.RGBA_IMAGE, 30.0, Gimp.LayerMode.MULTIPLY
+        )
+        image.insert_layer(inner, group, 0)
+        inner.set_offsets(250, 180)  # partly off the canvas
+        inner.set_visible(False)
+
+        copy = Gimp.Layer.new_from_drawable(inner, alone)
+        alone.insert_layer(copy, None, 0)
+        if tuple(copy.get_offsets()) != (True, 250, 180):
+            raise RuntimeError(f"copy offsets {tuple(copy.get_offsets())}")
+        group_copy = Gimp.Layer.new_from_drawable(group, alone)
+        alone.insert_layer(group_copy, None, 0)  # a layer left outside an image leaks
+        if not group_copy.is_group() or len(group_copy.get_children()) != 1:
+            raise RuntimeError("group copy lost its children")
+        if inner.get_visible() or len(image.get_layers()) != 1:
+            raise RuntimeError("the original image was changed")
+    finally:
+        alone.delete()
+        image.delete()
+    return "keeps offsets (even off-canvas); groups keep children; original untouched"
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -236,6 +266,7 @@ def main() -> None:
         ("Image lookup", lambda: check_image_lookup(image)),
         ("Color strings", check_color_strings),
         ("Image state calls", check_image_state_calls),
+        ("One layer alone", check_layer_alone),
     ]
     results = [run_check(name, check) for name, check in checks]
 

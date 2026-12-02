@@ -122,14 +122,14 @@ How each feature works, in plain words. One heading per feature.
 
 ## Takes a preview
 
-- Bridge command `export_preview` saves what the image looks like to a temporary PNG and returns its path.
-- It works on a duplicate, so the real image and its undo history never change.
+- Bridge command `export_preview` saves a copy to a temporary PNG; the real image and undo history never change.
 - Visible layers are merged and grown back to full canvas size, so pixels match image coordinates.
 - No `image_id` means the newest open image; a wrong id gets a hint listing open ids.
 - The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default 768).
 - Transparent areas get a grey checkerboard, because many vision models show transparency as black.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 - `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.
+- `layer_id` shows one layer alone at its real spot, at full strength even if hidden.
 
 ## Describes an image
 
@@ -138,7 +138,7 @@ How each feature works, in plain words. One heading per feature.
 - Every layer: id, name, position, size, opacity, blend mode, visible; top layer first.
 - Groups list their own layers under `children`, like folders in GIMP's Layers panel.
 - Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
-- Layer ids from here are what later tools use to pick a layer.
+- Layer ids from here pick a layer, e.g. `get_preview(layer_id=4)` to see it alone.
 
 ## Activity log
 

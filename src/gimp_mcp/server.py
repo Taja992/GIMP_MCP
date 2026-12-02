@@ -206,11 +206,20 @@ async def get_preview(
     grid: Annotated[
         bool, Field(description="Draw lines labeled in real image pixels, to read positions.")
     ] = False,
+    layer_id: Annotated[
+        int | None,
+        Field(description="Show only this layer (ids from get_image_state). Leave out for all."),
+    ] = None,
 ) -> list[Image | str] | JsonDict:
     """See what an image looks like now: returns a picture plus a JSON info text.
 
     Shows all visible layers combined, like GIMP's window. Transparent areas
     appear as a grey-and-white checkerboard. The image itself is not changed.
+
+    layer_id shows one layer alone, at its real position on a canvas the size
+    of its image (image_id is then not needed). It shows what is painted on
+    that layer at full strength, even if the layer is hidden or faded; a group
+    shows all its layers. The info then also has "layer_id".
 
     The info text is {"ok": true, "result": {"image_id", "width", "height",
     "preview_width", "preview_height", "scale"}}. width/height are the real
@@ -226,7 +235,11 @@ async def get_preview(
 
     Errors return {"ok": false, "error": {...}} with a "hint" instead of a picture.
     """
-    args = {} if image_id is None else {"image_id": image_id}
+    args: JsonDict = {}
+    if image_id is not None:
+        args["image_id"] = image_id
+    if layer_id is not None:
+        args["layer_id"] = layer_id
     reply = await call_bridge(ctx, "export_preview", args)
     if not reply["ok"]:
         return reply
@@ -263,6 +276,8 @@ async def get_preview(
         "preview_height": preview.height,
         "scale": round(exported["width"] / preview.width, 4),
     }
+    if "layer_id" in exported:
+        result["layer_id"] = exported["layer_id"]
     if preview.grid_step is not None:
         result["grid_step"] = preview.grid_step
     info = {"ok": True, "result": result}

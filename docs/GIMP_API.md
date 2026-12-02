@@ -98,6 +98,22 @@ finally:
 - `Gimp.get_images()` lists **newest first**.
 - `Gimp.Image.get_by_id(id)` returns an object **even for ids that don't exist**; check `image.is_valid()`.
 
+## One layer alone
+
+```python
+alone = Gimp.Image.new(image.get_width(), image.get_height(), image.get_base_type())
+copy = Gimp.Layer.new_from_drawable(layer, alone)  # keeps offsets, even off-canvas
+alone.insert_layer(copy, None, 0)  # always insert it (see below)
+copy.set_visible(True)
+copy.set_opacity(100.0)
+copy.set_mode(Gimp.LayerMode.NORMAL)
+# ...merge_visible_layers + resize_to_image_size + file_save, then alone.delete()
+```
+
+- Works for hidden layers, layers sticking out past the canvas, and **groups** (the copy is a `GroupLayer` with its children). The original layer and image are unchanged.
+- The copy keeps the source's visibility, opacity and mode, hence the three setters.
+- A layer made with `new_from_drawable` but **never inserted** leaks: GIMP prints `gegl_tile_cache_destroy: runtime check failed` at quit.
+
 ## Reading image state
 
 Verified on 3.2.6 (used by `get_image_state`):
