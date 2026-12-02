@@ -1,4 +1,4 @@
-r"""Watch the MCP server's activity log live: one readable line per tool call.
+r"""Watch the MCP server's activity log live: one line per tool call or gimp-agent round.
 
 Run it in a second terminal while an LLM app uses GIMP:
 
@@ -10,6 +10,7 @@ Stop with Ctrl+C. Example output:
 
     14:02:11  ping_gimp       ok        12 ms  {}
     14:02:15  execute_python  ERROR    310 ms  PythonDisabled  {"code": "print(1)"}
+    14:02:40  round 1/3       FAIL   layout: the circle is not centered
 """
 
 import json
@@ -26,6 +27,14 @@ POLL_SECONDS = 0.5
 def format_event(event: dict) -> str:
     """Turn one log event into one readable line."""
     clock = datetime.fromisoformat(event["time"]).astimezone().strftime("%H:%M:%S")
+    if event.get("event") == "agent_round":  # written by gimp-agent after each verdict
+        label = f"round {event['round']}/{event['max_rounds']}"
+        if event.get("passed"):
+            return f"{clock}  {label:<14}  PASS   all checks passed"
+        failed = "; ".join(f"{name}: {reason}" for name, reason in event["failed"].items())
+        if len(failed) > 100:
+            failed = failed[:97] + "..."
+        return f"{clock}  {label:<14}  FAIL   {failed}"
     status = "ok" if event.get("ok") else "ERROR"
     error = f"{event['error_type']}  " if event.get("error_type") else ""
     args = json.dumps(event.get("args", {}))

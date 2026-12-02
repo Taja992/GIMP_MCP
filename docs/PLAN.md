@@ -37,18 +37,31 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
   - [x] Step A — tell the model: server instructions (`MCPServer(instructions=...)`, used by some apps) + a checklist `"next"` line in `get_preview`'s reply (every app shows tool replies); `GIMP_MCP_MAX_ROUNDS` setting (default 3, 1–10, bad value → 3 + stderr warning; in `manifest.json` and `examples/mcp_config.json`); remove the `create_and_refine` prompt (`prompts.py` → `guidance.py`); keep the guard that names in the texts are real tools/parameters
   - [x] Step B — automatic preview: after a successful `execute_python`, the server exports the newest open image and returns it at 512 px with the checklist line (no picture if nothing to show; says which image id it shows); `execute_python` becomes text-only like `get_preview`
 
-## Phase 2b — Ollama agent (after the loop fix, in a new session)
-Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\MachineLearning\Research Agent`: PydanticAI + Ollama, Python runs fixed steps, the LLM only judges, answers as structured JSON). Here Python *forces* the loop, which the MCP server alone can't (it never sees the chat):
-- [ ] Small agent program in this repo (own entry point, e.g. `uv run gimp-agent "..."`, own extra deps so the server stays lean); connects to our MCP server as just another client
-- [ ] Steps: LLM draws (tools / execute_python) → CODE takes a preview → LLM judges the picture as JSON PASS/FAIL (brief, layout, colors, edges, fit) → CODE stops at all PASS or the round limit, else loops with the fails → CODE prints a summary
-- [x] Model choice: one model draws and judges, `qwen3-vl:8b` (vision + tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
-- [x] Step 1: optional `agent` extra (PydanticAI), `gimp-agent` entry point, `--check` asks Ollama if the model can see pictures and call tools; README section
-- [x] Step 2: judge step: picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`, one field per check); thinking off by default (`GIMP_AGENT_THINKING`); tried for real on a test picture
-- [x] Step 3: draw step through our MCP server's tools: server as a child process, only `execute_python` + `get_image_state`, `"next"` checklist removed, tool-call cap; tested with a fake model + real server + mock bridge
-- [x] Step 3b: `gimp-agent --setup` (a 16k-context copy of any model via Ollama's `/api/create`), default `qwen3-vl:8b-instruct`, then the real draw run: it drew a red circle in one `execute_python` call (24 s), but off-center; the judge caught it (layout FAIL)
-- [ ] Step 4: the Python loop: round counting (`max_rounds_from_env()`), stop at all PASS or the limit, summary
-- [ ] Step 5: tests with a fake model, then a real Ollama run against headless GIMP
+## Phase 2b — Ollama agent (goal: `gimp-agent "..."` draws, judges and fixes on its own)
+Our own program for Ollama users, like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\MachineLearning\Research Agent`: PydanticAI + Ollama, Python runs fixed steps, the LLM only draws and judges, answers as structured JSON). Here Python *forces* the change-look-fix loop, which the MCP server alone can't (it never sees the chat). The agent is just another MCP client of our server, so chat apps keep working unchanged.
+
+Decisions made (details in DECISIONS.md):
+- [x] One model draws and judges: `qwen3-vl:8b-instruct` (sees pictures, calls tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
+- [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
+- [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
+
+Steps:
+- [x] Step 18 — Setup: `src/gimp_agent/`, `gimp-agent` entry point, `--check` asks Ollama (`/api/show`) if the model can see pictures and call tools; README section "Ollama (gimp-agent)"
+- [x] Step 19 — Judge: `judge_picture()` turns a picture into PASS/FAIL + a reason for each check in `guidance.CHECKS` (`NativeOutput`, one field per check, temperature 0); thinking off by default (`GIMP_AGENT_THINKING`); tried for real on a test picture
+- [x] Step 20 — Draw: `draw()` makes one attempt through our server (started as a child process), at most 8 tool calls; tested with a fake model + real server + mock bridge
+- [x] Step 21 — `gimp-agent --setup`: downloads the model if needed (with progress) and makes a 16k-context copy `<model>-16k` via Ollama's `/api/create` (Ollama's default 4k was too small; works for any model); default switched to the instruct edition (the thinking edition never stopped thinking); guard test that the agent's tool calls reach the activity log
+- [x] First real draw + judge in headless GIMP: drew a red circle in one `execute_python` call (24 s) but off-center; the judge caught it (layout FAIL)
+- [x] Step 22 — The loop: `gimp-agent "draw a red circle"` → ping GIMP → draw → CODE takes a `get_preview` → judge → stop at all PASS or the round limit (`GIMP_MCP_MAX_ROUNDS`, default 3), else draw again with the failed checks → print a summary of each round
+  - [x] Wire it up: run the `-16k` copy, read `GIMP_AGENT_THINKING` (drawing and judging), hide PydanticAI's startup banner
+  - [x] Rounds and verdicts go to the activity log as `agent_round` lines; `watch_activity.py` shows them (owner: yes)
+  - [x] Draw instructions say a shape's x, y is its top-left corner (owner: yes)
+  - [x] Tests with a fake model: passes in round 1, passes after a fix, still failing at the limit, no picture, round lines in the log
+  - [x] README: how to run it, and its settings
+- [x] Step 23 — Real full runs in headless GIMP (qwen3-vl:8b-instruct-16k): red circle passed in round 1 (36 s); blue square + yellow circle on black passed in round 1 (48 s, picture checked: right); smiley face took 3 rounds (91 s): the judge rightly failed "off-center" and "straight line, not a smile", then **wrongly passed** a face with the eyes outside it and a flat oval for a mouth
+- [ ] Make the judge stricter: it passed a wrong smiley (described the eyes as "above the circle" and still passed). Ideas: instructions that check each part's position against the others, thinking on for the judge only, a bigger or separate judging model
+- [ ] The drawing model makes a new image every round instead of fixing the open one (the prompt asks it to; ignored): images pile up in GIMP. Ideas: name the image id in the prompt, or delete the previous attempt
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
+- [ ] Later: compare models (a bigger one, or separate drawing and judging models) with fixed test requests (see "Eval set" under Later / ideas)
 
 ## Phase 3 — Core toolset
 Shared:

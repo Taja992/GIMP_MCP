@@ -42,7 +42,9 @@ GIMP 3 rules (GIMP 2 code such as gimpfu or pdb.gimp_* does not work):
     layer.edit_fill(Gimp.FillType.FOREGROUND)
     Gimp.Selection.none(image)
   image.select_rectangle takes the same arguments.
-- Pixels, with (0, 0) at the top-left corner.
+- Pixels, with (0, 0) at the top-left corner. x, y is the top-left corner of the
+  shape's box, not its center: to center a W x H shape, use
+  x = (image width - W) / 2 and y = (image height - H) / 2.
 - Wrap each change in image.undo_group_start() and image.undo_group_end(),
   then call Gimp.displays_flush().
 - execute_python sends back a picture of the newest image. If your code failed,

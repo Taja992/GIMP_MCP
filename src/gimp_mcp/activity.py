@@ -77,6 +77,18 @@ class ActivityLog:
         self._handler.close()
 
 
+def append_event(path: Path, event: JsonDict) -> None:
+    """Append one event from another process (gimp-agent), next to the server's lines.
+
+    Opens, writes and closes each time instead of keeping a RotatingFileHandler: two
+    processes rotating the same file would clash on Windows. The server does the
+    rotating; this just writes to whatever file is current.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(event, default=str) + "\n")
+
+
 def summarize_args(arguments: object) -> object:
     """The tool's arguments, with long text cut short so the log stays small."""
     if not isinstance(arguments, dict):

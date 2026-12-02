@@ -50,7 +50,7 @@ def ollama_url_from_env() -> str:
 
 
 def thinking_from_env() -> bool:
-    """GIMP_AGENT_THINKING: let the judge think before answering. Off unless 1/true/yes/on.
+    """GIMP_AGENT_THINKING: let the model think before drawing and judging. Off unless 1/true/yes/on.
 
     Off by default: in a test the verdicts were the same, but thinking took 3-10x longer.
     """

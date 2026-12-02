@@ -57,7 +57,7 @@ The `"env"` part of that config holds the settings:
 
 ### Ollama (gimp-agent)
 
-`gimp-agent` is this project's own program for Ollama users. It uses an Ollama model to draw in GIMP, then makes the model look at the result and fix what's wrong, round after round. **Work in progress:** for now it can only check your setup; drawing comes next.
+`gimp-agent` is this project's own program for Ollama users. It uses an Ollama model to draw in GIMP, then makes the model look at the result and fix what's wrong, round after round.
 
 You need, besides the Install steps above:
 
@@ -80,10 +80,23 @@ uv run --extra agent gimp-agent --check
 
 It tells you whether Ollama is running and whether the model is set up and can see pictures and call tools. If something is missing, it says how to fix it. If you forget `--extra agent`, it reminds you.
 
+Then start GIMP's bridge (Filters → Development → MCP → Start Bridge) and ask for something:
+
+```
+uv run --extra agent gimp-agent "a red circle in the middle of a white 512x512 image"
+```
+
+Each round, the model draws in GIMP, the agent takes a picture of the result, and the model checks it: brief, layout, colors, edges and fit, PASS or FAIL with a reason. If everything passes it stops; otherwise the failed checks go back to the model for another try, up to the round limit. It prints every round and ends with a one-line summary. Every step also appears in the activity log, so you can watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
+
+The model judges its own work, and an 8B model is sometimes too kind: look at the result in GIMP yourself.
+
 Settings (environment variables, all optional):
 
 - **GIMP_AGENT_MODEL**: the Ollama model to use, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
 - **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
+- **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10); the same setting chat apps use.
+- **GIMP_AGENT_THINKING**: `1` lets the model think before drawing and judging. Off by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
+- **GIMP_MCP_PORT**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above.
 
 ### Other apps
 

@@ -1,13 +1,15 @@
 """The gimp-agent command.
 
-    uv run --extra agent gimp-agent --setup   # once: get the model ready
-    uv run --extra agent gimp-agent --check   # is everything ready?
+    uv run --extra agent gimp-agent --setup                # once: get the model ready
+    uv run --extra agent gimp-agent --check                # is everything ready?
+    uv run --extra agent gimp-agent "a red circle on white"  # draw, check, fix
 
 Its packages (PydanticAI) are optional, so plain server users don't download them:
 if they're missing, the command says how to run it instead of failing on an import.
 """
 
 import argparse
+import asyncio
 import importlib.util
 
 from gimp_agent.model_check import check_model, model_from_env, ollama_url_from_env
@@ -24,6 +26,17 @@ def extras_installed() -> bool:
     return importlib.util.find_spec("pydantic_ai") is not None
 
 
+def run_request(request: str) -> int:
+    """Draw `request` in GIMP with the review loop; returns the exit code.
+
+    Imported here, not at the top: loop.py needs PydanticAI, and this file must start
+    without it so it can print INSTALL_HINT (test_judge.py checks this).
+    """
+    from gimp_agent.loop import drive  # lazy on purpose, see above
+
+    return asyncio.run(drive(request))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command; the return value is the exit code (0 = all good).
 
@@ -34,22 +47,26 @@ def main(argv: list[str] | None = None) -> int:
         prog="gimp-agent",
         description="Ollama agent that draws in GIMP and checks its own work.",
     )
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument(
+    parser.add_argument("request", nargs="?", help='what to make, e.g. "a red circle on white"')
+    parser.add_argument(
         "--setup",
         action="store_true",
         help="download the model if needed and make its bigger-context copy (run once)",
     )
-    action.add_argument(
+    parser.add_argument(
         "--check",
         action="store_true",
         help="check that the model is set up and can see pictures and call tools",
     )
     args = parser.parse_args(argv)
+    if sum([bool(args.request), args.setup, args.check]) > 1:
+        parser.error("give a request, --setup or --check, one at a time")
 
     if not extras_installed():
         print(INSTALL_HINT)
         return 1
+    if args.request:
+        return run_request(args.request)
     if args.setup:
         # flush: show each progress line at once, even when output goes to a file or pipe
         result = setup_model(
@@ -58,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.check:
         result = check_model(model_from_env(), ollama_url_from_env())
     else:
-        parser.print_help()  # drawing comes in a later step
+        parser.print_help()
         return 0
 
     print(("OK: " if result.ok else "Problem: ") + result.message)
