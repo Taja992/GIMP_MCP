@@ -53,7 +53,7 @@ def make_image() -> tuple[Gimp.Image, Gimp.Layer]:
 def fill_square_via_pdb(image: Gimp.Image, layer: Gimp.Layer) -> str:
     """Fill a red square using the generic PDB pattern: look up, configure, run."""
     image.select_rectangle(Gimp.ChannelOps.REPLACE, 64, 64, 128, 128)
-    Gimp.context_set_foreground(Gegl.Color.new("red"))
+    Gimp.context_set_foreground(Gegl.Color.new("#ff0000"))
 
     procedure = Gimp.get_pdb().lookup_procedure("gimp-drawable-edit-fill")
     if procedure is None:
@@ -156,6 +156,24 @@ def check_image_lookup(image: Gimp.Image) -> str:
     return "newest first; unknown id -> object with is_valid() False"
 
 
+def check_color_strings() -> str:
+    """Hex colors parse; unknown names silently become see-through cyan (no error)."""
+    cyan_fallback = (0.0, 1.0, 1.0, 0.67)
+
+    def rgba(text: str) -> tuple[float, ...]:
+        return tuple(round(value, 2) for value in Gegl.Color.new(text).get_rgba())
+
+    if rgba("#ff0000") != (1.0, 0.0, 0.0, 1.0):
+        raise RuntimeError(f"#ff0000 gave {rgba('#ff0000')}")
+    if rgba("#ff000080") != (1.0, 0.0, 0.0, 0.5):
+        raise RuntimeError(f"#ff000080 gave {rgba('#ff000080')}")
+    unknown = ["orange", "grey", "cyan", "ffa500"]  # in a list, so no literal name is passed
+    not_cyan = [name for name in unknown if rgba(name) != cyan_fallback]
+    if not_cyan:
+        raise RuntimeError(f"no longer turn into cyan (GEGL changed?): {not_cyan}")
+    return "hex parses; unknown names -> transparent cyan, no error"
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -188,6 +206,7 @@ def main() -> None:
         ("GEGL operations", check_gegl_ops),
         ("Preview export", lambda: export_preview_copy(image)),
         ("Image lookup", lambda: check_image_lookup(image)),
+        ("Color strings", check_color_strings),
     ]
     results = [run_check(name, check) for name, check in checks]
 

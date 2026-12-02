@@ -33,7 +33,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 `get_preview` server tool done: `imaging.make_preview` (Pillow) puts transparency on a checkerboard and shrinks to `max_size` (default 768, range 64–2048); returns `[Image, info JSON text]` with `scale` for mapping preview → image coords; an `Image` return type makes the tool unstructured, so errors arrive as JSON text. Verified end to end against headless GIMP. It already caught a GIMP trap: unknown `Gegl.Color` names silently become cyan (GIMP_API.md).
 
-**Next:** tiny step: guard tests for the GIMP traps (`get_by_id` → `is_valid()`, `merge_visible_layers` → `resize_to_image_size`), and maybe steer `execute_python` toward hex colors. Then the labeled grid. See [docs/PLAN.md](docs/PLAN.md).
+**Hex colors only (protocol 3):** while `execute_python` code runs, the bridge swaps `Gegl.Color.new` for a hex-only version (`hex_colors_only()`, pattern borrowed from Blender MCP's `weak_sandbox.py`); names raise `InvalidColorError`. `tests/test_gimp_traps.py` guards the known GIMP traps by scanning the source.
+
+**Next:** the labeled grid on `get_preview`. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

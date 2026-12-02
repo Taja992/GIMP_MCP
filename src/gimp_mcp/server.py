@@ -160,8 +160,9 @@ async def execute_python(
     """Run Python code inside GIMP 3.2 for anything the other tools don't cover.
 
     Ready to use: Gimp, Gegl, GLib, Gio, GObject (GIMP 3 API). Never use gimpfu
-    or pdb.gimp_* (GIMP 2 API; they don't exist here). Colors are
-    Gegl.Color.new("red"), not tuples. Coordinates are pixels from the top-left.
+    or pdb.gimp_* (GIMP 2 API; they don't exist here). Coordinates are pixels
+    from the top-left. Colors are hex only: Gegl.Color.new("#ffa500") ("#rgb",
+    "#rrggbb", "#rrggbbaa" or "transparent"). Color names like "red" are refused.
 
     Send data back with print() (returned as "output") or by setting a variable
     named `result` to a JSON value (returned as "result"). Variables don't carry
@@ -177,7 +178,7 @@ async def execute_python(
         image.insert_layer(layer, None, 0)
         layer.fill(Gimp.FillType.WHITE)
         image.select_rectangle(Gimp.ChannelOps.REPLACE, 64, 64, 128, 128)
-        Gimp.context_set_foreground(Gegl.Color.new("red"))
+        Gimp.context_set_foreground(Gegl.Color.new("#ff0000"))
         layer.edit_fill(Gimp.FillType.FOREGROUND)
         Gimp.Selection.none(image)
         Gimp.Display.new(image)

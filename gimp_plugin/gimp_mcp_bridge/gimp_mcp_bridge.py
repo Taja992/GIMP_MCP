@@ -13,13 +13,14 @@ import contextlib
 import io
 import json
 import platform
+import re
 import select
 import socket
 import sys
 import tempfile
 import traceback
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +40,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 2  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 3  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -87,7 +88,8 @@ def handle_execute_python(args: JsonDict) -> JsonDict:
     namespace: JsonDict = {"Gimp": Gimp, "Gegl": Gegl, "GLib": GLib, "Gio": Gio, "GObject": GObject}
     output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output):  # print() writes into `output`
+        # print() writes into `output`; Gegl.Color.new only takes hex while the code runs.
+        with contextlib.redirect_stdout(output), hex_colors_only():
             exec(compile(code, CODE_FILENAME, "exec"), namespace)
     # Also catch SystemExit: if the code calls exit(), report it; don't stop the bridge.
     except (Exception, SystemExit) as error:
@@ -99,6 +101,42 @@ def handle_execute_python(args: JsonDict) -> JsonDict:
         Gimp.displays_flush()  # show any changes in GIMP's windows
 
     return {"output": output.getvalue(), "result": to_json_value(namespace.get("result"))}
+
+
+# GEGL doesn't fail on a color name it doesn't know ("orange", "grey", typos): it
+# silently returns see-through cyan. So model code may only use hex colors.
+HEX_COLOR = re.compile(
+    r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"
+)  # #rgb #rrggbb #rrggbbaa
+ORIGINAL_COLOR_NEW = Gegl.Color.new
+
+
+class InvalidColorError(ValueError):
+    """Model code asked for a color that isn't hex."""
+
+
+def checked_color_new(value: object) -> Gegl.Color:
+    """Gegl.Color.new that refuses anything but hex (or "transparent")."""
+    if isinstance(value, str) and (HEX_COLOR.fullmatch(value) or value == "transparent"):
+        return ORIGINAL_COLOR_NEW(value)
+    raise InvalidColorError(
+        f"Gegl.Color.new({value!r}): colors must be hex, like '#ffa500' for orange "
+        "('#rgb', '#rrggbb', '#rrggbbaa' or 'transparent'). Color names are refused "
+        "because GEGL silently turns most of them into see-through cyan."
+    )
+
+
+@contextlib.contextmanager
+def hex_colors_only() -> Generator[None]:
+    """While active, Gegl.Color.new only takes hex (like Blender MCP's weak sandbox).
+
+    Swaps the function on the class, then always puts the original back.
+    """
+    Gegl.Color.new = staticmethod(checked_color_new)
+    try:
+        yield
+    finally:
+        Gegl.Color.new = ORIGINAL_COLOR_NEW
 
 
 def describe_code_error(error: BaseException, code: str, printed: str) -> str:

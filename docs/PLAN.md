@@ -28,7 +28,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 2 — The eyes (goal: full loop works end-to-end)
 - [x] `get_preview(image_id=None, max_size=768)` → visible layers merged on a copy, transparency as checkerboard, downscaled, picture + info JSON with `scale` (verified end to end against headless GIMP)
 - [ ] `get_preview` labeled coordinate grid option (`grid=True`)
-- [ ] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize); steer `execute_python` toward hex colors (unknown names silently become cyan)
+- [x] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize, no color names in `Gegl.Color.new`); `execute_python` takes hex colors only (protocol 3; unknown names silently became cyan)
 - [x] Activity log: every tool call as a JSON line (`GIMP_MCP_ACTIVITY_LOG`), live viewer `experiments/watch_activity.py`; ready for a frontend later
 - [ ] `get_image_state()` → JSON: images, size, layers (name, offsets, size, opacity, mode, visible), selection bounds, fg/bg colors
 - [ ] `get_layer_preview(layer)`

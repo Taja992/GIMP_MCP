@@ -45,12 +45,14 @@ assert status == Gimp.PDBStatusType.SUCCESS
 ```python
 image.select_rectangle(Gimp.ChannelOps.REPLACE, x, y, width, height)
 Gimp.Selection.none(image)
-Gimp.context_set_foreground(Gegl.Color.new("red"))  # colors are Gegl.Color
+Gimp.context_set_foreground(Gegl.Color.new("#ff0000"))  # colors are Gegl.Color, from hex
 ```
 
 Fills and filters only affect the selection when one exists.
 
-**Color names trap (verified 3.2.6):** `Gegl.Color.new(name)` does **not** fail on names it doesn't know. It silently returns semi-transparent cyan `[0, 1, 1, 0.67]`. `"orange"`, `"gold"` and any typo give that cyan; `"red"` works. Use hex: `Gegl.Color.new("#ffa500")` is correct. `"rgb(255,165,0)"` is wrong too (gives 255.0, not 1.0). `get_rgba()` returns linear-light values (hex `a5` → 0.376, not 0.647). Found by `get_preview`: an orange square showed up cyan.
+**Color names trap (verified 3.2.6):** `Gegl.Color.new(name)` does **not** fail on names it doesn't know. It silently returns semi-transparent cyan `[0, 1, 1, 0.67]` (only a GEGL-WARNING on the terminal). GEGL knows just the 16 basic web names (black, white, gray, silver, red, maroon, lime, green, olive, yellow, navy, blue, teal, aqua, purple, fuchsia) plus `transparent`/`none`; `green` is web green (dark, `#008000`). `"orange"`, `"cyan"`, `"magenta"`, `"grey"`, `"pink"`, `"brown"`, hex without `#`, and typos all give the cyan. Use hex: `#rgb`, `#rrggbb`, `#rrggbbaa` all work. `"rgb(255,165,0)"` is wrong too (gives 255.0; `rgb()` wants 0–1). `get_rgba()` returns linear-light values (hex `a5` → 0.376, not 0.647). The Python `Gegl.Color` has no `set_string`; `Gegl.Color()` is white. Found by `get_preview`: an orange square showed up cyan.
+
+So the bridge's `execute_python` swaps `Gegl.Color.new` for a hex-only version while the model's code runs (`hex_colors_only()`; assigning `staticmethod(fn)` to the class works, verified), and `tests/test_gimp_traps.py` fails on any non-hex string literal passed to `Gegl.Color.new` in our code.
 
 ## GEGL filters (`Gimp.DrawableFilter`)
 

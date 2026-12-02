@@ -75,6 +75,7 @@ How each feature works, in plain words. One heading per feature.
 - Things JSON can't hold, like a layer object, come back as text instead of failing.
 - Errors say which line failed and what was printed before it, so the model can fix itself.
 - Calling `exit()` just reports an error; the bridge keeps running.
+- Colors must be hex like `"#ffa500"`; names raise a clear error, since GEGL silently turns most into cyan.
 - Each call starts with fresh variables; nothing carries over between calls.
 - The code should wrap edits in an undo group itself; the bridge can't know which image.
 - With `GIMP_MCP_ALLOW_PYTHON=0` the tool refuses with a hint, and nothing reaches GIMP.
@@ -146,4 +147,5 @@ How each feature works, in plain words. One heading per feature.
 - Async tests run with anyio's pytest plugin; each test file opts in with `pytestmark = pytest.mark.anyio`.
 - Server tests use the SDK's in-memory `Client(server)`: real MCP calls, no subprocess.
 - Tests send the activity log to a temp file, never the real log folder.
+- `test_gimp_traps.py` scans our code for GIMP mistakes we already made once, like color names.
 - Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.
