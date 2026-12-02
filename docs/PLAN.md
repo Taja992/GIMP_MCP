@@ -58,7 +58,8 @@ Steps:
   - [x] Tests with a fake model: passes in round 1, passes after a fix, still failing at the limit, no picture, round lines in the log
   - [x] README: how to run it, and its settings
 - [x] Step 23 — Real full runs in headless GIMP (qwen3-vl:8b-instruct-16k): red circle passed in round 1 (36 s); blue square + yellow circle on black passed in round 1 (48 s, picture checked: right); smiley face took 3 rounds (91 s): the judge rightly failed "off-center" and "straight line, not a smile", then **wrongly passed** a face with the eyes outside it and a flat oval for a mouth
-- [ ] Make the judge stricter: it passed a wrong smiley (described the eyes as "above the circle" and still passed). Ideas: instructions that check each part's position against the others, thinking on for the judge only, a bigger or separate judging model
+- [x] Step 24 — Stricter judge, measured: `experiments/judge_eval.py` scores the real judge on saved pictures with known answers; the judge now writes a `description` and a `differences` list first, and code turns listed differences into a failed brief. Eval went from 4/5 to 5/5; a real smiley run then produced a new wrong face (straight bar mouth) that the judge passed, added to the eval: **5/6**
+- [ ] Judge still misses some wrong shapes (bar mouth passed as a smile). Next lever: a stronger or separate judging model, compared with `judge_eval.py` (thinking is not an option: the instruct model has none)
 - [ ] The drawing model makes a new image every round instead of fixing the open one (the prompt asks it to; ignored): images pile up in GIMP. Ideas: name the image id in the prompt, or delete the previous attempt
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
 - [ ] Later: compare models (a bigger one, or separate drawing and judging models) with fixed test requests (see "Eval set" under Later / ideas)

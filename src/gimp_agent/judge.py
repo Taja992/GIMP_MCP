@@ -26,11 +26,25 @@ class CheckResult(BaseModel):
 
 
 class Verdict(BaseModel):
-    """The judge's answer: one field per check, so the model can't skip one.
+    """The judge's answer: what it sees, how that differs from the request, then the checks.
 
-    Field names must match guidance.CHECKS in order (test_judge.py checks this).
+    The 8B judge described a wrong smiley correctly (eyes above the face, a flat oval
+    for a mouth) and still passed every check. So it now lists the differences too,
+    and code decides: listed differences count as a FAIL even if every check says PASS
+    (see failed()). Same idea as Research Agent: the LLM reports, code checks.
+    One field per check, so the model can't skip one. Fields must be description,
+    differences, then guidance.CHECKS in order (test_judge.py checks this).
     """
 
+    description: str = Field(
+        description="Every part you see: shape, color, size, where it is on the canvas, "
+        "and where it sits relative to the other parts."
+    )
+    differences: list[str] = Field(
+        description="Every way the picture differs from the request: missing parts, parts in "
+        "the wrong place or outside what they belong to, wrong shape, wrong color. "
+        "Empty list if it matches."
+    )
     brief: CheckResult = Field(description=MEANINGS["brief"])
     layout: CheckResult = Field(description=MEANINGS["layout"])
     colors: CheckResult = Field(description=MEANINGS["colors"])
@@ -38,9 +52,16 @@ class Verdict(BaseModel):
     fit: CheckResult = Field(description=MEANINGS["fit"])
 
     def failed(self) -> dict[str, str]:
-        """The failed checks: name -> reason. Empty if everything passed."""
+        """The failed checks: name -> reason. Empty if everything passed.
+
+        If every check passed but the judge listed differences, code overrules it:
+        that counts as a failed brief, with the differences as the reason.
+        """
         results = {name: getattr(self, name) for name, _ in CHECKS}
-        return {name: result.reason for name, result in results.items() if not result.passed}
+        failed = {name: result.reason for name, result in results.items() if not result.passed}
+        if not failed and self.differences:
+            failed = {"brief": "; ".join(self.differences)}
+        return failed
 
 
 def _checks_list() -> str:
@@ -51,12 +72,23 @@ def _checks_list() -> str:
 JUDGE_INSTRUCTIONS = f"""\
 You check a picture made in GIMP against the user's request. Judge only what you see.
 
-For each check, first write a short reason describing what you see, then passed:
-true (PASS) or false (FAIL).
+First, in description, describe the picture: every shape or part you see, its color,
+size and place on the canvas, and where it sits relative to the other parts (inside,
+outside, above, below, overlapping). Describe what is really there, not what was asked.
+
+Then, in differences, list every way the picture differs from the request (an empty
+list if it matches).
+
+Then, for each check, write a short reason and passed: true (PASS) or false (FAIL).
 {_checks_list()}
 
-Fail a check if something asked for is missing or wrong. Don't fail a check over
-details the request didn't mention.
+Compare your description with the request, part by part:
+- Every part the request names must be there, with the right shape and color.
+- Parts of one thing belong inside or attached to it, the way the request means
+  (for example, the features of a face are inside the face).
+- A part that is missing, in the wrong place, outside what it belongs to, or the wrong
+  shape fails brief or layout.
+Don't fail a check over details the request didn't mention.
 """
 
 judge_agent = Agent(

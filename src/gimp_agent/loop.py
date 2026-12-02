@@ -82,6 +82,7 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
             "max_rounds": max_rounds,
             "request": request,
             "note": done.note,
+            "description": done.verdict.description if done.verdict else None,
             "passed": not done.failed,
             "failed": done.failed,
             "duration_ms": round(done.seconds * 1000),
@@ -131,10 +132,13 @@ async def run_loop(
 
 
 def report_verdict(done: Round, report: Report) -> None:
-    """One line per check: PASS/FAIL and the judge's reason."""
+    """What the judge saw, how it differs from the request, then one line per check."""
     if done.verdict is None:
         report(f"  FAIL  brief: {NO_PICTURE}")
         return
+    report(f"  sees: {done.verdict.description}")
+    for difference in done.verdict.differences:
+        report(f"  differs: {difference}")
     for name, _ in CHECKS:
         result = getattr(done.verdict, name)
         report(f"  {'PASS' if result.passed else 'FAIL'}  {name}: {result.reason}")

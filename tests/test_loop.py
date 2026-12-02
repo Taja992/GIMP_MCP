@@ -27,12 +27,11 @@ OFF_CENTER = {"layout": "the circle is in the bottom-right corner"}
 
 def verdict(failed: dict[str, str]) -> str:
     """A judge answer as JSON: everything passes except `failed`."""
-    return json.dumps(
-        {
-            name: {"reason": failed.get(name, "looks right"), "passed": name not in failed}
-            for name, _ in CHECKS
-        }
-    )
+    checks = {
+        name: {"reason": failed.get(name, "looks right"), "passed": name not in failed}
+        for name, _ in CHECKS
+    }
+    return json.dumps({"description": "a red circle", "differences": [], **checks})
 
 
 class FakeModel:
@@ -138,6 +137,7 @@ def test_progress_lines(capsys: pytest.CaptureFixture[str]):
     result = Verdict.model_validate_json(verdict(OFF_CENTER))
     report_verdict(Round(1, "Drew it.", result, 2.0), print)
     lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "  sees: a red circle"  # the judge's description comes first
     assert "  FAIL  layout: the circle is in the bottom-right corner" in lines
     assert "  PASS  colors: looks right" in lines
     assert lines[-1] == "  (2 s)"

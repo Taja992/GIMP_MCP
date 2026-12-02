@@ -55,8 +55,10 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Steps 22 + 23 done (2026-12-02), Phase 2b works end to end:** `loop.py`: `drive(request)` (check model → `-16k` copy → start server → `ping_gimp` → `run_loop` → `summary`; exit 0 only if all passed); `run_loop()` draws, takes `get_preview` by code (`take_preview`), judges, sends `failed` back; no picture = failed `brief`. Each round is written as an `agent_round` line to the server's activity log (`activity.append_event`: open-append-close, the server does the rotating; `watch_activity.py` prints it). `cli.py` takes a request and imports `loop` lazily (keeps the no-PydanticAI guard). `GIMP_AGENT_THINKING` now covers drawing and judging. Banner off via `pydantic_ai.BANNER_ENABLED = False`. Draw instructions explain x, y = top-left of the shape's box (owner's choice). Real runs: 2 simple requests passed in round 1; a smiley took 3 rounds and got a **false PASS** (eyes outside the face). The drawer also makes a new image every round. 133 tests.
 
+**Step 24 (stricter judge) done (2026-12-02):** `experiments/judge_eval.py` + `experiments/judge_eval/*.png` (6 pictures with known answers; needs Ollama, not GIMP; run before/after any judge or model change). `Verdict` = `description`, `differences: list[str]`, then the 5 checks; `failed()` turns listed differences into a failed `brief` when every check passed (the 8B judge described a wrong smiley correctly and still passed it). Loop prints `sees:` / `differs:` lines; `agent_round` log lines gain `description`. Eval: old judge 4/5, describe-first alone 4/5, with differences 5/5; a real smiley run then made a bar-mouth face the judge passed, added: **5/6**. Judging now ~15 s per picture (was ~5). Instruct model has no thinking capability. 135 tests.
+
 **Next, in order:**
-1. Owner decides: make the judge stricter, and/or stop new images every round (PLAN Phase 2b, last two items). Or move on.
+1. Owner decides: try a stronger/separate judging model (compare with `judge_eval.py`), or the other Phase 2b item (new image every round), or move on.
 2. Phase 3 core toolset. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links

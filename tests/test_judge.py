@@ -28,10 +28,11 @@ CAN_THINK = ModelProfile(
 def answer(failed: dict[str, str] | None = None) -> dict[str, Any]:
     """A judge answer: every check passes, except the ones in `failed` (name -> reason)."""
     failed = failed or {}
-    return {
+    checks = {
         name: {"reason": failed.get(name, "looks right"), "passed": name not in failed}
         for name, _ in CHECKS
     }
+    return {"description": "a red circle in the middle", "differences": [], **checks}
 
 
 def fake_judge(reply: dict[str, Any], seen: list[Any] | None = None) -> FunctionModel:
@@ -47,7 +48,22 @@ def fake_judge(reply: dict[str, Any], seen: list[Any] | None = None) -> Function
 
 def test_verdict_fields_match_the_checks():
     # Verdict is written by hand; this catches a check added to or renamed in guidance.py.
-    assert list(Verdict.model_fields) == [name for name, _ in CHECKS]
+    checks = [name for name, _ in CHECKS]
+    assert list(Verdict.model_fields) == ["description", "differences", *checks]
+
+
+async def test_listed_differences_overrule_an_all_pass():
+    # The 8B judge described a wrong smiley correctly and still passed every check:
+    # code counts any listed difference as a failed brief.
+    reply = {**answer(), "differences": ["the smile is a flat oval", "the eyes are outside"]}
+    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(reply))
+    assert verdict.failed() == {"brief": "the smile is a flat oval; the eyes are outside"}
+
+
+async def test_real_fails_are_kept_as_they_are_when_differences_are_listed():
+    reply = {**answer({"layout": "bottom-right"}), "differences": ["not centered"]}
+    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(reply))
+    assert verdict.failed() == {"layout": "bottom-right"}
 
 
 async def test_all_pass_gives_no_fails():
