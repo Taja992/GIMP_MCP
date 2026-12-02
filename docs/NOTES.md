@@ -16,7 +16,7 @@ How each feature works, in plain words. One heading per feature.
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
-- [Draw-look-fix prompt](#draw-look-fix-prompt)
+- [Checks its own work](#checks-its-own-work)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -99,7 +99,7 @@ How each feature works, in plain words. One heading per feature.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
-- Settings are environment variables: `GIMP_MCP_PORT` (default 10008), `GIMP_MCP_ALLOW_PYTHON` (default on).
+- Settings are environment variables: `GIMP_MCP_PORT` (default 10008), `GIMP_MCP_ALLOW_PYTHON` (default on), `GIMP_MCP_MAX_ROUNDS` (default 3).
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
 
 ## Connect an LLM app
@@ -141,16 +141,16 @@ How each feature works, in plain words. One heading per feature.
 - Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
 - Layer ids from here pick a layer, e.g. `get_preview(layer_id=4)` to see it alone.
 
-## Draw-look-fix prompt
+## Checks its own work
 
-- `create_and_refine` is an MCP prompt: the user picks it from the app's menu, not the model.
-- The user types what to make (`brief`) and optionally `max_rounds` (default 3, allowed 1–10).
-- It becomes the first chat message, telling the model to draw, preview, check, and fix in rounds.
-- Each round the model writes PASS or FAIL for: brief, layout, colors, edges, fit.
-- It fixes only what failed, and turns on the grid only to check positions.
-- It stops when all pass or rounds run out, then sums up what's still wrong.
-- Kept short, because it stays in the chat and every round adds a picture.
-- A test fails if the prompt names a tool or setting the server doesn't have.
+- Any normal request should loop: change the image, look, check, fix; no menu to pick.
+- When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
+- So every preview reply also carries the checklist, since every app shows tool replies.
+- Checks: brief, layout, colors, edges, fit; the model writes PASS or FAIL for each.
+- It fixes only what failed, and stops when all pass or the round limit is reached.
+- `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.
+- This tells the model what to do; it can't force it. Our own Ollama agent will force it later.
+- A test fails if the texts name a tool or setting the server doesn't have.
 
 ## Activity log
 

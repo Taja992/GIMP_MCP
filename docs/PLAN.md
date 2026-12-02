@@ -25,14 +25,24 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] Claude Desktop extension: `manifest.json` (MCP Bundle 0.4, `uv` type, "Allow Python in GIMP" setting) installed via Install unpacked extension — verified in Claude Desktop 5.1231
 - [x] Claude Desktop draws in GIMP from a prompt (the Phase 1 goal) — done 2026-11-12
 
-## Phase 2 — The eyes (goal: full loop works end-to-end) ✅
+## Phase 2 — The eyes (goal: full loop works end-to-end)
 - [x] `get_preview(image_id=None, max_size=768)` → visible layers merged on a copy, transparency as checkerboard, downscaled, picture + info JSON with `scale` (verified end to end against headless GIMP)
 - [x] `get_preview` labeled coordinate grid option (`grid=True`): magenta lines every round step (≈8 lines), numbers in real image pixels, `grid_step` in the info
 - [x] Guard tests for verified GIMP traps (`get_by_id` needs `is_valid()`, merge needs resize, no color names in `Gegl.Color.new`); `execute_python` takes hex colors only (protocol 3; unknown names silently became cyan)
 - [x] Activity log: every tool call as a JSON line (`GIMP_MCP_ACTIVITY_LOG`), live viewer `experiments/watch_activity.py`; ready for a frontend later
 - [x] `get_image_state(image_id=None)` → JSON: size, name/file, layers top first (id, name, offsets, size, opacity, mode, visible, alpha; groups nest `children`), selected layer ids, selection box, fg/bg as hex, open images (protocol 4; verified end to end against headless GIMP)
 - [x] One-layer preview: `get_preview(layer_id=...)` (option, not a separate tool): the layer's pixels at full strength, on a canvas the size of its image (protocol 5; verified end to end against headless GIMP)
-- [x] Loop prompt `create_and_refine(brief, max_rounds=3)`: draw → look → PASS/FAIL check (brief, layout, colors, edges, fit) → fix only fails; grid only to check positions; guard test keeps its tool names real
+- [x] ~~Loop prompt `create_and_refine`~~ (built, then removed in Step A below: a menu prompt only runs when the user picks it)
+- [ ] **Loop on every request, no menu** (the `create_and_refine` prompt only runs if the user picks it from the app's menu; the owner wants any normal request to loop):
+  - [x] Step A — tell the model: server instructions (`MCPServer(instructions=...)`, used by some apps) + a checklist `"next"` line in `get_preview`'s reply (every app shows tool replies); `GIMP_MCP_MAX_ROUNDS` setting (default 3, 1–10, bad value → 3 + stderr warning; in `manifest.json` and `examples/mcp_config.json`); remove the `create_and_refine` prompt (`prompts.py` → `guidance.py`); keep the guard that names in the texts are real tools/parameters
+  - [ ] Step B — automatic preview: after a successful `execute_python`, the server exports the newest open image and returns it at 512 px with the checklist line (no picture if nothing to show; says which image id it shows); `execute_python` becomes text-only like `get_preview`
+
+## Phase 2b — Ollama agent (after the loop fix, in a new session)
+Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\MachineLearning\Research Agent`: PydanticAI + Ollama, Python runs fixed steps, the LLM only judges, answers as structured JSON). Here Python *forces* the loop, which the MCP server alone can't (it never sees the chat):
+- [ ] Small agent program in this repo (own entry point, e.g. `uv run gimp-agent "..."`, own extra deps so the server stays lean); connects to our MCP server as just another client
+- [ ] Steps: LLM draws (tools / execute_python) → CODE takes a preview → LLM judges the picture as JSON PASS/FAIL (brief, layout, colors, edges, fit) → CODE stops at all PASS or the round limit, else loops with the fails → CODE prints a summary
+- [ ] Undecided, ask the owner when starting: one Ollama model for drawing and judging, or two (tool/code model + vision model); which models run well on the owner's PC
+- [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
 
 ## Phase 3 — Core toolset
 Shared:
@@ -71,7 +81,7 @@ Logo/brand:
 - [ ] Prompts: `make_texture`, `edit_photo`, `design_logo`
 - [ ] "Lite" tool profile for local models (fewer tools, smaller previews) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
-- [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI) or a tiny bundled agent loop script
+- [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI); our own agent program is Phase 2b
 - [ ] Simple frontend: live activity view (reads the activity log's JSON lines)
 - [ ] HTTP transport option (`streamable-http`) alongside stdio, so network-based clients (Open WebUI natively, or via `mcpo`) can connect
 - [ ] Remote access for cloud clients (e.g. ChatGPT): HTTPS via a tunnel, authentication required, `execute_python` off by default when remote

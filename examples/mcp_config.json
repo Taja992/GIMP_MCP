@@ -5,7 +5,8 @@
       "args": ["--directory", "C:/path/to/Gimp_MCP", "run", "gimp-mcp"],
       "env": {
         "GIMP_MCP_ALLOW_PYTHON": "1",
-        "GIMP_MCP_PORT": "10008"
+        "GIMP_MCP_PORT": "10008",
+        "GIMP_MCP_MAX_ROUNDS": "3"
       }
     }
   }

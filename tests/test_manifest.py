@@ -13,7 +13,7 @@ MANIFEST = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 # Environment variables the server reads (see lifespan() in src/gimp_mcp/server.py).
-SERVER_SETTINGS = {"GIMP_MCP_ALLOW_PYTHON", "GIMP_MCP_PORT"}
+SERVER_SETTINGS = {"GIMP_MCP_ALLOW_PYTHON", "GIMP_MCP_PORT", "GIMP_MCP_MAX_ROUNDS"}
 
 
 def test_has_required_fields():

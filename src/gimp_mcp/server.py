@@ -26,13 +26,15 @@ from gimp_mcp.bridge_client import (
     BridgeClient,
     BridgeError,
 )
+from gimp_mcp.guidance import checklist_text, instructions_text, max_rounds_from_env
 from gimp_mcp.imaging import make_preview
-from gimp_mcp.prompts import DEFAULT_ROUNDS, MAX_ROUNDS, create_and_refine_text
 
 JsonDict = dict[str, Any]
 
 SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed package
 DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
+# Read once at startup: the server instructions are fixed when `server` is created below.
+MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see guidance.py
 
 
 @dataclass
@@ -61,6 +63,8 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     GIMP_MCP_ALLOW_PYTHON: lets execute_python run code (default on; see README Security).
     GIMP_MCP_ACTIVITY_LOG: activity log file, or "off" (default: a gimp-mcp folder in
         the user's log folder; see activity.default_log_path).
+    GIMP_MCP_MAX_ROUNDS: change-look-fix rounds the model is told to use (default 3,
+        1-10); read at import into MAX_ROUNDS, because the instructions need it.
     """
     port = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))
     log_path = log_path_from_env()
@@ -78,7 +82,7 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
 
 server = MCPServer(
     "GIMP",
-    instructions="Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.",
+    instructions=instructions_text(MAX_ROUNDS),  # the change-look-fix routine (guidance.py)
     lifespan=lifespan,
     middleware=[log_tool_calls],  # every request passes through these first (activity.py)
 )
@@ -170,7 +174,8 @@ async def execute_python(
     over between calls. Wrap edits to an existing image in
     image.undo_group_start() / image.undo_group_end() so they undo in one step.
     Errors return {"ok": false, ...} with the failing line in "hint". After a
-    timeout GIMP keeps running the code, so wait before sending more.
+    timeout GIMP keeps running the code, so wait before sending more. After
+    changing an image, call get_preview to check the result.
 
     Example (draw a red square on a new image and show it):
         image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)
@@ -223,7 +228,8 @@ async def get_preview(
     shows all its layers. The info then also has "layer_id".
 
     The info text is {"ok": true, "result": {"image_id", "width", "height",
-    "preview_width", "preview_height", "scale"}}. width/height are the real
+    "preview_width", "preview_height", "scale"}, "next": how to check the
+    picture after a change}. width/height are the real
     image size. Coordinates are pixels from the top-left; multiply a position
     in the preview by "scale" to get the real image position (scale 2.0:
     preview point 100,50 is image point 200,100). Ask for a bigger max_size
@@ -281,7 +287,9 @@ async def get_preview(
         result["layer_id"] = exported["layer_id"]
     if preview.grid_step is not None:
         result["grid_step"] = preview.grid_step
-    info = {"ok": True, "result": result}
+    # "next" carries the checklist: every app shows tool replies to the model,
+    # unlike the server instructions, which some apps never pass on.
+    info = {"ok": True, "result": result, "next": checklist_text(MAX_ROUNDS)}
     return [Image(data=preview.png, format="png"), json.dumps(info)]
 
 
@@ -309,18 +317,6 @@ async def get_image_state(
     """
     args = {} if image_id is None else {"image_id": image_id}
     return await call_bridge(ctx, "get_image_state", args)
-
-
-@server.prompt(title="Create and refine")
-def create_and_refine(
-    brief: Annotated[str, Field(description="What to make, e.g. 'a red circle logo, 512x512'.")],
-    max_rounds: Annotated[
-        int,
-        Field(ge=1, le=MAX_ROUNDS, description=f"Draw-look-fix rounds, 1-{MAX_ROUNDS}."),
-    ] = DEFAULT_ROUNDS,
-) -> str:
-    """Make something in GIMP, then look at it and fix it, round by round."""
-    return create_and_refine_text(brief, max_rounds)
 
 
 def main() -> None:

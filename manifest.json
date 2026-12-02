@@ -15,7 +15,8 @@
       "command": "uv",
       "args": ["run", "--directory", "${__dirname}", "gimp-mcp"],
       "env": {
-        "GIMP_MCP_ALLOW_PYTHON": "${user_config.allow_python}"
+        "GIMP_MCP_ALLOW_PYTHON": "${user_config.allow_python}",
+        "GIMP_MCP_MAX_ROUNDS": "${user_config.max_rounds}"
       }
     }
   },
@@ -25,6 +26,14 @@
       "title": "Allow Python in GIMP",
       "description": "Lets the model run Python code inside GIMP (the execute_python tool). That code can do anything your user account can. See Security in README.md.",
       "default": true
+    },
+    "max_rounds": {
+      "type": "number",
+      "title": "Review rounds",
+      "description": "How many times the model changes the image, looks at a preview and fixes what's wrong before it stops (1 to 10).",
+      "default": 3,
+      "min": 1,
+      "max": 10
     }
   },
   "compatibility": {

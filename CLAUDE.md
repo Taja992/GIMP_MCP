@@ -25,9 +25,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 **Phase 1 done (2026-11-12):** Claude Desktop drew in GIMP from a prompt. What exists:
 
 - **Bridge plug-in** (`gimp_plugin/gimp_mcp_bridge/`): Start Bridge + Toggle Bridge Autostart menu items (Filters → Development → MCP, usable with no image open); hidden `PERSISTENT` autostart procedure (off by default, setting in `gimp_mcp_bridge.json` in GIMP's settings folder). Commands: `ping` (reports `bridge_version` + `protocol_version`), `stop`, `execute_python`. Typed errors via `CommandError`.
-- **Server** (`src/gimp_mcp/`): mcp 2.x `MCPServer` (FastMCP's new name); lifespan creates the `BridgeClient`, tools get it via `ctx: Context[AppContext]`. Tools: `ping_gimp` (adds `warning`/`note` on plug-in version mismatch), `execute_python` (off via `GIMP_MCP_ALLOW_PYTHON`), plus Phase 2's `get_preview`, `get_image_state` and the `create_and_refine` prompt. Settings are env vars set by the client; no `.env`.
+- **Server** (`src/gimp_mcp/`): mcp 2.x `MCPServer` (FastMCP's new name); lifespan creates the `BridgeClient`, tools get it via `ctx: Context[AppContext]`. Tools: `ping_gimp` (adds `warning`/`note` on plug-in version mismatch), `execute_python` (off via `GIMP_MCP_ALLOW_PYTHON`), plus Phase 2's `get_preview` and `get_image_state`; server instructions carry the change-look-fix routine (`guidance.py`). Settings are env vars set by the client; no `.env`.
 - **Clients:** Claude Desktop 5.x via `manifest.json` (MCP Bundle 0.4, `uv` type, installed with "Install unpacked extension"); config-file apps (LM Studio) via `examples/mcp_config.json`. Server is client-agnostic; HTTP transport for network clients is planned (PLAN Phase 5).
-- **Tests** (77 at end of Phase 2): anyio pytest plugin, in-memory `Client(server)` against `tests/mock_bridge.py`; `test_versions.py` / `test_manifest.py` keep versions and the manifest in sync.
+- **Tests** (86): anyio pytest plugin, in-memory `Client(server)` against `tests/mock_bridge.py`; `test_versions.py` / `test_manifest.py` keep versions and the manifest in sync.
 
 **Phase 2 ("the eyes") done (2026-12-02):** bridge command `export_preview` done (protocol 2, verified headless on port 10009): merges visible layers on a duplicate, full canvas size, transparency kept, temp PNG path returned. **Activity log** done: SDK middleware (`activity.py`) writes every tool call as a JSON line to `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` (`GIMP_MCP_ACTIVITY_LOG` path or `off`); viewer `experiments/watch_activity.py`; the line format is the contract for a future frontend. Tests redirect it to a temp file (autouse fixture in `conftest.py`).
 
@@ -41,9 +41,12 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **One-layer preview done (protocol 5):** `get_preview(layer_id=N)` (an option, not a separate tool): bridge copies the layer with `Gimp.Layer.new_from_drawable` into a temporary canvas-sized image, at full strength (visible, 100%, normal). Verified end to end against headless GIMP.
 
-**Loop prompt done:** MCP prompt `create_and_refine(brief, max_rounds=3, range 1–10)` in `prompts.py` (text) + `@server.prompt()` in `server.py`: get_image_state → draw with execute_python → get_preview (grid only to check positions) → PASS/FAIL per item (brief, layout, colors, edges, fit) → fix only fails → stop at all PASS or the round limit with a summary. `tests/test_prompts.py` guards that every snake_case name in it is a real tool or tool parameter. Phase 2 items are all ticked; still to do: try the full loop with a local vision model in a real client.
+**Loop on every request, Step A done:** the `create_and_refine` menu prompt was removed (MCP prompts only run when the user picks them). `guidance.py` now holds the routine: `CHECKS` (brief, layout, colors, edges, fit, as data so the Phase 2b agent can reuse it), `max_rounds_from_env()` (`GIMP_MCP_MAX_ROUNDS`, default 3, 1–10, bad value → 3 + warning), `instructions_text()` (sent as server instructions; some apps pass them to the model) and `checklist_text()` (added as `"next"` to every `get_preview` reply, which every app shows). `server.MAX_ROUNDS` is read once at import. `execute_python`'s docstring says to call get_preview after a change. The setting is in `manifest.json` ("Review rounds") and `examples/mcp_config.json`. `tests/test_guidance.py` guards that tool/parameter names in the texts are real.
 
-**Next:** Phase 3 core toolset. Undecided: start with `create_canvas` / `open_image` / `export_image`, or first do a real-client run of `create_and_refine` with a local vision model to learn what confuses it. See [docs/PLAN.md](docs/PLAN.md).
+**Next, in order:**
+1. Loop fix Step B: automatic 512 px preview after `execute_python`, with the checklist line. Details in PLAN Phase 2.
+2. **Phase 2b, Ollama agent, in a new session:** a Research-Agent-style program where Python forces draw → preview → judge (JSON PASS/FAIL) → fix. Still undecided, ask the owner then (and include it in any handoff prompt): one model or two (drawing vs judging), which Ollama models.
+3. Phase 3 core toolset. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

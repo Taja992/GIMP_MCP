@@ -15,6 +15,7 @@ from mock_bridge import (
 )
 from PIL import Image
 
+from gimp_mcp.guidance import checklist_text
 from gimp_mcp.imaging import (
     CHECKER_DARK,
     CHECKER_LIGHT,
@@ -22,7 +23,7 @@ from gimp_mcp.imaging import (
     grid_step,
     make_preview,
 )
-from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, server
+from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, MAX_ROUNDS, server
 
 pytestmark = pytest.mark.anyio
 
@@ -168,6 +169,7 @@ async def test_returns_a_picture_and_info(mcp_client: Client):
             "preview_height": 200,
             "scale": 1.0,
         },
+        "next": checklist_text(MAX_ROUNDS),  # the change-look-fix checklist
     }
 
 

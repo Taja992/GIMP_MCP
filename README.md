@@ -53,6 +53,7 @@ The `"env"` part of that config holds the settings:
 
 - **GIMP_MCP_ALLOW_PYTHON**: `1` lets the LLM run Python code inside GIMP; `0` turns that off. See Security below.
 - **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default. Leave it alone for now: the GIMP side always uses 10008.
+- **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
 
 ### Other apps
 
