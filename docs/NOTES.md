@@ -160,10 +160,10 @@ How each feature works, in plain words. One heading per feature.
 - `uv run --extra agent gimp-agent "request"`: Python forces draw → picture → judge → fix, up to `GIMP_MCP_MAX_ROUNDS` rounds.
 - One model draws and judges: `GIMP_AGENT_MODEL`, default `qwen3-vl:8b-instruct`; it must see pictures and call tools.
 - `--setup` makes a 16k-context copy (`<model>-16k`); `--check` confirms it can see pictures and call tools.
-- `experiments/judge_eval.py` scores the real judge on saved pictures; run it after judge or model changes.
 - It starts our MCP server like a chat app; the drawer gets `execute_python` and `get_image_state`, minus the checklist text.
-- The judge describes the picture, lists differences from the request, then PASS/FAIL per check.
-- Code overrules an all-PASS when differences were listed; failed checks go back to the drawer.
+- The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
+- Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.
+- At the end the final image opens in a GIMP window, if this run made it; long answers are cut off, not crashes.
 - The activity log shows every drawing tool call plus an `agent_round` line per verdict, live in `watch_activity.py`.
 
 ## Activity log

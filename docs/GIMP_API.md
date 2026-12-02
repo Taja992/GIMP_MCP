@@ -98,6 +98,12 @@ finally:
 - `Gimp.get_images()` lists **newest first**.
 - `Gimp.Image.get_by_id(id)` returns an object **even for ids that don't exist**; check `image.is_valid()`.
 
+## Windows (displays)
+
+- `Gimp.Display.new(image)` opens a window for an image. Headless GIMP (batch mode, no screen) raises `TypeError: constructor returned NULL`; catch it.
+- There is **no API to list displays** or ask whether an image has one. `Gimp.Display` has only an `id`; the PDB has `gimp-display-new`, `-delete`, `-present`, `-id-is-valid`, `-get-window-handle`, `gimp-displays-flush`, `gimp-displays-reconnect`.
+- So: an image made by code has no window unless that code opened one. gimp-agent uses this to open the final image only when its run created it.
+
 ## One layer alone
 
 ```python

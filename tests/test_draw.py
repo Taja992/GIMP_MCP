@@ -23,7 +23,15 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from gimp_agent.draw import DRAW_TOOLS, MAX_TOOL_CALLS, draw, draw_prompt, drop_next, gimp_server
+from gimp_agent.draw import (
+    DRAW_TOOLS,
+    MAX_ANSWER_TOKENS,
+    MAX_TOOL_CALLS,
+    draw,
+    draw_prompt,
+    drop_next,
+    gimp_server,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -102,6 +110,19 @@ async def test_runaway_model_is_stopped_by_the_tool_call_cap(server: MCPToolset)
     assert note == f"Stopped after {MAX_TOOL_CALLS} tool calls."
 
 
+async def test_runaway_answer_is_cut_off_without_crashing_the_run(server: MCPToolset):
+    # A real round once crashed: the model wrote until the context was full.
+    seen: dict[str, Any] = {}
+
+    def runaway(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen["max_tokens"] = (info.model_settings or {}).get("max_tokens")
+        return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
+
+    note = await draw(REQUEST, {}, server, FunctionModel(runaway))
+    assert seen["max_tokens"] == MAX_ANSWER_TOKENS  # the cap reaches the model
+    assert note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
+
+
 def test_first_round_prompt_is_just_the_request():
     assert draw_prompt(REQUEST, {}) == f"Make this in GIMP: {REQUEST}"
 
@@ -111,6 +132,16 @@ def test_later_rounds_list_the_fails():
     assert prompt.startswith(f"Make this in GIMP: {REQUEST}")
     assert "- colors: the circle is blue\n- fit: cut off" in prompt
     assert "Fix only these" in prompt
+    assert "Gimp.Image.get_by_id" not in prompt  # no image known: nothing to name
+
+
+def test_later_rounds_name_the_image_to_fix():
+    prompt = draw_prompt(REQUEST, {"layout": "off-center"}, image_id=7)
+    assert "Work on image 7; don't make a new image:" in prompt
+    assert "image = Gimp.Image.get_by_id(7)" in prompt
+    # A real round failed with NameError: the model knew the image but not its layer.
+    assert "layer = image.get_layers()[0]" in prompt
+    assert "If image.is_valid() is False" in prompt  # get_by_id trap: closed ids still "work"
 
 
 def test_drop_next_leaves_other_parts_alone():

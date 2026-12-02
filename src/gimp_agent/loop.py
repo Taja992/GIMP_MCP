@@ -42,6 +42,7 @@ class Round:
     note: str  # the drawing model's one-line note
     verdict: Verdict | None  # None: there was no picture to judge
     seconds: float
+    image_id: int | None = None  # the image the judge looked at
 
     @property
     def failed(self) -> dict[str, str]:
@@ -58,13 +59,48 @@ async def call_json(server: MCPToolset, tool: str, args: dict[str, Any]) -> dict
     return {}
 
 
-async def take_preview(server: MCPToolset) -> bytes | None:
-    """The newest image as PNG bytes, via get_preview; None if there's nothing to show."""
+async def take_preview(server: MCPToolset) -> tuple[bytes, int] | None:
+    """The newest image as (PNG bytes, image id), via get_preview; None if nothing to show."""
     result = await server.client.call_tool("get_preview", {}, raise_on_error=False)
-    for block in result.content:
-        if block.type == "image":
-            return base64.b64decode(block.data)
-    return None
+    picture = next(
+        (base64.b64decode(block.data) for block in result.content if block.type == "image"), None
+    )
+    info = next((json.loads(block.text) for block in result.content if block.type == "text"), {})
+    if picture is None or not info.get("ok"):
+        return None
+    return picture, info["result"]["image_id"]
+
+
+async def open_image_ids(server: MCPToolset) -> set[int]:
+    """Ids of the images open right now (empty if none), from get_image_state."""
+    state = await call_json(server, "get_image_state", {})
+    return {image["image_id"] for image in state.get("result", {}).get("open_images", [])}
+
+
+SHOW_CODE = """\
+image = Gimp.Image.get_by_id({image_id})
+if not image.is_valid():  # get_by_id gives an object even for a closed image
+    result = "closed"
+else:
+    try:
+        Gimp.Display.new(image)
+        result = "opened"
+    except TypeError:  # GIMP without a screen (headless) can't open windows
+        result = "no screen"
+"""
+
+
+async def show_result(server: MCPToolset, image_id: int | None, before: set[int]) -> bool:
+    """Open a GIMP window for the final image if this run created it; True if one opened.
+
+    GIMP can't tell us whether an image has a window, but it can't have one if the
+    model made it during this run (the draw instructions never open one). Images that
+    were open before the run already have their window.
+    """
+    if image_id is None or image_id in before:
+        return False
+    reply = await call_json(server, "execute_python", {"code": SHOW_CODE.format(image_id=image_id)})
+    return reply.get("result", {}).get("result") == "opened"
 
 
 def log_round(done: Round, request: str, max_rounds: int) -> None:
@@ -82,6 +118,7 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
             "max_rounds": max_rounds,
             "request": request,
             "note": done.note,
+            "image_id": done.image_id,
             "description": done.verdict.description if done.verdict else None,
             "passed": not done.failed,
             "failed": done.failed,
@@ -111,17 +148,19 @@ async def run_loop(
     """
     rounds: list[Round] = []
     fails: dict[str, str] = {}
+    image_id: int | None = None  # the image to fix, from round 2 on
     for number in range(1, max_rounds + 1):
         report(f"Round {number}/{max_rounds}: drawing...")
         started = time.perf_counter()
-        note = await draw(request, fails, server, model, thinking)
+        note = await draw(request, fails, server, model, thinking, image_id)
         report(f"  {note}")
-        picture = await take_preview(server)
+        preview = await take_preview(server)
         verdict = None
-        if picture is not None:
+        if preview is not None:
+            picture, image_id = preview
             report("  judging...")
             verdict = await judge_picture(request, picture, model, thinking)
-        done = Round(number, note, verdict, time.perf_counter() - started)
+        done = Round(number, note, verdict, time.perf_counter() - started, image_id)
         rounds.append(done)
         log_round(done, request, max_rounds)
         report_verdict(done, report)
@@ -173,6 +212,7 @@ async def drive(request: str) -> int:
                 f"Problem: {error.get('message', 'GIMP did not answer.')} {error.get('hint', '')}"
             )
             return 1
+        before = await open_image_ids(server)  # the user's own images: never ours to show
         rounds = await run_loop(
             request,
             server,
@@ -181,5 +221,8 @@ async def drive(request: str) -> int:
             thinking_from_env(),
             lambda line: print(line, flush=True),
         )
+        final = rounds[-1].image_id
+        if await show_result(server, final, before):
+            print(f"Opened image {final} in a GIMP window.")
     print(summary(rounds, max_rounds))
     return 0 if not rounds[-1].failed else 1

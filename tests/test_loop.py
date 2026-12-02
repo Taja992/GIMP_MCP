@@ -16,7 +16,15 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from gimp_agent.draw import gimp_server
 from gimp_agent.judge import JUDGE_INSTRUCTIONS, Verdict
-from gimp_agent.loop import NO_PICTURE, Round, report_verdict, run_loop, summary
+from gimp_agent.loop import (
+    NO_PICTURE,
+    Round,
+    open_image_ids,
+    report_verdict,
+    run_loop,
+    show_result,
+    summary,
+)
 from gimp_mcp.guidance import CHECKS
 
 pytestmark = pytest.mark.anyio
@@ -84,6 +92,27 @@ async def test_fails_go_back_to_the_drawer_until_they_pass(server: MCPToolset):
     assert [r.failed for r in rounds] == [OFF_CENTER, {}]
     assert "Fix only these" not in fake.draw_prompts[0]  # round 1: just the request
     assert "- layout: the circle is in the bottom-right corner" in fake.draw_prompts[1]
+    # Round 2 is told which image to fix: the one the judge looked at (the mock's image 1).
+    assert [r.image_id for r in rounds] == [1, 1]
+    assert "image = Gimp.Image.get_by_id(1)" in fake.draw_prompts[1]
+
+
+async def test_final_image_made_by_this_run_gets_a_window(server: MCPToolset, bridge: MockBridge):
+    assert await open_image_ids(server) == {1}  # what the mock's get_image_state lists
+    await show_result(server, image_id=5, before={1})
+
+    [code] = [r["args"]["code"] for r in bridge.requests if r["cmd"] == "execute_python"]
+    assert "Gimp.Image.get_by_id(5)" in code
+    assert "Gimp.Display.new(image)" in code
+    assert "image.is_valid()" in code  # get_by_id trap: closed ids still give an object
+
+
+async def test_images_open_before_the_run_get_no_second_window(
+    server: MCPToolset, bridge: MockBridge
+):
+    assert await show_result(server, image_id=1, before={1}) is False
+    assert await show_result(server, image_id=None, before=set()) is False  # nothing drawn
+    assert not [r for r in bridge.requests if r["cmd"] == "execute_python"]
 
 
 async def test_stops_at_the_round_limit_and_says_what_still_fails(server: MCPToolset):

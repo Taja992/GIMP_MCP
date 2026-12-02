@@ -57,8 +57,10 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Step 24 (stricter judge) done (2026-12-02):** `experiments/judge_eval.py` + `experiments/judge_eval/*.png` (6 pictures with known answers; needs Ollama, not GIMP; run before/after any judge or model change). `Verdict` = `description`, `differences: list[str]`, then the 5 checks; `failed()` turns listed differences into a failed `brief` when every check passed (the 8B judge described a wrong smiley correctly and still passed it). Loop prints `sees:` / `differs:` lines; `agent_round` log lines gain `description`. Eval: old judge 4/5, describe-first alone 4/5, with differences 5/5; a real smiley run then made a bar-mouth face the judge passed, added: **5/6**. Judging now ~15 s per picture (was ~5). Instruct model has no thinking capability. 135 tests.
 
+**Step 25 (fix the same image) done (2026-12-02):** `run_loop` keeps the `image_id` from `get_preview`'s info (`take_preview` returns `(png, image_id)`, `Round.image_id`, logged in `agent_round`); from round 2 `draw_prompt` names it with `get_by_id` + `get_layers()[0]` + an `is_valid()` fallback (the first real try failed with NameError: no layer). Old attempts stay open as history (owner's choice). `drive` records `open_image_ids` before the run; `show_result` opens `Gimp.Display.new` for the final image only if the run made it (no API lists displays; headless → TypeError → "no screen"). Real runs: all rounds on one image. A real round crashed with `OutputTokenLimitExceeded` (runaway answer filled 16k; GPU was fine, 100% GPU): drawer answers capped at `MAX_ANSWER_TOKENS` 2000, cut-off = note. The `get_by_id` guard test caught the missing `is_valid()`. 139 tests.
+
 **Next, in order:**
-1. Owner decides: try a stronger/separate judging model (compare with `judge_eval.py`), or the other Phase 2b item (new image every round), or move on.
+1. Owner decides: try a stronger/separate judging model (compare with `judge_eval.py`; the last Phase 2b item), or move on.
 2. Phase 3 core toolset. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links

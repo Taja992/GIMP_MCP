@@ -10,7 +10,7 @@ import sys
 from typing import Any
 
 from fastmcp.client.transports import StdioTransport
-from pydantic_ai import Agent, RunContext, UsageLimitExceeded
+from pydantic_ai import Agent, OutputTokenLimitExceeded, RunContext, UsageLimitExceeded
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -21,6 +21,9 @@ from pydantic_ai.usage import UsageLimits
 # tool list helps small models pick the right tool.
 DRAW_TOOLS = {"execute_python", "get_image_state"}
 MAX_TOOL_CALLS = 8  # per draw step, so a confused model can't loop forever
+# Per answer. Drawing code is ~400 tokens; without a cap one runaway answer once filled
+# the whole 16k context and crashed the run.
+MAX_ANSWER_TOKENS = 2000
 
 DRAW_INSTRUCTIONS = """\
 You make pictures in a running GIMP 3.2 by calling execute_python with Python code.
@@ -95,15 +98,26 @@ def is_draw_tool(ctx: RunContext[Any], tool: ToolDefinition) -> bool:
     return tool.name in DRAW_TOOLS
 
 
-def draw_prompt(request: str, fails: dict[str, str]) -> str:
-    """The message for the drawing model: the request, plus what failed last round."""
+def draw_prompt(request: str, fails: dict[str, str], image_id: int | None = None) -> str:
+    """The message for the drawing model: the request, plus what failed last round.
+
+    From round 2 on it names the image to fix: the model tended to start a new image
+    every round (earlier attempts stay open in GIMP as history; owner's choice).
+    """
     prompt = f"Make this in GIMP: {request}"
     if fails:
         problems = "\n".join(f"- {name}: {reason}" for name, reason in fails.items())
         prompt += (
-            "\n\nA check of the open image found these problems. Fix only these, change "
-            f"the open image, and keep everything else as it is:\n{problems}"
+            "\n\nA check found these problems. Fix only these, and keep everything else "
+            f"as it is:\n{problems}"
         )
+        if image_id is not None:
+            prompt += (
+                f"\n\nWork on image {image_id}; don't make a new image:\n"
+                f"    image = Gimp.Image.get_by_id({image_id})\n"
+                "    layer = image.get_layers()[0]  # its top layer\n"
+                "If image.is_valid() is False, it was closed: then make a new one."
+            )
     return prompt
 
 
@@ -113,6 +127,7 @@ async def draw(
     server: MCPToolset,
     model: Model,
     thinking: bool = False,
+    image_id: int | None = None,
 ) -> str:
     """Let the model make one drawing attempt; return its short note on what it did.
 
@@ -122,16 +137,19 @@ async def draw(
         server: Our MCP server, already opened with `async with`.
         model: The model to ask (Ollama for real, a fake in tests).
         thinking: Let the model think before answering (slower).
+        image_id: The image to fix (from round 2 on); None in round 1.
     """
     try:
         result = await draw_agent.run(
-            draw_prompt(request, fails),
+            draw_prompt(request, fails, image_id),
             model=model,
             toolsets=[server.filtered(is_draw_tool)],
             usage_limits=UsageLimits(tool_calls_limit=MAX_TOOL_CALLS),
-            model_settings=ModelSettings(thinking=thinking),
+            model_settings=ModelSettings(thinking=thinking, max_tokens=MAX_ANSWER_TOKENS),
         )
+    # Neither is fatal: whatever got drawn is still in GIMP, and the judge will look at it.
     except UsageLimitExceeded:
-        # Not fatal: whatever got drawn is still in GIMP, and the judge will look at it.
         return f"Stopped after {MAX_TOOL_CALLS} tool calls."
+    except OutputTokenLimitExceeded:
+        return f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
     return result.output
