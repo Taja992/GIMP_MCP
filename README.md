@@ -55,6 +55,28 @@ The `"env"` part of that config holds the settings:
 - **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default. Leave it alone for now: the GIMP side always uses 10008.
 - **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
 
+### Ollama (gimp-agent)
+
+`gimp-agent` is this project's own program for Ollama users. It uses an Ollama model to draw in GIMP, then makes the model look at the result and fix what's wrong, round after round. **Work in progress:** for now it can only check your setup; drawing comes next.
+
+You need, besides the Install steps above:
+
+- **Ollama** ([download](https://ollama.com/download)), running.
+- **A model that can see pictures and call tools.** The default is `qwen3-vl:8b` (about 6 GB). Get it with `ollama pull qwen3-vl:8b`.
+
+The agent needs a few extra packages that the other apps don't, so it's started with `--extra agent`. Open a terminal in this folder and run:
+
+```
+uv run --extra agent gimp-agent --check
+```
+
+It tells you whether Ollama is running and whether the model is installed and can see pictures and call tools. If something is missing, it says how to fix it. If you forget `--extra agent`, it reminds you.
+
+Settings (environment variables, all optional):
+
+- **GIMP_AGENT_MODEL**: the Ollama model to use, `qwen3-vl:8b` by default.
+- **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
+
 ### Other apps
 
 Support for Ollama through Open WebUI, and for cloud apps such as ChatGPT, is planned. Those connect over the network rather than starting the server themselves; see [docs/PLAN.md](docs/PLAN.md).

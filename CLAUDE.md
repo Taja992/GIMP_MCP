@@ -45,8 +45,10 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Step B done (automatic preview):** after a successful `execute_python`, the server exports the newest open image (shared helper `render_preview`, also used by `get_preview`) and returns `[Image 512 px, info text]`; info adds `"preview"` (same fields as get_preview's result) and `"next"` (`guidance.auto_preview_text`: which image it shows + the checklist). No image open → no picture, `"no_preview"` says why (not an error). Failed code → no export. `execute_python` now always replies as text. Verified end to end against headless GIMP (10009). No bridge change. Phase 2 is done.
 
+**Phase 2b (Ollama agent) started, step 1 done:** `src/gimp_agent/` (same package as the server, both in `tool.uv.build-backend.module-name`; the server never imports it). Owner chose **one model** for drawing and judging, `qwen3-vl:8b` (`GIMP_AGENT_MODEL`), and PydanticAI as an **optional extra** (`uv run --extra agent gimp-agent`; plain `uv sync` removes it again). `gimp-agent --check` asks Ollama's `/api/show` (`GIMP_AGENT_OLLAMA_URL`, root address, not PydanticAI's `/v1` `OLLAMA_BASE_URL`) for `vision` + `tools`; without the extra it prints how to run it. HTTP via `httpx2` (what mcp/PydanticAI use). README has an "Ollama (gimp-agent)" section. 99 tests.
+
 **Next, in order:**
-1. **Phase 2b, Ollama agent, in a new session:** a Research-Agent-style program where Python forces draw → preview → judge (JSON PASS/FAIL) → fix. Still undecided, ask the owner then (and include it in any handoff prompt): one model or two (drawing vs judging), which Ollama models.
+1. **Phase 2b step 2, the judge step:** picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`, like Research Agent). Then step 3 draw (verify PydanticAI's MCP client + how it sends images to Ollama in the installed 2.78), step 4 the Python loop + summary, step 5 fake-model tests + a real Ollama run. See PLAN Phase 2b.
 2. Phase 3 core toolset. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
@@ -85,6 +87,7 @@ LLM client ──stdio MCP──► src/gimp_mcp (MCPServer, mcp 2.x, normal Pyt
 ```
 uv sync                                  # install deps
 uv run gimp-mcp                          # run MCP server (stdio); bridge port: GIMP_MCP_PORT (default 10008)
+uv run --extra agent gimp-agent --check  # Ollama agent: check the model (GIMP_AGENT_MODEL)
 uv run pytest                            # tests (use mock bridge; no GIMP needed)
 uv run ruff format .                     # auto-format (like CSharpier)
 uv run ruff check --fix .                # lint + auto-fix (rules + reasons in pyproject.toml)

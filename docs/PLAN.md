@@ -41,7 +41,12 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\MachineLearning\Research Agent`: PydanticAI + Ollama, Python runs fixed steps, the LLM only judges, answers as structured JSON). Here Python *forces* the loop, which the MCP server alone can't (it never sees the chat):
 - [ ] Small agent program in this repo (own entry point, e.g. `uv run gimp-agent "..."`, own extra deps so the server stays lean); connects to our MCP server as just another client
 - [ ] Steps: LLM draws (tools / execute_python) → CODE takes a preview → LLM judges the picture as JSON PASS/FAIL (brief, layout, colors, edges, fit) → CODE stops at all PASS or the round limit, else loops with the fails → CODE prints a summary
-- [ ] Undecided, ask the owner when starting: one Ollama model for drawing and judging, or two (tool/code model + vision model); which models run well on the owner's PC
+- [x] Model choice: one model draws and judges, `qwen3-vl:8b` (vision + tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
+- [x] Step 1: optional `agent` extra (PydanticAI), `gimp-agent` entry point, `--check` asks Ollama if the model can see pictures and call tools; README section
+- [ ] Step 2: judge step: picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`)
+- [ ] Step 3: draw step through our MCP server's tools (verify PydanticAI's MCP client + how it sends images to Ollama)
+- [ ] Step 4: the Python loop: round counting (`max_rounds_from_env()`), stop at all PASS or the limit, summary
+- [ ] Step 5: tests with a fake model, then a real Ollama run against headless GIMP
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
 
 ## Phase 3 — Core toolset

@@ -14,12 +14,25 @@ dependencies = [
 # `uv run gimp-mcp` calls main() in src/gimp_mcp/server.py.
 [project.scripts]
 gimp-mcp = "gimp_mcp.server:main"
+# The Ollama agent (src/gimp_agent/cli.py). Needs the `agent` extra below.
+gimp-agent = "gimp_agent.cli:main"
+
+# Optional package sets, installed only on request: `uv run --extra agent gimp-agent`.
+# Claude Desktop / LM Studio users run only the server and never download these.
+[project.optional-dependencies]
+agent = [
+    "httpx2>=2.16",                          # HTTP to Ollama (already comes with mcp)
+    "pydantic-ai-slim[mcp,openai]>=2.78,<3", # talks to Ollama via its OpenAI-style API
+]
 
 # How to build our code into an installable package (like a .csproj producing
-# an assembly). uv's own builder finds the package in src/gimp_mcp/ by itself.
+# an assembly). uv's own builder looks in src/ for the packages listed here.
 [build-system]
 requires = ["uv_build>=0.11.13,<0.12"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["gimp_mcp", "gimp_agent"] # the server, and the Ollama agent
 
 [dependency-groups]
 dev = [

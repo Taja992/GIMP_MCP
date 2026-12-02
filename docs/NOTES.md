@@ -17,6 +17,7 @@ How each feature works, in plain words. One heading per feature.
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
 - [Checks its own work](#checks-its-own-work)
+- [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -153,6 +154,16 @@ How each feature works, in plain words. One heading per feature.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.
 - The looking is forced; the fixing and stopping are up to the model. Our Ollama agent will force those.
 - A test fails if the texts name a tool or setting the server doesn't have.
+
+## Ollama agent
+
+- `gimp-agent` is our own program for Ollama users; Python will force the change-look-fix loop.
+- One model draws and judges: `qwen3-vl:8b` by default, set with `GIMP_AGENT_MODEL`.
+- Its packages (PydanticAI) are an optional extra: run it with `uv run --extra agent gimp-agent`.
+- Forgetting `--extra agent` prints how to run it, instead of an import error.
+- `--check` asks Ollama's `/api/show` whether the model is installed and lists "vision" and "tools".
+- Every problem (Ollama off, model missing, text-only model) comes with the fix to type.
+- Tests use a fake Ollama (`httpx2.MockTransport`), so they run without Ollama.
 
 ## Activity log
 
