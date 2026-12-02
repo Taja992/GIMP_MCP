@@ -1,8 +1,12 @@
-"""Checks that Ollama has the agent's model, and that it can see pictures and call tools.
+"""Checks that Ollama has the agent's model ready: big enough context, sees pictures, calls tools.
 
 Plain code, no LLM: one request to Ollama's own API (/api/show), which lists what a
 model can do, e.g. ["completion", "vision", "tools"]. Run before drawing, so a missing
 or text-only model fails with a clear fix instead of a confusing error mid-drawing.
+
+The agent runs a copy of the chosen model with a bigger context ("<model>-16k"), made
+by `gimp-agent --setup`: Ollama's default context can be as small as 4,096 tokens, and
+its OpenAI-style API ignores a context size sent with a request.
 """
 
 import os
@@ -11,12 +15,14 @@ from dataclasses import dataclass
 import httpx2
 
 MODEL_SETTING = "GIMP_AGENT_MODEL"
-DEFAULT_MODEL = "qwen3-vl:8b"  # sees pictures and calls tools; fits a 16 GB GPU (DECISIONS.md)
+DEFAULT_MODEL = "qwen3-vl:8b-instruct"  # sees pictures, calls tools, answers without thinking
 URL_SETTING = "GIMP_AGENT_OLLAMA_URL"
 DEFAULT_URL = "http://localhost:11434"  # Ollama's own address, without /v1
 THINKING_SETTING = "GIMP_AGENT_THINKING"
 ON_WORDS = {"1", "true", "yes", "on"}
 TIMEOUT_SECONDS = 10
+CONTEXT_TOKENS = 16384  # plenty for one draw step: a 512 px picture is ~256 tokens for Qwen3-VL
+SETUP_COMMAND = "uv run --extra agent gimp-agent --setup"
 
 # What the agent needs from the model: Ollama's capability name -> why, in plain words.
 NEEDED_CAPABILITIES = {
@@ -34,7 +40,7 @@ class ModelCheck:
 
 
 def model_from_env() -> str:
-    """The Ollama model to use: GIMP_AGENT_MODEL, default qwen3-vl:8b."""
+    """The Ollama model to use: GIMP_AGENT_MODEL, default qwen3-vl:8b-instruct."""
     return os.environ.get(MODEL_SETTING, "").strip() or DEFAULT_MODEL
 
 
@@ -51,33 +57,50 @@ def thinking_from_env() -> bool:
     return os.environ.get(THINKING_SETTING, "").strip().lower() in ON_WORDS
 
 
+def context_copy_name(model: str) -> str:
+    """The name of the bigger-context copy --setup makes, e.g. "qwen3-vl:8b-instruct-16k".
+
+    A name without a tag means ":latest" in Ollama, so "llava" -> "llava:latest-16k".
+    Only the last part is checked for a tag: "host:5000/llava" has a port, not a tag.
+    """
+    has_tag = ":" in model.rsplit("/", 1)[-1]
+    tagged = model if has_tag else f"{model}:latest"
+    return f"{tagged}-{CONTEXT_TOKENS // 1024}k"
+
+
+def cant_reach(ollama_url: str) -> ModelCheck:
+    """The answer when Ollama isn't running (or isn't at that address)."""
+    return ModelCheck(
+        ok=False,
+        message=f"Can't reach Ollama at {ollama_url}. Start the Ollama app "
+        f"(or run `ollama serve`), or set {URL_SETTING} to its address.",
+    )
+
+
 def check_model(
     model: str, ollama_url: str, transport: httpx2.BaseTransport | None = None
 ) -> ModelCheck:
-    """Ask Ollama whether `model` is installed and can see pictures and call tools.
+    """Ask Ollama whether the copy of `model` is set up and can see pictures and call tools.
 
     Args:
-        model: Ollama model name, e.g. "qwen3-vl:8b".
+        model: The chosen Ollama model, e.g. "qwen3-vl:8b-instruct" (not the -16k copy).
         ollama_url: Ollama's address, e.g. "http://localhost:11434".
         transport: Tests pass a fake one; None means real network requests.
     """
+    copy = context_copy_name(model)
     try:
         with httpx2.Client(
             base_url=ollama_url, timeout=TIMEOUT_SECONDS, transport=transport
         ) as client:
-            response = client.post("/api/show", json={"model": model})
+            response = client.post("/api/show", json={"model": copy})
     except httpx2.TransportError:  # can't connect, or no answer in time
-        return ModelCheck(
-            ok=False,
-            message=f"Can't reach Ollama at {ollama_url}. Start the Ollama app "
-            f"(or run `ollama serve`), or set {URL_SETTING} to its address.",
-        )
+        return cant_reach(ollama_url)
 
     if response.status_code == 404:
         return ModelCheck(
             ok=False,
-            message=f"{model} isn't installed in Ollama. Run `ollama pull {model}`, "
-            f"or set {MODEL_SETTING} to a model you have (see `ollama list`).",
+            message=f"{copy} isn't set up yet. Run `{SETUP_COMMAND}` "
+            f"(it downloads {model} first if needed).",
         )
     if response.status_code != 200:
         return ModelCheck(
@@ -91,9 +114,10 @@ def check_model(
         return ModelCheck(
             ok=False,
             message=f"{model} can't {' or '.join(missing)}. Use a model that does both, "
-            f"e.g. `ollama pull {DEFAULT_MODEL}`, and set {MODEL_SETTING} to it.",
+            f"e.g. {DEFAULT_MODEL}: set {MODEL_SETTING} to it and run `{SETUP_COMMAND}`.",
         )
     return ModelCheck(
         ok=True,
-        message=f"{model} is ready: it can {' and '.join(NEEDED_CAPABILITIES.values())}.",
+        message=f"{copy} is ready: it can {' and '.join(NEEDED_CAPABILITIES.values())}, "
+        f"with {CONTEXT_TOKENS} tokens of context.",
     )

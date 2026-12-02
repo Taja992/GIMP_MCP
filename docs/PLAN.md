@@ -45,7 +45,7 @@ Like the owner's Research Agent project (`C:\Users\Taja\Documents\GitHub\Machine
 - [x] Step 1: optional `agent` extra (PydanticAI), `gimp-agent` entry point, `--check` asks Ollama if the model can see pictures and call tools; README section
 - [x] Step 2: judge step: picture → checked PASS/FAIL per `guidance.CHECKS` (`NativeOutput`, one field per check); thinking off by default (`GIMP_AGENT_THINKING`); tried for real on a test picture
 - [x] Step 3: draw step through our MCP server's tools: server as a child process, only `execute_python` + `get_image_state`, `"next"` checklist removed, tool-call cap; tested with a fake model + real server + mock bridge
-- [ ] Step 3b: `gimp-agent --setup` (a 16k-context copy of any model via Ollama's `/api/create`), default `qwen3-vl:8b-instruct`, then the real draw run (blocked: the thinking edition used the whole 4k context thinking)
+- [x] Step 3b: `gimp-agent --setup` (a 16k-context copy of any model via Ollama's `/api/create`), default `qwen3-vl:8b-instruct`, then the real draw run: it drew a red circle in one `execute_python` call (24 s), but off-center; the judge caught it (layout FAIL)
 - [ ] Step 4: the Python loop: round counting (`max_rounds_from_env()`), stop at all PASS or the limit, summary
 - [ ] Step 5: tests with a fake model, then a real Ollama run against headless GIMP
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)

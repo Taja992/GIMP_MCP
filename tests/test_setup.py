@@ -1,0 +1,64 @@
+"""gimp-agent --setup against a fake Ollama: download if needed, make the -16k copy."""
+
+import httpx2
+from fake_ollama import VISION_MODEL, FakeOllama
+
+from gimp_agent.model_check import CONTEXT_TOKENS, DEFAULT_URL
+from gimp_agent.setup import setup_model
+
+MODEL = "qwen3-vl:8b-instruct"
+COPY = "qwen3-vl:8b-instruct-16k"
+
+
+def run_setup(ollama: FakeOllama, model: str = MODEL):
+    """Run setup against the fake; return the result, the progress lines and the paths asked."""
+    lines: list[str] = []
+    result = setup_model(model, DEFAULT_URL, lines.append, ollama.transport)
+    return result, lines, [path for path, _ in ollama.requests]
+
+
+def test_installed_model_gets_its_copy_without_downloading():
+    ollama = FakeOllama({MODEL: VISION_MODEL})
+    result, _, paths = run_setup(ollama)
+
+    assert result.ok
+    assert paths == ["/api/show", "/api/create", "/api/show"]  # last one: the check of the copy
+    create = next(body for path, body in ollama.requests if path == "/api/create")
+    assert create == {
+        "model": COPY,
+        "from": MODEL,
+        "parameters": {"num_ctx": CONTEXT_TOKENS},
+        "stream": False,
+    }
+
+
+def test_missing_model_is_downloaded_with_progress_first():
+    ollama = FakeOllama(downloadable={MODEL: VISION_MODEL})
+    result, lines, paths = run_setup(ollama)
+
+    assert result.ok
+    assert paths == ["/api/show", "/api/pull", "/api/create", "/api/show"]
+    assert lines[0] == f"Downloading {MODEL}..."
+    assert "    0%" in lines
+    assert "    30%" in lines  # 35% completed: reported in 10% steps
+    assert "    100%" in lines
+    assert lines[-1].startswith(f"Making {COPY}")
+
+
+def test_unknown_model_gives_ollamas_error_and_makes_no_copy():
+    ollama = FakeOllama()
+    result, _, paths = run_setup(ollama, "no-such-model:1b")
+
+    assert not result.ok
+    assert "couldn't download no-such-model:1b" in result.message
+    assert "file does not exist" in result.message
+    assert "/api/create" not in paths
+
+
+def test_ollama_not_running():
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection refused", request=request)
+
+    result = setup_model(MODEL, DEFAULT_URL, print, httpx2.MockTransport(refuse))
+    assert not result.ok
+    assert "Can't reach Ollama" in result.message

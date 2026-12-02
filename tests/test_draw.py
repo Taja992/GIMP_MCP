@@ -4,7 +4,9 @@ This is the whole chain gimp-agent uses (agent -> MCP over stdio -> server -> br
 with only the model and GIMP faked.
 """
 
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -70,6 +72,26 @@ async def test_model_draws_with_execute_python_and_sees_a_picture_without_checkl
     [info] = [part for part in reply if isinstance(part, dict)]  # PydanticAI parsed the JSON
     assert info["ok"] is True
     assert "next" not in info  # the checklist is for chat apps, not the drawing model
+
+
+async def test_drawing_shows_up_in_the_activity_log(server: MCPToolset, activity_log: Path):
+    # The agent's server is the normal server, so every tool call the drawing model makes
+    # lands in activity.jsonl, where watch_activity.py shows it live.
+    calls = iter(
+        [ToolCallPart("get_image_state", {}), ToolCallPart("execute_python", {"code": CODE})]
+    )
+
+    def fake_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        call = next(calls, None)
+        return ModelResponse(parts=[call if call else TextPart("Done.")])
+
+    await draw(REQUEST, {}, server, FunctionModel(fake_model))
+
+    events = [json.loads(line) for line in activity_log.read_text(encoding="utf-8").splitlines()]
+    tool_calls = [event for event in events if event["event"] == "tool_call"]
+    assert [event["tool"] for event in tool_calls] == ["get_image_state", "execute_python"]
+    assert all(event["ok"] for event in tool_calls)
+    assert tool_calls[1]["args"]["code"] == CODE
 
 
 async def test_runaway_model_is_stopped_by_the_tool_call_cap(server: MCPToolset):

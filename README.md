@@ -62,19 +62,27 @@ The `"env"` part of that config holds the settings:
 You need, besides the Install steps above:
 
 - **Ollama** ([download](https://ollama.com/download)), running.
-- **A model that can see pictures and call tools.** The default is `qwen3-vl:8b` (about 6 GB). Get it with `ollama pull qwen3-vl:8b`.
+- **A model that can see pictures and call tools.** The default is `qwen3-vl:8b-instruct` (about 6 GB); the setup below downloads it for you.
 
-The agent needs a few extra packages that the other apps don't, so it's started with `--extra agent`. Open a terminal in this folder and run:
+The agent needs a few extra packages that the other apps don't, so it's started with `--extra agent`. Open a terminal in this folder and run, once:
+
+```
+uv run --extra agent gimp-agent --setup
+```
+
+This downloads the model if you don't have it yet, then makes a copy of it called `qwen3-vl:8b-instruct-16k` with room for 16,384 tokens. Ollama often gives models only 4,096, which isn't enough to draw. The copy shares the model's files, so it takes no extra disk space, and your other Ollama models are left alone. Run it again whenever you change the model.
+
+To check everything is ready at any time:
 
 ```
 uv run --extra agent gimp-agent --check
 ```
 
-It tells you whether Ollama is running and whether the model is installed and can see pictures and call tools. If something is missing, it says how to fix it. If you forget `--extra agent`, it reminds you.
+It tells you whether Ollama is running and whether the model is set up and can see pictures and call tools. If something is missing, it says how to fix it. If you forget `--extra agent`, it reminds you.
 
 Settings (environment variables, all optional):
 
-- **GIMP_AGENT_MODEL**: the Ollama model to use, `qwen3-vl:8b` by default.
+- **GIMP_AGENT_MODEL**: the Ollama model to use, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
 - **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
 
 ### Other apps

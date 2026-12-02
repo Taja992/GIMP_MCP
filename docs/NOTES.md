@@ -158,13 +158,13 @@ How each feature works, in plain words. One heading per feature.
 ## Ollama agent
 
 - `gimp-agent` is our own program for Ollama users; Python will force the change-look-fix loop.
-- One model draws and judges, set with `GIMP_AGENT_MODEL`; it must see pictures and call tools.
+- One model draws and judges: `GIMP_AGENT_MODEL`, default `qwen3-vl:8b-instruct`; it must see pictures and call tools.
+- `--setup` downloads it if needed and makes a 16k-context copy (`<model>-16k`); Ollama's default 4k is too small.
 - PydanticAI is an optional extra: `uv run --extra agent gimp-agent`; forgetting it prints how to run it.
-- `--check` asks Ollama's `/api/show` whether the model is installed and lists "vision" and "tools".
+- `--check` asks Ollama's `/api/show` whether the copy exists and lists "vision" and "tools".
 - It starts our MCP server as a child process, like a chat app; the drawer gets `execute_python` and `get_image_state`.
-- It removes the server's checklist text from tool replies: the drawer draws, the judge judges.
+- It removes the server's checklist text from tool replies; every drawing tool call still lands in the activity log.
 - The judge answers PASS/FAIL plus a reason per check (one JSON field each); thinking is off by default.
-- Tests fake Ollama (`httpx2.MockTransport`) and the model (`FunctionModel`), so no Ollama is needed.
 
 ## Activity log
 

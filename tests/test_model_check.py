@@ -1,9 +1,8 @@
-"""The model check against a fake Ollama: no Ollama needed to run these."""
-
-import json
+"""The model check and the command, against a fake Ollama: no Ollama needed."""
 
 import httpx2
 import pytest
+from fake_ollama import VISION_MODEL, FakeOllama
 
 from gimp_agent import cli
 from gimp_agent.model_check import (
@@ -14,44 +13,48 @@ from gimp_agent.model_check import (
     URL_SETTING,
     ModelCheck,
     check_model,
+    context_copy_name,
     model_from_env,
     ollama_url_from_env,
     thinking_from_env,
 )
 
 
-def fake_ollama(models: dict[str, list[str]]) -> httpx2.MockTransport:
-    """A fake Ollama that knows `models` (name -> capabilities) and answers /api/show."""
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/show"
-        name = json.loads(request.content)["model"]
-        if name not in models:
-            return httpx2.Response(404, json={"error": f"model '{name}' not found"})
-        return httpx2.Response(200, json={"capabilities": models[name]})
-
-    return httpx2.MockTransport(handle)
-
-
-def test_model_with_vision_and_tools_is_ready():
-    ollama = fake_ollama({"qwen3-vl:8b": ["completion", "vision", "tools", "thinking"]})
-    result = check_model("qwen3-vl:8b", DEFAULT_URL, ollama)
+def test_set_up_model_with_vision_and_tools_is_ready():
+    ollama = FakeOllama({"qwen3-vl:8b-instruct-16k": VISION_MODEL})
+    result = check_model("qwen3-vl:8b-instruct", DEFAULT_URL, ollama.transport)
     assert result.ok
-    assert "qwen3-vl:8b is ready" in result.message
+    assert "qwen3-vl:8b-instruct-16k is ready" in result.message
+    assert ollama.requests == [("/api/show", {"model": "qwen3-vl:8b-instruct-16k"})]
 
 
-def test_missing_model_says_how_to_pull_it():
-    result = check_model("qwen3-vl:8b", DEFAULT_URL, fake_ollama({}))
+def test_model_without_its_copy_says_to_run_setup():
+    ollama = FakeOllama({"qwen3-vl:8b-instruct": VISION_MODEL})  # base only, no -16k copy
+    result = check_model("qwen3-vl:8b-instruct", DEFAULT_URL, ollama.transport)
     assert not result.ok
-    assert "ollama pull qwen3-vl:8b" in result.message
+    assert "isn't set up yet" in result.message
+    assert "gimp-agent --setup" in result.message
 
 
 def test_text_only_model_is_refused():
-    ollama = fake_ollama({"qwen2.5:7b-instruct": ["completion", "tools"]})
-    result = check_model("qwen2.5:7b-instruct", DEFAULT_URL, ollama)
+    ollama = FakeOllama({"qwen2.5:7b-instruct-16k": ["completion", "tools"]})
+    result = check_model("qwen2.5:7b-instruct", DEFAULT_URL, ollama.transport)
     assert not result.ok
     assert "can't see the GIMP preview pictures" in result.message
     assert "call the GIMP tools" not in result.message  # it can do that part
+
+
+@pytest.mark.parametrize(
+    ("model", "copy"),
+    [
+        ("qwen3-vl:8b-instruct", "qwen3-vl:8b-instruct-16k"),
+        ("llava", "llava:latest-16k"),  # no tag means :latest in Ollama
+        ("hf.co/user/model-GGUF:Q5_K_M", "hf.co/user/model-GGUF:Q5_K_M-16k"),
+        ("localhost:5000/llava", "localhost:5000/llava:latest-16k"),  # a port, not a tag
+    ],
+)
+def test_context_copy_name(model, copy):
+    assert context_copy_name(model) == copy
 
 
 def test_ollama_not_running():
@@ -101,3 +104,15 @@ def test_cli_check_prints_result_and_exit_code(monkeypatch, capsys, ok, exit_cod
     monkeypatch.setattr(cli, "check_model", lambda model, url: ModelCheck(ok, "message"))
     assert cli.main(["--check"]) == exit_code
     assert capsys.readouterr().out.startswith("OK: " if ok else "Problem: ")
+
+
+def test_cli_setup_runs_setup(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+
+    def fake_setup(model, url, report):
+        report("Downloading...")  # progress lines go straight to the screen
+        return ModelCheck(True, "set up")
+
+    monkeypatch.setattr(cli, "setup_model", fake_setup)
+    assert cli.main(["--setup"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["Downloading...", "OK: set up"]
