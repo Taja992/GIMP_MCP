@@ -45,6 +45,7 @@ Decisions made (details in DECISIONS.md):
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
 - [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
 - [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
+- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter`): its own step, ask the owner first
 - [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
 
 Steps:

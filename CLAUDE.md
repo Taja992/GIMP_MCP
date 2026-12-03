@@ -94,7 +94,7 @@ Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/elli
 
 **Step 42b (deprecated calls) done (2026-12-03):** GIMP 3.2 deprecated 11 of the `Gimp.Drawable` color methods adjust_colors used (`curves_spline`, `levels`, `brightness_contrast`, `hue_saturation`, ...): `apply_adjustments` now runs GIMP's own color filters through `merge_gimp_filter` (shared with `apply_filter`), each proven to give the same pixels (difference 0; levels needs `trc` linear, curves non-linear, colorize its `color` setting). PyGObject's deprecated `__enum_values__` became iterating the enum. Guards: `test_no_deprecated_gimp_calls` (names in `DEPRECATED_GIMP_CALLS` / `DEPRECATED_ATTRIBUTES`) and the verify script fails on any `DeprecationWarning`. Verified: verify 22/22 and every end-to-end script rerun on 10009 with GIMP's output captured: no tracebacks, no deprecation warnings, adjust_colors pixels identical to before. 343 tests.
 
-**Next:** Phase 3's Textures part (pattern fills, `make_seamless` + tiled preview, procedural generators, map sets) or Logo/brand; ask the owner which first. Still open: rerun the gimp-agent smiley on a free GPU (ask first, one round); the gimp-agent drawer could get `fill`/layer/adjust tools (its own step). See [docs/PLAN.md](docs/PLAN.md).
+**Next:** Phase 3's Textures part (owner's pick, in a new session): pattern fills, `make_seamless` + tiled preview, procedural generators, map sets; check GEGL's edge handling ("abyss") first. Ask the owner the order and the defaults. Still open: rerun the gimp-agent smiley on a free GPU (ask first, one round); the gimp-agent drawer could get `fill`/layer/adjust tools (its own step). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 
