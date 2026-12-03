@@ -6,7 +6,7 @@ from helpers import ToolCaller, point_server_at, read_events
 from mcp import Client
 from mock_bridge import free_port
 
-from gimp_mcp.activity import MAX_TEXT_LENGTH, SCHEMA_VERSION, outcome
+from gimp_mcp.activity import MAX_TEXT_LENGTH, SCHEMA_VERSION, Outcome, outcome
 from gimp_mcp.config import ACTIVITY_LOG_SETTING, ALLOW_PYTHON_SETTING
 from gimp_mcp.server import server
 
@@ -25,6 +25,8 @@ async def test_successful_call_is_logged(call_tool: ToolCaller, activity_log: Pa
     assert event["args"] == {}
     assert event["ok"] is True
     assert event["error_type"] is None
+    assert event["error_message"] is None
+    assert event["picture"] is False
     assert isinstance(event["duration_ms"], int)
     assert "time" in event
     assert "pid" in event
@@ -38,6 +40,7 @@ async def test_bridge_error_is_logged(monkeypatch: pytest.MonkeyPatch, activity_
     [event] = read_events(activity_log)
     assert event["ok"] is False
     assert event["error_type"] == "BridgeNotConnectedError"
+    assert "GIMP" in event["error_message"]  # the message the model read, not just its type
 
 
 async def test_refused_call_is_logged(
@@ -56,6 +59,7 @@ async def test_bad_arguments_are_logged(call_tool: ToolCaller, activity_log: Pat
     [event] = read_events(activity_log)
     assert event["ok"] is False
     assert event["error_type"] == "ToolError"  # the SDK rejected it before our code ran
+    assert "timeout_seconds" in event["error_message"]
 
 
 async def test_long_text_arguments_are_shortened(call_tool: ToolCaller, activity_log: Path):
@@ -66,6 +70,14 @@ async def test_long_text_arguments_are_shortened(call_tool: ToolCaller, activity
     logged = event["args"]["code"]
     assert logged.startswith(code[:MAX_TEXT_LENGTH])
     assert logged.endswith(f"(+{len(code) - MAX_TEXT_LENGTH} chars)")
+
+
+async def test_a_picture_reply_is_marked(call_tool: ToolCaller, activity_log: Path):
+    await call_tool("get_preview", {})
+
+    [event] = read_events(activity_log)
+    assert event["ok"] is True
+    assert event["picture"] is True
 
 
 async def test_log_can_be_turned_off(
@@ -82,10 +94,19 @@ def test_outcome_reads_errors_from_text_content():
     error = {"ok": False, "error": {"type": "NoImage", "message": "...", "hint": "..."}}
     result = {"content": [{"type": "text", "text": json.dumps(error)}], "isError": False}
 
-    assert outcome(result) == (False, "NoImage")
+    assert outcome(result) == Outcome(ok=False, error_type="NoImage", error_message="...")
 
 
 def test_outcome_treats_plain_text_and_images_as_ok():
     result = {"content": [{"type": "image", "data": "..."}, {"type": "text", "text": "hello"}]}
 
-    assert outcome(result) == (True, None)
+    assert outcome(result) == Outcome(ok=True, picture=True)
+
+
+def test_long_error_messages_are_shortened():
+    error = {"ok": False, "error": {"type": "Boom", "message": "x" * 500, "hint": "..."}}
+
+    logged = outcome({"structuredContent": error}).error_message
+
+    assert logged is not None
+    assert logged.endswith(f"(+{500 - MAX_TEXT_LENGTH} chars)")

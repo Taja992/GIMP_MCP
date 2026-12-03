@@ -30,15 +30,31 @@ BRIDGE_FILE = (
 SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
 
 
-def bridge_constant(name: str) -> object:
-    """Find `NAME = <literal>` at the top level of the plug-in file and return the value."""
+def bridge_assignment(name: str) -> ast.expr:
+    """The value expression of `NAME = ...` at the top level of the plug-in file."""
     tree = ast.parse(BRIDGE_FILE.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == name for target in node.targets
         ):
-            return ast.literal_eval(node.value)
+            return node.value
     raise AssertionError(f"{name} not found in {BRIDGE_FILE.name}")
+
+
+def bridge_constant(name: str) -> object:
+    """Find `NAME = <literal>` at the top level of the plug-in file and return the value."""
+    return ast.literal_eval(bridge_assignment(name))
+
+
+def bridge_dict_keys(name: str) -> tuple[str, ...]:
+    """The keys of `NAME = {"key": Gimp.Something, ...}` in the plug-in file.
+
+    For name -> GIMP enum tables (JUSTIFY, CHANNEL_OPS): their values only exist
+    inside GIMP, but their keys are the names a tool accepts.
+    """
+    value = bridge_assignment(name)
+    assert isinstance(value, ast.Dict), f"{name} is not a {{...}} table"
+    return tuple(ast.literal_eval(key) for key in value.keys if key is not None)
 
 
 def point_server_at(monkeypatch: pytest.MonkeyPatch, port: int) -> None:

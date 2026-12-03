@@ -80,6 +80,7 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
         note=done.note,
         image_id=done.image_id,
         description=done.verdict.description if done.verdict else None,
+        differences=done.verdict.differences if done.verdict else None,
         passed=not done.failed,
         failed=done.failed,
         duration_ms=round(done.seconds * 1000),

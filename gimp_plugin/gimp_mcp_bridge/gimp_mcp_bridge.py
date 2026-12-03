@@ -1258,36 +1258,41 @@ def read_curve(args: JsonDict) -> list[tuple[float, float]] | None:
     return [(point[0] / 100, point[1] / 100) for point in curve]
 
 
+# adjust_colors' numbers: (lowest, highest), on the -100..100 scale unless noted (server: same)
+ADJUST_RANGES = {
+    "brightness": (-100, 100),
+    "contrast": (-100, 100),
+    "hue": (-180, 180),  # degrees
+    "saturation": (-100, 100),
+    "lightness": (-100, 100),
+    "black_point": (0, 100),  # % of the input range
+    "white_point": (0, 100),
+    "midtones": (-100, 100),
+    "shadows": (-100, 100),
+    "highlights": (-100, 100),
+    "cyan_red": (-100, 100),
+    "magenta_green": (-100, 100),
+    "yellow_blue": (-100, 100),
+    "colorize_hue": (0, 360),  # degrees
+    "colorize_saturation": (0, 100),
+    "threshold": (0, 100),
+}
+POSTERIZE_LEVELS = (2, 255)  # fewest and most levels (server: same)
+
+
 def read_adjustments(args: JsonDict) -> JsonDict:
-    """Every adjustment given, checked; amounts on the -100..100 scale unless noted."""
-    numbers = {
-        "brightness": (-100, 100),
-        "contrast": (-100, 100),
-        "hue": (-180, 180),  # degrees
-        "saturation": (-100, 100),
-        "lightness": (-100, 100),
-        "black_point": (0, 100),  # % of the input range
-        "white_point": (0, 100),
-        "midtones": (-100, 100),
-        "shadows": (-100, 100),
-        "highlights": (-100, 100),
-        "cyan_red": (-100, 100),
-        "magenta_green": (-100, 100),
-        "yellow_blue": (-100, 100),
-        "colorize_hue": (0, 360),  # degrees
-        "colorize_saturation": (0, 100),
-        "threshold": (0, 100),
-    }
+    """Every adjustment given, checked (ranges in ADJUST_RANGES)."""
     given: JsonDict = {}
-    for name, (low, high) in numbers.items():
+    for name, (low, high) in ADJUST_RANGES.items():
         if (value := read_number(args, name, low, high)) is not None:
             given[name] = value
     posterize = args.get("posterize")
     if posterize is not None:
-        if require_int(posterize, "posterize", example=4) not in range(2, 256):
+        fewest, most = POSTERIZE_LEVELS
+        if not fewest <= require_int(posterize, "posterize", example=4) <= most:
             raise CommandError(
                 "InvalidArgument",
-                "'posterize' must be from 2 to 255 levels",
+                f"'posterize' must be from {fewest} to {most} levels",
                 'e.g. {"posterize": 4}',
             )
         given["posterize"] = posterize
@@ -1854,6 +1859,7 @@ def handle_generate_texture(args: JsonDict) -> JsonDict:
 
 
 DEFAULT_NORMAL_STRENGTH = 10.0  # gegl:normal-map's own default "scale"
+STRENGTH_RANGE = (0.1, 100)  # generate_map_set's "strength" (server: same)
 
 
 def map_layer(source: Gimp.Layer, name: str, above: Gimp.Layer) -> Gimp.Layer:
@@ -1880,7 +1886,7 @@ def handle_generate_map_set(args: JsonDict) -> JsonDict:
     """
     albedo = paintable_layer(args.get("layer_id"))
     require_canvas_sized(albedo)
-    strength = read_number(args, "strength", 0.1, 100)
+    strength = read_number(args, "strength", *STRENGTH_RANGE)
     if strength is None:
         strength = DEFAULT_NORMAL_STRENGTH
     image = albedo.get_image()
@@ -2797,6 +2803,7 @@ CHANNEL_OPS = {
     "intersect": Gimp.ChannelOps.INTERSECT,
 }
 REGION_SHAPES = ("rectangle", "ellipse", "all", "none", "invert")
+MAX_THRESHOLD = 255  # select_by_color: how different a color may be (server: same)
 
 
 def read_operation(args: JsonDict) -> Gimp.ChannelOps:
@@ -2845,9 +2852,11 @@ def handle_select_by_color(args: JsonDict) -> JsonDict:
             "InvalidArgument", f"'color' must be a hex color, not {color!r}", "e.g. '#ffffff'"
         )
     threshold = require_int(args.get("threshold", 15), "threshold", example=15)
-    if not 0 <= threshold <= 255:
+    if not 0 <= threshold <= MAX_THRESHOLD:
         raise CommandError(
-            "InvalidArgument", f"'threshold' must be 0 to 255, not {threshold}", "e.g. 15"
+            "InvalidArgument",
+            f"'threshold' must be 0 to {MAX_THRESHOLD}, not {threshold}",
+            "e.g. 15",
         )
     operation = read_operation(args)
     layer_id = args.get("layer_id")
@@ -2880,6 +2889,7 @@ def handle_select_by_color(args: JsonDict) -> JsonDict:
 # ---------------------------------------------------------------- transform
 
 TRANSFORMS = ("scale", "rotate", "flip", "crop")
+FLIP_DIRECTIONS = ("horizontal", "vertical")
 
 
 def transform_step(layer: Gimp.Layer, operation: str, args: JsonDict) -> Callable[[], Gimp.Layer]:
@@ -2909,7 +2919,7 @@ def transform_step(layer: Gimp.Layer, operation: str, args: JsonDict) -> Callabl
         radians = math.radians(angle)  # positive = clockwise on screen (verified)
         return lambda: layer.transform_rotate(radians, True, 0.0, 0.0)
     if operation == "flip":
-        direction = require_choice(args.get("direction"), "direction", ("horizontal", "vertical"))
+        direction = require_choice(args.get("direction"), "direction", FLIP_DIRECTIONS)
         orientation = (
             Gimp.OrientationType.HORIZONTAL
             if direction == "horizontal"
@@ -2962,6 +2972,7 @@ JUSTIFY = {
     "center": Gimp.TextJustification.CENTER,
     "right": Gimp.TextJustification.RIGHT,
 }
+MAX_TEXT_SIZE = 2000  # px (server: same)
 
 
 def find_font(name: object) -> Gimp.Font:
@@ -2984,9 +2995,13 @@ def handle_add_text(args: JsonDict) -> JsonDict:
     if not isinstance(text, str) or not text.strip():
         raise CommandError("InvalidArgument", "'text' must be some text", 'e.g. {"text": "Hello"}')
     size = args.get("size", 48)
-    if not isinstance(size, int | float) or isinstance(size, bool) or not 1 <= size <= 2000:
+    if (
+        not isinstance(size, int | float)
+        or isinstance(size, bool)
+        or not 1 <= size <= MAX_TEXT_SIZE
+    ):
         raise CommandError(
-            "InvalidArgument", "'size' must be 1 to 2000 pixels", 'e.g. {"size": 48}'
+            "InvalidArgument", f"'size' must be 1 to {MAX_TEXT_SIZE} pixels", 'e.g. {"size": 48}'
         )
     color = args.get("color", "#000000")
     if not is_hex_color(color):

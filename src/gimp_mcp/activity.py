@@ -6,7 +6,7 @@ call, works out whether it succeeded, and appends an event to a file:
 
     {"schema": 1, "time": "2026-12-02T14:02:11.123+00:00", "event": "tool_call",
      "tool": "ping_gimp", "args": {}, "ok": true, "error_type": null,
-     "duration_ms": 12, "pid": 4242}
+     "error_message": null, "picture": false, "duration_ms": 12, "pid": 4242}
 
 That line format is the contract for anything that reads the log (the
 `experiments/watch_activity.py` viewer now, a frontend later). Add fields
@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -29,7 +30,7 @@ from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 JsonDict = dict[str, Any]
 
 SCHEMA_VERSION = 1  # bump when an event field is renamed or removed
-MAX_TEXT_LENGTH = 200  # longer argument strings (e.g. Python code) are cut to this
+MAX_TEXT_LENGTH = 200  # longer argument strings (e.g. Python code) and errors are cut to this
 MAX_FILE_BYTES = 1_000_000  # start a new file after about 1 MB...
 BACKUP_COUNT = 3  # ...and keep 3 old ones (activity.jsonl.1 to .3), then delete the oldest
 # Where the log goes is a setting: config.log_path_from_env().
@@ -88,38 +89,61 @@ def summarize_args(arguments: object) -> object:
     if not isinstance(arguments, dict):
         return arguments
     return {
-        name: (
-            f"{value[:MAX_TEXT_LENGTH]}... (+{len(value) - MAX_TEXT_LENGTH} chars)"
-            if isinstance(value, str) and len(value) > MAX_TEXT_LENGTH
-            else value
-        )
+        name: shortened(value) if isinstance(value, str) else value
         for name, value in arguments.items()
     }
 
 
-def outcome(result: HandlerResult) -> tuple[bool, str | None]:
-    """Work out (ok, error_type) from a tool call's reply.
+@dataclass(frozen=True)
+class Outcome:
+    """How a tool call went, as the log records it."""
 
-    Our tools report problems as {"ok": false, "error": {"type": ...}}, either as
+    ok: bool
+    error_type: str | None = None
+    error_message: str | None = None  # cut to MAX_TEXT_LENGTH
+    picture: bool = False  # the reply carried an image
+
+
+def shortened(text: str) -> str:
+    """`text`, cut to MAX_TEXT_LENGTH characters with a note of how much was left out."""
+    if len(text) <= MAX_TEXT_LENGTH:
+        return text
+    return f"{text[:MAX_TEXT_LENGTH]}... (+{len(text) - MAX_TEXT_LENGTH} chars)"
+
+
+def outcome(result: HandlerResult) -> Outcome:
+    """Work out how a tool call went from its reply.
+
+    Our tools report problems as {"ok": false, "error": {"type", "message"}}, either as
     structured content or as JSON text (tools that return images). The SDK marks
-    its own failures (bad arguments, unknown tool) with isError.
+    its own failures (bad arguments, unknown tool) with isError, its message as text.
     """
     if not isinstance(result, dict):
-        return True, None
+        return Outcome(ok=True)
+    content = result.get("content", [])
+    texts = [block["text"] for block in content if block.get("type") == "text"]
+    picture = any(block.get("type") == "image" for block in content)
     if result.get("isError"):
-        return False, "ToolError"
+        message = shortened(texts[0]) if texts else None
+        return Outcome(ok=False, error_type="ToolError", error_message=message)
     reply = result.get("structuredContent")
     if reply is None:  # no structured content: look for our JSON in the text blocks
-        for block in result.get("content", []):
-            if block.get("type") == "text":
-                try:
-                    reply = json.loads(block["text"])
-                except ValueError:
-                    continue  # plain text, not our JSON
-                break
+        for text in texts:
+            try:
+                reply = json.loads(text)
+            except ValueError:
+                continue  # plain text, not our JSON
+            break
     if isinstance(reply, dict) and reply.get("ok") is False:
-        return False, reply.get("error", {}).get("type", "UnknownError")
-    return True, None
+        error = reply.get("error", {})
+        message = error.get("message")
+        return Outcome(
+            ok=False,
+            error_type=error.get("type", "UnknownError"),
+            error_message=shortened(message) if isinstance(message, str) else None,
+            picture=picture,
+        )
+    return Outcome(ok=True, picture=picture)
 
 
 async def log_tool_calls(ctx: ServerRequestContext[Any, Any], call_next: CallNext) -> HandlerResult:
@@ -130,10 +154,10 @@ async def log_tool_calls(ctx: ServerRequestContext[Any, Any], call_next: CallNex
 
     params = ctx.params or {}
     started = time.perf_counter()
-    ok, error_type = False, "ServerError"  # what gets logged if call_next raises
+    how = Outcome(ok=False, error_type="ServerError")  # what gets logged if call_next raises
     try:
         result = await call_next(ctx)
-        ok, error_type = outcome(result)
+        how = outcome(result)
         return result
     finally:  # runs whether the call returned or raised
         activity.write(
@@ -141,8 +165,10 @@ async def log_tool_calls(ctx: ServerRequestContext[Any, Any], call_next: CallNex
                 "tool_call",
                 tool=params.get("name"),
                 args=summarize_args(params.get("arguments", {})),
-                ok=ok,
-                error_type=error_type,
+                ok=how.ok,
+                error_type=how.error_type,
+                error_message=how.error_message,
+                picture=how.picture,
                 duration_ms=round((time.perf_counter() - started) * 1000),
             )
         )

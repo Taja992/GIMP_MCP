@@ -134,6 +134,7 @@ async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, 
         (2, True, {}),
     ]
     assert rounds[0]["request"] == REQUEST
+    assert rounds[0]["differences"] == []  # the judge's list (fake_verdict lists none)
     assert rounds[0]["schema"] == SCHEMA_VERSION  # same envelope as the server's lines
     assert {"time", "pid"} <= rounds[0].keys()
     # Each round comes after its preview call, so the log reads in the order things happened.
@@ -179,8 +180,9 @@ async def test_a_round_without_a_picture_logs_no_image(
             )
 
     assert [r.image_id for r in rounds] == [1, None]
-    logged = [e["image_id"] for e in read_events(activity_log) if e["event"] == "agent_round"]
-    assert logged == [1, None]
+    logged = [e for e in read_events(activity_log) if e["event"] == "agent_round"]
+    assert [e["image_id"] for e in logged] == [1, None]
+    assert logged[1]["differences"] is None  # nothing was judged
     assert "image_id=1" in fake.draw_prompts[1]  # round 2 still fixes round 1's image
 
 

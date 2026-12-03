@@ -359,12 +359,13 @@ How each feature works, in plain words. One heading per feature.
 
 ## Activity log
 
-- Every tool call the model makes becomes one line in a log file: tool, args, ok or error, time taken.
+- Every tool call the model makes becomes one line: tool, args, ok or error (type and message), picture, time.
 - A middleware (like ASP.NET Core middleware) wraps every request, so nothing slips past, even refused calls.
 - File: `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`; `GIMP_MCP_ACTIVITY_LOG` changes it or sets it `off`.
-- Lines are JSON, so a future frontend can read the same file without server changes.
-- `uv run python experiments/watch_activity.py` shows the calls live and readable in a second terminal.
+- Lines are JSON for a future frontend; adding fields is fine, renaming or removing one bumps `schema`.
+- `uv run python experiments/watch_activity.py` shows calls and agent rounds live, following the log setting.
 - Long code is shortened and images are never logged; the file rolls over at about 1 MB.
+- The viewer finishes the old file after a rollover, so no line is lost.
 - Never printed to stdout, because stdout carries the MCP conversation.
 
 ## Tests without GIMP
@@ -376,4 +377,5 @@ How each feature works, in plain words. One heading per feature.
 - Server tests use the SDK's in-memory `Client(server)`: real MCP calls, no subprocess.
 - Tests send the activity log to a temp file, never the real log folder.
 - Guard tests scan our code: known GIMP traps, settings only in their module, one door to GIMP.
+- One guard compares every tool's limits (sizes, ranges, choices) with what the bridge accepts.
 - Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.

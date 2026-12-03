@@ -159,13 +159,16 @@ What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`.
 
 - Every tool call is recorded by `activity.log_tool_calls`, an mcp 2.x **server middleware** (wraps every request, like ASP.NET Core middleware; only `tools/call` is logged). It sees calls that never reach GIMP too (refusals, bad arguments, unknown tools).
 - One JSON object per line (JSON Lines), appended to `GIMP_MCP_ACTIVITY_LOG` (a path, or `off`). Default: `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` (macOS `~/Library/Logs/gimp-mcp/`, Linux `~/.local/state/gimp-mcp/`). Rolls over at ~1 MB, keeps 3 old files.
-- Event (the contract for viewers and a future frontend; renaming/removing a field bumps `schema`):
+- Events (the contract for viewers and a future frontend). **Adding a field never bumps `schema`; renaming or removing one does** (owner's choice, quality check part 3), so readers must ignore fields they don't know and treat missing new ones as absent:
   ```json
   {"schema": 1, "time": "2026-12-02T08:33:35.944+00:00", "event": "tool_call", "tool": "ping_gimp",
-   "args": {}, "ok": false, "error_type": "BridgeNotConnectedError", "duration_ms": 2036, "pid": 6452}
+   "args": {}, "ok": false, "error_type": "BridgeNotConnectedError",
+   "error_message": "GIMP bridge not connected (nothing answering on 127.0.0.1:10008)", "picture": false,
+   "duration_ms": 2036, "pid": 6452}
   ```
-  `ok`/`error_type` come from our `{"ok": false, "error": {"type"}}` replies (structured or JSON text); SDK failures (`isError`) are `ToolError`. String args over 200 chars are cut. Images are never logged. `pid` tells apart servers run by different apps.
-- Never written to stdout (stdout carries MCP in stdio mode). Viewer: `experiments/watch_activity.py`, which opens the file only briefly so rollover works on Windows.
+  `ok`/`error_type`/`error_message` come from our `{"ok": false, "error": {"type", "message"}}` replies (structured or JSON text); SDK failures (`isError`) are `ToolError` with the SDK's text as the message. `picture` is true when the reply carried an image (the image itself is never logged). String args and error messages over 200 chars are cut. `pid` tells apart servers run by different apps.
+- gimp-agent's `agent_round` events (same envelope): `round`, `max_rounds`, `request`, `note` (the drawer's), `image_id` (the image judged this round; null without a picture), `description` and `differences` (the judge's; null without a verdict), `passed`, `failed` (check -> reason), `duration_ms`.
+- Never written to stdout (stdout carries MCP in stdio mode). Viewer: `experiments/watch_activity.py` follows `GIMP_MCP_ACTIVITY_LOG`, opens the file only briefly so rollover works on Windows, and remembers the file's identity (device + file number): after a rollover it finishes the unread end of `activity.jsonl.1`, then reads the new file from its start. Tests: `tests/test_watch_activity.py`.
 - Known limit: two servers writing at once (two apps) share the file; a rollover can then fail with a "Logging error" on stderr, and logging carries on.
 
 ## Images & IDs
