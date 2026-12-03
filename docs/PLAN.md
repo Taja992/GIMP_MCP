@@ -100,10 +100,10 @@ Shared:
 Textures (Blender):
 - [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line
 - [x] `make_seamless` + tiled preview so the model can spot seams (step 44, protocol 13): `get_preview(tiles=2|3)` (an option, not a separate tool) and `make_seamless(layer_id)` (GIMP's Tile Seamless, whole layer)
-- [ ] `apply_filter` "wrap edges" option via the tile trick (step 44b, owner's choice: its own step)
+- [x] `apply_filter` `wrap_edges` option via the 3x3 tile trick (step 44b, protocol 14): off by default, centered filters refused, layer must cover the canvas
 - [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
 - [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
-- [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the tile trick (`gegl:tile` graph + shadow buffer) makes any filter wrap; `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md)
+- [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the 3x3 tile trick (`gegl:tile` cut to 3 x 3 copies, shadow buffer) makes a filter wrap (corrected in step 44b: the endless version changed nothing); `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md)
 - [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
 
 Logo/brand:

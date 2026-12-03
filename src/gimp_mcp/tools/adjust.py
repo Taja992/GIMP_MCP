@@ -140,6 +140,10 @@ async def apply_filter(
         dict[str, Any] | None,
         Field(description="GEGL setting names -> values (describe_filter lists them)."),
     ] = None,
+    wrap_edges: Annotated[
+        bool | None,
+        Field(description="For repeating textures: the filter wraps around the edges."),
+    ] = None,
 ) -> list[Image | str] | JsonDict:
     """Apply a filter to one layer, baked into its pixels (inside the selection if any).
 
@@ -151,15 +155,23 @@ async def apply_filter(
     GIMP's defaults, and call describe_filter to see names, ranges and choices.
     A wrong name is refused with the list of valid ones. One undo step.
 
+    wrap_edges=true is for textures that repeat (e.g. in Blender): the filter
+    treats the right edge as touching the left and the bottom the top, so no
+    seam appears (a normal blur leaves one). The layer must cover the whole
+    canvas. Not for the centered filters (motion-blur-zoom, waves, whirl-pinch,
+    lens-distortion, vignette). pixelize and mosaic tile cleanly only when
+    their block size divides the layer size.
+
     Examples:
         apply_filter(layer_id=3, filter="gaussian-blur",
         settings={"std-dev-x": 4, "std-dev-y": 4})
+        apply_filter(layer_id=2, filter="oilify", wrap_edges=true)
         apply_filter(layer_id=5, filter="dropshadow",
         settings={"x": 6, "y": 6, "radius": 8, "color": "#000000"})
 
     Replies with a small picture plus JSON text: {"ok": true, "result":
     {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "filter", "settings", "selection" (or null = whole layer)}}.
+    "filter", "settings", "wrap_edges", "selection" (or null = whole layer)}}.
     """
-    args = given_args(layer_id=layer_id, filter=filter, settings=settings)
+    args = given_args(layer_id=layer_id, filter=filter, settings=settings, wrap_edges=wrap_edges)
     return await run_and_show(ctx, "apply_filter", args)

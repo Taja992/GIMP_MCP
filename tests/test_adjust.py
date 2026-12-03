@@ -7,7 +7,7 @@ from helpers import ToolCaller, bridge_constant, json_text_of
 from mcp.types import ImageContent
 from mock_bridge import CANNED_RESULTS, JsonDict, error_reply
 
-from gimp_mcp.tools.adjust import Filter
+from gimp_mcp.tools.adjust import Filter, apply_filter
 
 pytestmark = pytest.mark.anyio
 
@@ -20,6 +20,7 @@ pytestmark = pytest.mark.anyio
         ("adjust_colors", {"layer_id": 9, "desaturate": True, "posterize": 4}),
         ("apply_filter", {"layer_id": 9, "filter": "gaussian-blur"}),
         ("apply_filter", {"layer_id": 9, "filter": "ripple", "settings": {"amplitude": 10}}),
+        ("apply_filter", {"layer_id": 9, "filter": "gaussian-blur", "wrap_edges": True}),
     ],
 )
 async def test_changing_tools_send_only_what_was_given_and_show_the_image(
@@ -91,3 +92,14 @@ def test_server_and_bridge_offer_the_same_filters():
     # The server's Filter list is what the model may ask for; the bridge's FILTERS is
     # what it will run. A filter in only one of them is refused or never offered.
     assert get_args(Filter) == bridge_constant("FILTERS")
+
+
+def test_docstring_names_every_filter_wrap_edges_refuses():
+    # The bridge refuses wrap_edges for its CENTERED_FILTERS; the docstring is how the
+    # model learns which ones, so it must name exactly those (and they must be filters).
+    centered = bridge_constant("CENTERED_FILTERS")
+    assert isinstance(centered, tuple)
+    assert set(centered) <= set(get_args(Filter))
+    assert apply_filter.__doc__ is not None
+    for name in centered:
+        assert name in apply_filter.__doc__

@@ -211,6 +211,7 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         **CHANGED_LAYER,
         "filter": "gaussian-blur",
         "settings": {"std-dev-x": 4},
+        "wrap_edges": False,
         "selection": None,
     },
     "make_seamless": CHANGED_LAYER,

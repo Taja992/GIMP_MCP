@@ -244,7 +244,8 @@ How each feature works, in plain words. One heading per feature.
 
 - A repeating texture's right edge touches its left edge, so filters must wrap around there.
 - Most GEGL filters don't: blur treats the outside as empty or repeats the edge, leaving a seam.
-- The tile trick fixes any filter: repeat the layer endlessly, filter, crop back to the layer.
+- The tile trick: repeat the layer 3x3, filter, cut out the middle; `apply_filter(wrap_edges=true)` does this.
+- Centered filters (vignette, whirl-pinch...) can't wrap; the layer must cover the canvas.
 - Some generators can tile themselves (solid noise, given the layer's size); perlin, simplex, cells and plasma can't.
 - `get_preview(tiles=2 or 3)` shows copies side by side, so seams and repeats become visible.
 - `make_seamless` runs GIMP's Tile Seamless on a whole canvas-sized layer: great on busy textures, mixes up big shapes.

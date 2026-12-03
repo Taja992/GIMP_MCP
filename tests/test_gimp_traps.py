@@ -236,6 +236,60 @@ def test_gegl_start_guard_fires():
     assert functions_starting_gegl(source) == {"start"}
 
 
+TILE, CROP = "gegl:tile", "gegl:crop"  # names kept out of endless_tiles, which scans itself
+
+
+def endless_tiles(source: str) -> set[str]:
+    """Top-level functions that use "gegl:tile" without two "gegl:crop" nodes.
+
+    The tile trick needs one crop to make the repeated layer finite (3 x 3 copies)
+    and one to cut out the middle afterwards.
+    """
+
+    def strings(function: ast.FunctionDef) -> list[str]:
+        return [
+            node.value
+            for node in ast.walk(function)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        ]
+
+    return {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef)
+        and TILE in (found := strings(function))
+        and found.count(CROP) < 2
+    }
+
+
+def test_the_tile_trick_never_runs_a_filter_on_an_endless_layer():
+    # On an endlessly repeated layer (gegl:tile alone) gaussian-blur, unsharp-mask,
+    # cartoon, dropshadow and others silently change nothing. Step 43's check only
+    # measured "no seam", which untouched noise passes, so it missed this. The fix:
+    # cut the repeat to 3 x 3 copies before the filter (verify script, check "Edges").
+    offenders = {
+        f"{path.relative_to(ROOT)}: {name}"
+        for path in python_files()
+        for name in endless_tiles(path.read_text(encoding="utf-8"))
+    }
+
+    assert offenders == set()
+
+
+def test_endless_tile_guard_fires():
+    source = (
+        "def endless(layer):\n"
+        '    graph.create_child("gegl:tile")\n'
+        '    graph.create_child("gegl:crop")\n'
+        "def finite(layer):\n"
+        '    graph.create_child("gegl:tile")\n'
+        '    graph.create_child("gegl:crop")\n'
+        '    graph.create_child("gegl:crop")\n'
+    )
+
+    assert endless_tiles(source) == {"endless"}
+
+
 # Gimp.Drawable methods marked deprecated in GIMP 3.2 (they warn, and a later GIMP
 # removes them), with what to use instead. Each replacement gives the same pixels
 # (verified). The verify script also fails on any deprecation warning it meets.

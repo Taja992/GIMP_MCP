@@ -784,45 +784,72 @@ def seam_ratio(layer: Gimp.Layer) -> float:
 
 
 def wrapped_filter(layer: Gimp.Layer, operation: str, settings: dict[str, object]) -> None:
-    """Run a filter as if the layer repeated forever, so its edges wrap around.
+    """Run a filter as if the layer repeated, so its edges wrap (the bridge's wrapped_filter).
 
-    The tile trick: layer -> gegl:tile (repeats it endlessly) -> the filter ->
-    crop back to the layer -> the layer's shadow buffer -> merge_shadow, which
-    keeps the selection and makes an undo step, like GIMP's own filters.
+    The 3x3 tile trick: layer -> gegl:tile (repeats it) -> crop to 3 x 3 copies ->
+    the filter -> crop the middle copy -> the layer's shadow buffer -> merge_shadow,
+    which keeps the selection and makes an undo step, like GIMP's own filters.
+    The 3 x 3 crop matters: on an endless input, blur and others change nothing.
     """
     w, h = layer.get_width(), layer.get_height()
     graph = Gegl.Node()
     source = graph.create_child("gegl:buffer-source")
     source.set_property("buffer", layer.get_buffer())
     repeat = graph.create_child("gegl:tile")
+    sheet = graph.create_child("gegl:crop")
+    for key, number in (("x", -w), ("y", -h), ("width", 3 * w), ("height", 3 * h)):
+        sheet.set_property(key, float(number))
     work = graph.create_child(operation)
     for key, value in settings.items():
         work.set_property(key, value)
-    crop = graph.create_child("gegl:crop")
+    middle = graph.create_child("gegl:crop")
     for key, number in (("x", 0), ("y", 0), ("width", w), ("height", h)):
-        crop.set_property(key, float(number))
+        middle.set_property(key, float(number))
     shadow = layer.get_shadow_buffer()
     sink = graph.create_child("gegl:write-buffer")
     sink.set_property("buffer", shadow)
     source.link(repeat)
-    repeat.link(work)
-    work.link(crop)
-    crop.link(sink)
+    repeat.link(sheet)
+    sheet.link(work)
+    work.link(middle)
+    middle.link(sink)
     sink.process()
     shadow.flush()
     layer.merge_shadow(True)  # True = undoable
     layer.update(0, 0, w, h)
 
 
+def noise_layer() -> tuple[Gimp.Image, Gimp.Layer]:
+    """An EDGE_SIZE image of per-pixel noise on gray, which tiles cleanly by nature."""
+    image, layer = gray_layer("#808080", EDGE_SIZE)
+    run_filter(layer, "gegl:noise-rgb", {"red": 0.4, "green": 0.4, "blue": 0.4})
+    return image, layer
+
+
+def middle_after(change: Callable[[Gimp.Layer], object]) -> bytes:
+    """The middle quarter of a fresh noise layer after `change` (far from the edges)."""
+    image, layer = noise_layer()
+    try:
+        change(layer)
+        quarter = EDGE_SIZE // 4
+        return layer_bytes(layer, quarter, quarter, 2 * quarter, 2 * quarter)
+    finally:
+        image.delete()
+
+
+def most_different(a: bytes, b: bytes) -> int:
+    """The biggest difference between two equally long byte strings (0-255)."""
+    return max(abs(x - y) for x, y in zip(a, b, strict=True))
+
+
 def ratio_after(change: Callable[[Gimp.Layer], object], start: str = "noise") -> float:
     """seam_ratio of a fresh EDGE_SIZE layer after `change`.
 
-    start "noise": per-pixel noise on gray, which tiles cleanly by nature;
-    "empty": a transparent layer, for generators that replace everything.
+    start "noise": noise_layer(); "empty": a transparent layer, for generators
+    that replace everything.
     """
     if start == "noise":
-        image, layer = gray_layer("#808080", EDGE_SIZE)
-        run_filter(layer, "gegl:noise-rgb", {"red": 0.4, "green": 0.4, "blue": 0.4})
+        image, layer = noise_layer()
     else:
         image, layer = new_rgba_image(EDGE_SIZE, EDGE_SIZE)
     try:
@@ -837,6 +864,24 @@ def expect(found: dict[str, float], name: str, ratio: float, low: float, high: f
     found[name] = ratio
     if not low <= ratio <= high:
         raise RuntimeError(f"{name}: seam ratio {ratio}, expected {low}..{high}; so far {found}")
+
+
+def expect_wrapped(found: dict[str, float], operation: str, settings: dict[str, object]) -> None:
+    """Check the tile trick really ran the filter, wrapped around the edges.
+
+    Three things: no seam, the pixels changed, and away from the edges they equal
+    the normal filter's. "No seam" alone isn't enough: step 43's endless version changed nothing for blur
+    and passed, because untouched noise has no seam either.
+    """
+    name = f"{operation.removeprefix('gegl:')}+tile trick"
+    expect(found, name, ratio_after(lambda la: wrapped_filter(la, operation, settings)), *SEAMLESS)
+    untouched = middle_after(lambda layer: None)
+    wrapped = middle_after(lambda la: wrapped_filter(la, operation, settings))
+    normal = middle_after(lambda la: run_filter(la, operation, settings))
+    if wrapped == untouched:
+        raise RuntimeError(f"{name} changed nothing")
+    if most_different(wrapped, normal) > 1:
+        raise RuntimeError(f"{name}: the middle differs from the normal filter")
 
 
 def check_edges() -> str:
@@ -859,20 +904,18 @@ def check_edges() -> str:
     expect(
         found, "blur", ratio_after(lambda la: run_filter(la, "gegl:gaussian-blur", blur)), SEAM, 1e9
     )
-    expect(
-        found,
-        "blur+tile trick",
-        ratio_after(lambda la: wrapped_filter(la, "gegl:gaussian-blur", blur)),
-        low,
-        high,
-    )
-    expect(
-        found,
-        "oilify+tile trick",
-        ratio_after(lambda la: wrapped_filter(la, "gegl:oilify", {})),
-        low,
-        high,
-    )
+    expect_wrapped(found, "gegl:gaussian-blur", blur)
+    expect_wrapped(found, "gegl:oilify", {})
+    # A centered filter works around the middle of what it gets: on the 3 x 3 sheet
+    # that's a different, bigger effect, so apply_filter refuses wrap_edges for them.
+    swirled = middle_after(lambda la: wrapped_filter(la, "gegl:whirl-pinch", {}))
+    if (
+        most_different(swirled, middle_after(lambda la: run_filter(la, "gegl:whirl-pinch", {})))
+        < 50
+    ):
+        raise RuntimeError(
+            "whirl-pinch wrapped now matches the normal filter: revisit CENTERED_FILTERS"
+        )
     expect(
         found,
         "ripple loop",
@@ -914,15 +957,17 @@ def check_edges() -> str:
 
     expect(found, "blur, then offset by half", ratio_after(blur_then_offset), low, high)
 
-    # The tile trick keeps the layer and only changes the selected area.
-    image, layer = gray_layer("#808080", EDGE_SIZE)
+    # The tile trick keeps the layer and changes only (but really) the selected area.
+    image, layer = noise_layer()
     try:
-        run_filter(layer, "gegl:noise-rgb", {"red": 0.4, "green": 0.4, "blue": 0.4})
         half = EDGE_SIZE // 2
+        left_before = layer_bytes(layer, 0, 0, half, EDGE_SIZE)
         right_before = layer_bytes(layer, half, 0, half, EDGE_SIZE)
         layer_id = layer.get_id()
         image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, half, EDGE_SIZE)
         wrapped_filter(layer, "gegl:gaussian-blur", blur)
+        if layer_bytes(layer, 0, 0, half, EDGE_SIZE) == left_before:
+            raise RuntimeError("the tile trick didn't change the selected area")
         if layer_bytes(layer, half, 0, half, EDGE_SIZE) != right_before:
             raise RuntimeError("the tile trick changed pixels outside the selection")
         if image.get_layers()[0].get_id() != layer_id:
@@ -937,8 +982,9 @@ def check_edges() -> str:
     finally:
         image.delete()
     return (
-        f"blur edges {blur_edges} (no loop); seam ratios {found}; tile trick keeps the layer "
-        f"and the selection; linear-gradient {hidden}"
+        f"blur edges {blur_edges} (no loop); seam ratios {found}; tile trick changes "
+        f"the pixels, matches the normal filter inside, keeps the layer and the selection; "
+        f"whirl-pinch can't wrap; linear-gradient {hidden}"
     )
 
 

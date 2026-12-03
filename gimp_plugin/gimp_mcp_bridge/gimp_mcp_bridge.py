@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 13  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 14  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -1088,6 +1088,44 @@ def merge_gimp_filter(layer: Gimp.Layer, operation: str, settings: JsonDict) -> 
     layer.merge_filter(drawable_filter)
 
 
+def wrapped_filter(layer: Gimp.Layer, operation: str, settings: JsonDict) -> None:
+    """Run a GEGL filter as if the layer repeated, so its edges wrap around (for textures).
+
+    The 3x3 tile trick: the layer repeated (gegl:tile), cut to 3 x 3 copies (the
+    layer with one copy on every side), the filter, then the middle copy cut out
+    and written to the layer's shadow buffer; merge_shadow applies it inside the
+    selection, like GIMP's own filters. The cut to 3 x 3 matters: on an endless
+    input, blur and others silently change nothing (verified; guard in
+    tests/test_gimp_traps.py). GEGL only computes what the middle needs.
+    """
+    w, h = layer.get_width(), layer.get_height()
+    graph = Gegl.Node()
+    source = graph.create_child("gegl:buffer-source")
+    source.set_property("buffer", layer.get_buffer())
+    repeat = graph.create_child("gegl:tile")
+    sheet = graph.create_child("gegl:crop")  # 3 x 3 copies: finite, so every filter works
+    for key, number in (("x", -w), ("y", -h), ("width", 3 * w), ("height", 3 * h)):
+        sheet.set_property(key, float(number))
+    work = graph.create_child(operation)
+    for key, value in settings.items():
+        work.set_property(key, value)  # same values as DrawableFilter (choice names too)
+    middle = graph.create_child("gegl:crop")
+    for key, number in (("x", 0), ("y", 0), ("width", w), ("height", h)):
+        middle.set_property(key, float(number))
+    shadow = layer.get_shadow_buffer()
+    sink = graph.create_child("gegl:write-buffer")
+    sink.set_property("buffer", shadow)
+    source.link(repeat)
+    repeat.link(sheet)
+    sheet.link(work)
+    work.link(middle)
+    middle.link(sink)
+    sink.process()
+    shadow.flush()
+    layer.merge_shadow(True)  # True = undoable
+    layer.update(0, 0, w, h)
+
+
 def smooth_curve(points: list[tuple[float, float]]) -> Gimp.Curve:
     """A Gimp.Curve through (x, y) points from 0 to 1, for the "gimp:curves" filter."""
     curve = Gimp.Curve.new()  # starts with no points
@@ -1252,6 +1290,9 @@ FILTERS = (
     "vignette",
     "softglow",
 )
+# Filters that work around the image's center: on a repeating layer there is no center,
+# so wrap_edges refuses them (wrapped, they'd give a different, 3x larger effect).
+CENTERED_FILTERS = ("motion-blur-zoom", "waves", "whirl-pinch", "lens-distortion", "vignette")
 NUMBER_TYPES = ("gdouble", "gfloat")
 INTEGER_TYPES = ("gint", "guint", "gint64", "guint64")
 NO_LIMIT = 1e300  # GEGL uses the largest double for "no limit"
@@ -1378,17 +1419,34 @@ def read_filter_settings(args: JsonDict, name: str) -> JsonDict:
 
 
 def handle_apply_filter(args: JsonDict) -> JsonDict:
-    """Apply a GEGL filter to one layer (inside the selection), baked into its pixels."""
+    """Apply a GEGL filter to one layer (inside the selection), baked into its pixels.
+
+    wrap_edges: the filter sees the layer as repeating (wrapped_filter), so a texture
+    stays seamless; centered filters are refused and the layer must cover the canvas.
+    """
     layer = paintable_layer(args.get("layer_id"))
     name = read_filter_name(args)
     settings = read_filter_settings(args, name)
+    wrap = read_flag(args, "wrap_edges")
+    if wrap:
+        if name in CENTERED_FILTERS:
+            raise CommandError(
+                "InvalidArgument",
+                f"{name} works around the image's center, so it can't wrap at the edges",
+                "Leave out wrap_edges for this filter.",
+            )
+        require_canvas_sized(layer)
     image = layer.get_image()
     with one_undo_step(image):
-        merge_gimp_filter(layer, f"gegl:{name}", settings)
+        if wrap:
+            wrapped_filter(layer, f"gegl:{name}", settings)
+        else:
+            merge_gimp_filter(layer, f"gegl:{name}", settings)
     return {
         **changed_layer(layer),
         "filter": name,
         "settings": args.get("settings") or {},
+        "wrap_edges": wrap,
         "selection": selection_box(image),
     }
 
@@ -1396,15 +1454,12 @@ def handle_apply_filter(args: JsonDict) -> JsonDict:
 # ---------------------------------------------------------------- textures
 
 
-def handle_make_seamless(args: JsonDict) -> JsonDict:
-    """Blend a layer's edges so it repeats without seams (GIMP's Filters > Map > Tile Seamless).
+def require_canvas_sized(layer: Gimp.Layer) -> None:
+    """Refuse a layer that isn't exactly canvas-sized at 0,0.
 
-    The whole layer, whatever is selected: blending only part of a texture's edges
-    leaves a seam (verified). The user's selection comes back afterwards. The layer
-    must cover the canvas exactly, because an exported texture repeats at the canvas
-    edges. One undo step.
+    A texture repeats at the canvas edges, so working at a smaller or moved layer's
+    edges would leave seams in the exported file.
     """
-    layer = paintable_layer(args.get("layer_id"))
     image = layer.get_image()
     _, x, y = layer.get_offsets()
     size = (layer.get_width(), layer.get_height())
@@ -1416,6 +1471,19 @@ def handle_make_seamless(args: JsonDict) -> JsonDict:
             "Make the layer cover the canvas first: transform_layer (scale or crop) and "
             "update_layer x=0, y=0.",
         )
+
+
+def handle_make_seamless(args: JsonDict) -> JsonDict:
+    """Blend a layer's edges so it repeats without seams (GIMP's Filters > Map > Tile Seamless).
+
+    The whole layer, whatever is selected: blending only part of a texture's edges
+    leaves a seam (verified). The user's selection comes back afterwards. The layer
+    must cover the canvas exactly, because an exported texture repeats at the canvas
+    edges. One undo step.
+    """
+    layer = paintable_layer(args.get("layer_id"))
+    require_canvas_sized(layer)
+    image = layer.get_image()
     with one_undo_step(image), selection_kept(image):
         Gimp.Selection.none(image)  # the whole layer, not just the selected part
         merge_gimp_filter(layer, "gegl:tile-seamless", {})
