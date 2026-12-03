@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import point_server_at, read_events
+from helpers import read_events
 from mock_bridge import MockBridge
 from pydantic_ai import BinaryContent
 from pydantic_ai.mcp import MCPToolset
@@ -28,10 +28,7 @@ from gimp_agent.draw import (
     MAX_TOOL_CALLS,
     draw,
     draw_prompt,
-    drop_next,
-    gimp_server,
 )
-from gimp_mcp.config import ALLOW_PYTHON_SETTING
 
 pytestmark = pytest.mark.anyio
 
@@ -93,17 +90,6 @@ async def test_drawing_shows_up_in_the_activity_log(agent_server: MCPToolset, ac
     assert tool_calls[1]["args"]["code"] == CODE
 
 
-async def test_agents_server_always_allows_python(
-    bridge: MockBridge, monkeypatch: pytest.MonkeyPatch
-):
-    # The agent draws with execute_python, so a terminal "off" mustn't reach its server.
-    point_server_at(monkeypatch, bridge.port)
-    monkeypatch.setenv(ALLOW_PYTHON_SETTING, "0")
-    async with gimp_server() as server:
-        await server.client.call_tool("execute_python", {"code": CODE}, raise_on_error=False)
-    assert bridge.requests[0]["cmd"] == "execute_python"  # reached GIMP
-
-
 async def test_runaway_model_is_stopped_by_the_tool_call_cap(agent_server: MCPToolset):
     def always_draw(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ToolCallPart("execute_python", {"code": CODE})])
@@ -144,9 +130,3 @@ def test_later_rounds_name_the_image_to_fix():
     # A real round failed with NameError: the model knew the image but not its layer.
     assert "layer = image.get_layers()[0]" in prompt
     assert "If image.is_valid() is False" in prompt  # get_by_id trap: closed ids still "work"
-
-
-def test_drop_next_leaves_other_parts_alone():
-    picture = BinaryContent(data=b"png", media_type="image/png")
-    result = drop_next([picture, {"ok": True, "next": "check it"}, "plain text"])
-    assert result == [picture, {"ok": True}, "plain text"]

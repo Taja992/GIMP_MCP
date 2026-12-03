@@ -9,6 +9,7 @@ by `gimp-agent --setup`: Ollama's default context can be as small as 4,096 token
 its OpenAI-style API ignores a context size sent with a request.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx2
@@ -22,6 +23,7 @@ from gimp_agent.settings import (
 )
 
 TIMEOUT_SECONDS = 10
+Report = Callable[[str], None]  # where progress lines go: print, or a list in tests
 CONTEXT_TOKENS = 16384  # plenty for one draw step: a 512 px picture is ~256 tokens for Qwen3-VL
 
 # What a model must be able to do: Ollama's capability name -> why, in plain words.

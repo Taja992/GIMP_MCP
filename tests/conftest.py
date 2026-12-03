@@ -89,7 +89,7 @@ async def agent_server(
     bridge: MockBridge, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator["MCPToolset"]:
     """Our real server as gimp-agent starts it (a child process), on the standard mock bridge."""
-    from gimp_agent.draw import gimp_server  # here, not at the top: needs PydanticAI
+    from gimp_agent.gimp_client import gimp_server  # here, not at the top: needs PydanticAI
 
     point_server_at(monkeypatch, bridge.port)  # the child gets a copy of the environment
     async with gimp_server() as toolset:

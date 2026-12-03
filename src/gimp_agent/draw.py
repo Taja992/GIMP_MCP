@@ -1,22 +1,17 @@
 """The draw step: the model makes one drawing attempt in GIMP through our MCP server.
 
-gimp-agent is just another MCP client: it starts our server as a child process (like
-Claude Desktop does) and lets the model use two of its tools. Python decides when to
-draw, look and stop; this step only draws.
+The model gets two of our server's tools (the server itself: gimp_client.py). Python
+decides when to draw, look and stop; this step only draws.
 """
 
-import sys
 from typing import Any
 
-from fastmcp.client.transports import StdioTransport
 from pydantic_ai import Agent, OutputTokenLimitExceeded, RunContext, UsageLimitExceeded
-from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
+from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
-
-from gimp_agent.settings import server_environment
 
 # Only what drawing needs; Python pings and takes the judge's preview itself. A short
 # tool list helps small models pick the right tool.
@@ -56,42 +51,6 @@ GIMP 3 rules (GIMP 2 code such as gimpfu or pdb.gimp_* does not work):
 """
 
 draw_agent = Agent(instructions=DRAW_INSTRUCTIONS)
-
-
-async def without_checklist(
-    ctx: RunContext[Any], call_tool: CallToolFunc, name: str, args: dict[str, Any]
-) -> ToolResult:
-    """Run the tool, then drop the "next" checklist text from its reply.
-
-    The server adds it for chat apps, where the model must judge its own work. Here a
-    separate judge step does that, so the drawing model only draws.
-    """
-    return drop_next(await call_tool(name, args))
-
-
-def drop_next(result: ToolResult) -> ToolResult:
-    """The same tool result without a "next" field.
-
-    PydanticAI has already turned the server's JSON text into a dict; a reply with a
-    picture is a list like [picture, dict].
-    """
-    if isinstance(result, list):
-        return [drop_next(part) for part in result]
-    if isinstance(result, dict):
-        return {key: value for key, value in result.items() if key != "next"}
-    return result
-
-
-def gimp_server() -> MCPToolset:
-    """Our MCP server, started as a child process when the toolset is opened.
-
-    Use it with `async with gimp_server() as server:`. Its environment comes from
-    settings.server_environment(): a copy of this one, with Python in GIMP allowed.
-    """
-    transport = StdioTransport(
-        command=sys.executable, args=["-m", "gimp_mcp.server"], env=server_environment()
-    )
-    return MCPToolset(transport, process_tool_call=without_checklist)
 
 
 def is_draw_tool(ctx: RunContext[Any], tool: ToolDefinition) -> bool:

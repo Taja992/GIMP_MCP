@@ -1,0 +1,124 @@
+"""Everything gimp-agent says to GIMP goes through here (through our MCP server).
+
+gimp-agent is just another MCP client: it starts our server as a child process (like
+Claude Desktop does). The drawing model gets the server's tools through PydanticAI;
+the code's own calls (ping, preview, list images, open a window) are the functions
+below. The rest of the agent never touches MCP replies itself, so if a reply's shape
+changes, this is the only file to fix (tests/test_gimp_client.py guards that).
+"""
+
+import base64
+import json
+import sys
+from typing import Any
+
+from fastmcp.client.client import CallToolResult
+from fastmcp.client.transports import StdioTransport
+from pydantic_ai import RunContext
+from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
+
+from gimp_agent.settings import server_environment
+
+SHOW_CODE = """\
+image = Gimp.Image.get_by_id({image_id})
+if not image.is_valid():  # get_by_id gives an object even for a closed image
+    result = "closed"
+else:
+    try:
+        Gimp.Display.new(image)
+        result = "opened"
+    except TypeError:  # GIMP without a screen (headless) can't open windows
+        result = "no screen"
+"""
+
+
+# ---------------------------------------------------------------- the server
+
+
+def gimp_server() -> MCPToolset:
+    """Our MCP server, started as a child process when the toolset is opened.
+
+    Use it with `async with gimp_server() as server:`. Its environment comes from
+    settings.server_environment(): a copy of this one, with Python in GIMP allowed.
+    """
+    transport = StdioTransport(
+        command=sys.executable, args=["-m", "gimp_mcp.server"], env=server_environment()
+    )
+    return MCPToolset(transport, process_tool_call=without_checklist)
+
+
+async def without_checklist(
+    ctx: RunContext[Any], call_tool: CallToolFunc, name: str, args: dict[str, Any]
+) -> ToolResult:
+    """Run the model's tool call, then drop the "next" checklist text from its reply.
+
+    The server adds it for chat apps, where the model must judge its own work. Here a
+    separate judge step does that, so the drawing model only draws.
+    """
+    return drop_next(await call_tool(name, args))
+
+
+def drop_next(result: ToolResult) -> ToolResult:
+    """The same tool result without a "next" field.
+
+    PydanticAI has already turned the server's JSON text into a dict; a reply with a
+    picture is a list like [picture, dict].
+    """
+    if isinstance(result, list):
+        return [drop_next(part) for part in result]
+    if isinstance(result, dict):
+        return {key: value for key, value in result.items() if key != "next"}
+    return result
+
+
+# ---------------------------------------------------------------- the code's own calls
+
+
+def json_of(result: CallToolResult) -> dict[str, Any]:
+    """The JSON text block of a tool reply ({} if there is none)."""
+    return next((json.loads(block.text) for block in result.content if block.type == "text"), {})
+
+
+async def call_json(server: MCPToolset, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Call one of our server's tools directly (code, not the model) and read its JSON."""
+    return json_of(await server.client.call_tool(tool, args, raise_on_error=False))
+
+
+async def ping_problem(server: MCPToolset) -> str | None:
+    """None if GIMP answers ping_gimp; otherwise what's wrong and how to fix it."""
+    ping = await call_json(server, "ping_gimp", {})
+    if ping.get("ok"):
+        return None
+    error = ping.get("error", {})
+    return f"{error.get('message', 'GIMP did not answer.')} {error.get('hint', '')}".strip()
+
+
+async def take_preview(server: MCPToolset) -> tuple[bytes, int] | None:
+    """The newest image as (PNG bytes, image id), via get_preview; None if nothing to show."""
+    result = await server.client.call_tool("get_preview", {}, raise_on_error=False)
+    picture = next(
+        (base64.b64decode(block.data) for block in result.content if block.type == "image"), None
+    )
+    info = json_of(result)
+    if picture is None or not info.get("ok"):
+        return None
+    return picture, info["result"]["image_id"]
+
+
+async def open_image_ids(server: MCPToolset) -> set[int]:
+    """Ids of the images open right now (empty if none), from get_image_state."""
+    state = await call_json(server, "get_image_state", {})
+    return {image["image_id"] for image in state.get("result", {}).get("open_images", [])}
+
+
+async def show_result(server: MCPToolset, image_id: int | None, before: set[int]) -> bool:
+    """Open a GIMP window for the final image if this run created it; True if one opened.
+
+    GIMP can't tell us whether an image has a window, but it can't have one if the
+    model made it during this run (the draw instructions never open one). Images that
+    were open before the run already have their window.
+    """
+    if image_id is None or image_id in before:
+        return False
+    reply = await call_json(server, "execute_python", {"code": SHOW_CODE.format(image_id=image_id)})
+    return reply.get("result", {}).get("result") == "opened"

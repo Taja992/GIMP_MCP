@@ -5,19 +5,23 @@ check its work; here code takes the preview, asks the judge, and decides whether
 stop or send the failed checks back for another try.
 """
 
-import base64
-import json
 import time
 from dataclasses import dataclass
-from typing import Any
 
 import pydantic_ai
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models import Model
 
-from gimp_agent.draw import draw, gimp_server
+from gimp_agent.draw import draw
+from gimp_agent.gimp_client import (
+    gimp_server,
+    open_image_ids,
+    ping_problem,
+    show_result,
+    take_preview,
+)
 from gimp_agent.judge import Verdict, judge_picture
-from gimp_agent.model_check import check_model, context_copy_name, models_from_env
+from gimp_agent.model_check import Report, check_model, context_copy_name, models_from_env
 from gimp_agent.ollama import ollama_model
 from gimp_agent.settings import (
     judge_model_from_env,
@@ -25,7 +29,6 @@ from gimp_agent.settings import (
     ollama_url_from_env,
     thinking_from_env,
 )
-from gimp_agent.setup import Report
 from gimp_mcp.activity import append_event, new_event
 from gimp_mcp.config import log_path_from_env, max_rounds_from_env
 from gimp_mcp.guidance import CHECKS
@@ -47,59 +50,6 @@ class Round:
     def failed(self) -> dict[str, str]:
         """Failed checks (name -> reason); empty when everything passed."""
         return self.verdict.failed() if self.verdict else {"brief": NO_PICTURE}
-
-
-async def call_json(server: MCPToolset, tool: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Call one of our server's tools directly (code, not the model) and read its JSON."""
-    result = await server.client.call_tool(tool, args, raise_on_error=False)
-    for block in result.content:
-        if block.type == "text":
-            return json.loads(block.text)
-    return {}
-
-
-async def take_preview(server: MCPToolset) -> tuple[bytes, int] | None:
-    """The newest image as (PNG bytes, image id), via get_preview; None if nothing to show."""
-    result = await server.client.call_tool("get_preview", {}, raise_on_error=False)
-    picture = next(
-        (base64.b64decode(block.data) for block in result.content if block.type == "image"), None
-    )
-    info = next((json.loads(block.text) for block in result.content if block.type == "text"), {})
-    if picture is None or not info.get("ok"):
-        return None
-    return picture, info["result"]["image_id"]
-
-
-async def open_image_ids(server: MCPToolset) -> set[int]:
-    """Ids of the images open right now (empty if none), from get_image_state."""
-    state = await call_json(server, "get_image_state", {})
-    return {image["image_id"] for image in state.get("result", {}).get("open_images", [])}
-
-
-SHOW_CODE = """\
-image = Gimp.Image.get_by_id({image_id})
-if not image.is_valid():  # get_by_id gives an object even for a closed image
-    result = "closed"
-else:
-    try:
-        Gimp.Display.new(image)
-        result = "opened"
-    except TypeError:  # GIMP without a screen (headless) can't open windows
-        result = "no screen"
-"""
-
-
-async def show_result(server: MCPToolset, image_id: int | None, before: set[int]) -> bool:
-    """Open a GIMP window for the final image if this run created it; True if one opened.
-
-    GIMP can't tell us whether an image has a window, but it can't have one if the
-    model made it during this run (the draw instructions never open one). Images that
-    were open before the run already have their window.
-    """
-    if image_id is None or image_id in before:
-        return False
-    reply = await call_json(server, "execute_python", {"code": SHOW_CODE.format(image_id=image_id)})
-    return reply.get("result", {}).get("result") == "opened"
 
 
 def log_round(done: Round, request: str, max_rounds: int) -> None:
@@ -203,12 +153,9 @@ async def drive(request: str) -> int:
     max_rounds = max_rounds_from_env()
 
     async with gimp_server() as server:
-        ping = await call_json(server, "ping_gimp", {})
-        if not ping.get("ok"):
-            error = ping.get("error", {})
-            print(
-                f"Problem: {error.get('message', 'GIMP did not answer.')} {error.get('hint', '')}"
-            )
+        problem = await ping_problem(server)
+        if problem:
+            print(f"Problem: {problem}")
             return 1
         before = await open_image_ids(server)  # the user's own images: never ours to show
         rounds = await run_loop(

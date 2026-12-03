@@ -9,7 +9,6 @@ Then it runs the normal model check on the copy.
 """
 
 import json
-from collections.abc import Callable
 
 import httpx2
 
@@ -19,6 +18,7 @@ from gimp_agent.model_check import (
     TIMEOUT_SECONDS,
     ModelCheck,
     Needs,
+    Report,
     cant_reach,
     check_model,
     context_copy_name,
@@ -27,8 +27,6 @@ from gimp_agent.model_check import (
 # Connecting must be quick, but a download sends progress lines for minutes: no read limit.
 SETUP_TIMEOUT = httpx2.Timeout(TIMEOUT_SECONDS, read=None)
 PROGRESS_STEP = 10  # report download progress every 10 percent
-
-Report = Callable[[str], None]  # where progress lines go: print, or a list in tests
 
 
 def setup_model(
