@@ -10,9 +10,10 @@ import ast
 import re
 from pathlib import Path
 
+from helpers import BRIDGE_FILE
+
 ROOT = Path(__file__).parent.parent
 SOURCE_FOLDERS = ["src", "gimp_plugin", "experiments", "tests"]
-BRIDGE_FILE = ROOT / "gimp_plugin" / "gimp_mcp_bridge" / "gimp_mcp_bridge.py"
 
 # A Gegl.Color.new call whose string doesn't start with # or say transparent.
 COLOR_NAME_CALL = re.compile(r"""Gegl\.Color\.new\(\s*["'](?!#|transparent)""")

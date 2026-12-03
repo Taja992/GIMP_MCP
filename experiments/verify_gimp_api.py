@@ -570,6 +570,78 @@ def check_fill() -> str:
     return "fill follows the selection; color alpha ignored, opacity 50 -> 80; clear needs alpha"
 
 
+def check_layers() -> str:
+    """What the layer tools rely on: positions, copies, merge down's silent failure."""
+    image, bottom = new_rgba_image(50, 50)
+    try:
+        bottom.set_name("bottom")
+        top = Gimp.Layer.new(
+            image, "top", 50, 50, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(top, None, 0)
+        middle = Gimp.Layer.new(
+            image, "middle", 50, 50, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(middle, None, image.get_item_position(bottom))  # right above bottom
+        names = [layer.get_name() for layer in image.get_layers()]
+        if names != ["top", "middle", "bottom"]:
+            raise RuntimeError(f"insert above gave {names}")
+        image.reorder_item(bottom, None, 0)
+        if image.get_layers()[0].get_name() != "bottom":
+            raise RuntimeError("reorder_item to 0 didn't move it to the top")
+        copy = top.copy()
+        image.insert_layer(copy, None, image.get_item_position(top))
+        if copy.get_name() != "top copy" or image.get_item_position(copy) + 1 != (
+            image.get_item_position(top)
+        ):
+            raise RuntimeError(f"copy is {copy.get_name()!r} at {image.get_item_position(copy)}")
+        lowest = image.get_layers()[-1]
+        if image.merge_down(lowest, Gimp.MergeType.EXPAND_AS_NECESSARY) is not None:
+            raise RuntimeError("merge_down on the bottom layer returned a layer")
+        merged = image.merge_down(copy, Gimp.MergeType.EXPAND_AS_NECESSARY)
+        if merged is None or merged.get_name() != "top":
+            raise RuntimeError("merge_down didn't keep the lower layer's name")
+        Gimp.context_push()
+        Gimp.context_set_paint_mode(Gimp.LayerMode.MULTIPLY)
+        Gimp.context_pop()
+        if Gimp.context_get_paint_mode() == Gimp.LayerMode.MULTIPLY:
+            raise RuntimeError("context_pop didn't restore the paint mode")
+    finally:
+        image.delete()
+    return "insert above, reorder, 'x copy' above; bottom merge_down -> None, no error"
+
+
+def check_gradient() -> str:
+    """What draw_gradient relies on: a temporary gradient with our colors, alpha kept."""
+    image, layer = new_rgba_image(10, 101)
+    gradient = Gimp.Gradient.new("gimp-mcp verify")
+    try:
+        gradient.segment_range_split_uniform(0, 0, 2)
+        colors = ["#ff0000", "#00ff00", "#0000ff80"]
+        for index in range(2):
+            gradient.segment_set_left_color(index, Gegl.Color.new(colors[index]))
+            gradient.segment_set_right_color(index, Gegl.Color.new(colors[index + 1]))
+        Gimp.context_push()
+        Gimp.context_set_gradient(gradient)
+        Gimp.context_set_opacity(100.0)
+        layer.edit_gradient_fill(
+            Gimp.GradientType.LINEAR, 0.0, False, 1, 0.0, False, 0.0, 0.0, 0.0, 100.0
+        )
+        Gimp.context_pop()
+        ends = color_hex(layer.get_pixel(5, 0)), color_hex(layer.get_pixel(5, 100))
+        if ends[0][:2] < "f0" or ends[1] != "0000ff80":
+            raise RuntimeError(f"gradient ends {ends}")
+        shapes = [shape.value_nick for shape in Gimp.GradientType.__enum_values__.values()]
+        if len(shapes) != 11 or "radial" not in shapes:
+            raise RuntimeError(f"gradient shapes changed: {shapes}")
+    finally:
+        gradient.delete()
+        image.delete()
+    if Gimp.Gradient.get_by_name("gimp-mcp verify") is not None:
+        raise RuntimeError("the temporary gradient is still there")
+    return f"custom 3-color gradient, ends {ends[0]} / {ends[1]} (alpha kept); 11 shapes; deleted"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -618,6 +690,8 @@ def main() -> None:
         ("Transforms", check_transforms),
         ("Text", check_text),
         ("Fill", check_fill),
+        ("Layers", check_layers),
+        ("Gradient", check_gradient),
     ]
     results = [run_check(name, check) for name, check in checks]
 

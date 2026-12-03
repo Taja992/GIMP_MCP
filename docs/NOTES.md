@@ -19,6 +19,8 @@ How each feature works, in plain words. One heading per feature.
 - [Makes a new image](#makes-a-new-image)
 - [Draws shapes](#draws-shapes)
 - [Fills areas](#fills-areas)
+- [Paints gradients](#paints-gradients)
+- [Manages layers](#manages-layers)
 - [Adds text](#adds-text)
 - [Opens and exports files](#opens-and-exports-files)
 - [Selects areas](#selects-areas)
@@ -174,6 +176,22 @@ How each feature works, in plain words. One heading per feature.
 - With `select_by_color` it works like the paint bucket; with `select_region` it fills boxes and circles.
 - It paints on a new layer unless given `layer_id`; "transparent" erases a hole in that layer.
 - The last two hex digits make paint see-through in every tool: `#ff000080` is half see-through red.
+
+## Paints gradients
+
+- `draw_gradient` blends 2 to 16 hex colors, evenly spaced, on its own new layer.
+- Without points it runs top to bottom, the usual background; start and end points set any direction.
+- All 11 GIMP shapes: linear, radial (glows), shapeburst (follows the selection's edges), spirals and more.
+- See-through colors work, e.g. a glow that fades to nothing.
+
+## Manages layers
+
+- `add_layer` adds an empty layer, or one filled with a color, on top or above another layer.
+- `update_layer` changes name, opacity, visibility, blend mode, position or stack order (0 = top).
+- Layer opacity is the editable way to make something see-through.
+- `delete_layer` won't delete an image's only layer; `duplicate_layer` puts the copy right above.
+- `merge_down` makes one plain layer from two: blend modes and opacity get baked in.
+- Tools that change the look send a picture; renaming, empty layers and copies don't.
 
 ## Adds text
 

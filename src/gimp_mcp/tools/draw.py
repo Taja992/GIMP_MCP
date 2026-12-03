@@ -1,4 +1,4 @@
-"""Tools that add things to an image: draw_shape, fill and add_text (later gradients)."""
+"""Tools that add things to an image: draw_shape, fill, draw_gradient and add_text."""
 
 from typing import Annotated, Literal
 
@@ -7,8 +7,8 @@ from pydantic import Field
 
 from gimp_mcp.app import (
     COLOR_OR_TRANSPARENT_PATTERN,
-    HEX_COLOR_PATTERN,
     AppContext,
+    HexColor,
     JsonDict,
     given_args,
     server,
@@ -18,7 +18,6 @@ from gimp_mcp.tools.image import MAX_CANVAS_SIZE
 from gimp_mcp.tools.look import run_and_show
 
 MAX_STROKE_WIDTH = 500  # px (the bridge checks the same limit)
-HexColor = Annotated[str, Field(pattern=HEX_COLOR_PATTERN)]
 Point = Annotated[list[float], Field(min_length=2, max_length=2)]  # [x, y]
 
 
@@ -150,6 +149,78 @@ async def fill(
     """
     args = given_args(color=color, layer_id=layer_id, name=name, image_id=image_id)
     return await run_and_show(ctx, "fill", args)
+
+
+# GIMP's gradient shapes (Gimp.GradientType names on 3.2.6; the bridge checks them too).
+GradientShape = Literal[
+    "linear",
+    "bilinear",
+    "radial",
+    "square",
+    "conical-symmetric",
+    "conical-asymmetric",
+    "shapeburst-angular",
+    "shapeburst-spherical",
+    "shapeburst-dimpled",
+    "spiral-clockwise",
+    "spiral-anticlockwise",
+]
+MAX_GRADIENT_COLORS = 16  # the bridge checks the same limit
+
+
+@server.tool()
+async def draw_gradient(
+    ctx: Context[AppContext],
+    colors: Annotated[
+        list[HexColor],
+        Field(
+            min_length=2,
+            max_length=MAX_GRADIENT_COLORS,
+            description='2 or more hex colors, evenly spaced, e.g. ["#1e3c72", "#87ceeb"].',
+        ),
+    ],
+    shape: GradientShape = "linear",
+    start: Annotated[Point | None, Field(description="[x, y] where the first color is.")] = None,
+    end: Annotated[Point | None, Field(description="[x, y] where the last color is.")] = None,
+    layer_id: Annotated[
+        int | None, Field(description="Paint on this layer instead of a new one.")
+    ] = None,
+    name: Annotated[
+        str | None,
+        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "sky".'),
+    ] = None,
+    image_id: Annotated[
+        int | None, Field(description="Image for the new layer. Leave out for the newest.")
+    ] = None,
+) -> list[Image | str] | JsonDict:
+    """Paint a color gradient on a new layer at the top (or on layer_id).
+
+    The colors run from `start` to `end` (image pixels, top-left origin); leave
+    both out for top edge to bottom edge, the usual background. Only the
+    selection is painted if there is one. See-through colors ("#ffffff00") work.
+    shape: "linear" (straight), "radial" (round: start = center, end = edge),
+    "bilinear" (mirrored), "square", "conical-*", "shapeburst-*" (follow the
+    selection's outline), "spiral-*".
+
+    Examples:
+        sky background: draw_gradient(colors=["#1e3c72", "#87ceeb"], name="sky")
+        glow: draw_gradient(colors=["#ffffffff", "#ffffff00"], shape="radial",
+        start=[256, 256], end=[256, 100])
+
+    Replies with a small picture plus JSON text: {"ok": true, "result":
+    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "shape",
+    "start", "end", "selection" (the painted box, or null = whole layer)}}.
+    """
+    args = given_args(
+        colors=colors,
+        shape=shape,
+        start=start,
+        end=end,
+        layer_id=layer_id,
+        name=name,
+        image_id=image_id,
+    )
+    return await run_and_show(ctx, "draw_gradient", args)
 
 
 @server.tool()

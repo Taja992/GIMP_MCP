@@ -186,3 +186,50 @@ async def test_fill_refuses_bad_values_before_gimp(call_tool: ToolCaller, args: 
 
     assert result.is_error
     assert requests == []
+
+
+# --- draw_gradient ---
+
+
+async def test_draw_gradient_defaults_to_linear_and_shows_the_image(call_tool: ToolCaller):
+    result, requests = await call_tool(
+        "draw_gradient", {"colors": ["#1e3c72", "#87ceeb"], "name": "sky"}
+    )
+
+    assert requests[0]["args"] == {
+        "colors": ["#1e3c72", "#87ceeb"],
+        "shape": "linear",
+        "name": "sky",  # no start/end: the bridge goes top to bottom
+    }
+    assert requests[1]["cmd"] == "export_preview"
+    assert isinstance(result.content[0], ImageContent)
+    assert json_text_of(result)["result"] == CANNED_RESULTS["draw_gradient"]
+
+
+async def test_draw_gradient_sends_points_and_shape(call_tool: ToolCaller):
+    args = {
+        "colors": ["#ffffffff", "#ffffff00"],
+        "shape": "radial",
+        "start": [256, 256],
+        "end": [256, 100],
+    }
+    _, requests = await call_tool("draw_gradient", args)
+
+    assert requests[0]["args"] == args
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"colors": ["#fff"]},  # one color
+        {"colors": ["#fff", "black"]},
+        {"colors": ["#fff"] * 17},
+        {"colors": ["#fff", "#000"], "shape": "diamond"},
+        {"colors": ["#fff", "#000"], "start": [1, 2, 3]},
+    ],
+)
+async def test_draw_gradient_refuses_bad_values_before_gimp(call_tool: ToolCaller, bad: JsonDict):
+    result, requests = await call_tool("draw_gradient", bad)
+
+    assert result.is_error
+    assert requests == []

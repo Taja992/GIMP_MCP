@@ -213,6 +213,16 @@ Verified on 3.2.6 (`verify_gimp_api.py` check "Fill"; used by `fill`, `draw_shap
 - `layer.fill(FillType.FOREGROUND)` ignores the opacity completely: use `edit_fill` when opacity matters.
 - `drawable.edit_clear()` on a layer **without alpha** paints the background color; call `layer.add_alpha()` first to erase to transparent.
 
+## Layers and gradients
+
+Verified on 3.2.6 (`verify_gimp_api.py` checks "Layers" and "Gradient"; used by the protocol 11 tools):
+
+- `image.get_item_position(layer)` = its index in its group or the image (0 = top). `image.insert_layer(new, parent, position)` at that index puts `new` right above; `image.reorder_item(layer, parent, position)` moves it.
+- `layer.copy()` is named `"<name> copy"`; insert it at the original's position to put it right above.
+- `image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)` on the **bottom** layer returns **None with no Python error** (GIMP only prints "Execution error" to its console): check first. The result is a new layer (new id) with the lower layer's name, in normal mode at 100% opacity.
+- `Gimp.context_set_paint_mode(Gimp.LayerMode.X)` is the paint blend mode; `context_pop` restores it. Layer mode names: `layer.get_mode().value_nick` (`"softlight"`, `"darken-only"`, `"hsv-hue"`...); map back with `Gimp.LayerMode.__enum_values__`.
+- Gradients with our own colors: `g = Gimp.Gradient.new(name)`, `g.segment_range_split_uniform(0, 0, n)`, `g.segment_set_left_color(i, Gegl.Color)` / `segment_set_right_color`, `Gimp.context_set_gradient(g)`, then `drawable.edit_gradient_fill(Gimp.GradientType.X, offset, supersample, max_depth, threshold, dither, x1, y1, x2, y2)` (drawable coordinates; follows the selection), then `g.delete()` (a new gradient is a saved resource). Gradients **keep** the colors' alpha (unlike fills). 11 shapes: `Gimp.GradientType` nicks `linear`, `bilinear`, `radial`, `square`, `conical-symmetric`, `conical-asymmetric`, `shapeburst-angular`, `shapeburst-spherical`, `shapeburst-dimpled`, `spiral-clockwise`, `spiral-anticlockwise`.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).

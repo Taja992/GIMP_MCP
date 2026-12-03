@@ -144,6 +144,14 @@ CHANGED_LAYER: JsonDict = {
     "width": 61,
     "height": 48,
 }
+# LAYER_DETAILS: CHANGED_LAYER plus what update_layer can change.
+LAYER_DETAILS: JsonDict = {
+    **CHANGED_LAYER,
+    "opacity": 100.0,
+    "visible": True,
+    "mode": "normal",
+    "position": 0,
+}
 CANNED_RESULTS: dict[str, JsonDict] = {
     "open_image": {
         "image_id": 3,
@@ -166,6 +174,18 @@ CANNED_RESULTS: dict[str, JsonDict] = {
     "resize_canvas": {"image_id": 1, "width": 612, "height": 612},
     "add_text": {**CHANGED_LAYER, "font": "Sans-serif"},
     "fill": {**CHANGED_LAYER, "selection": None},
+    "draw_gradient": {
+        **CHANGED_LAYER,
+        "shape": "linear",
+        "start": [0.0, 0.0],
+        "end": [0.0, 512.0],
+        "selection": None,
+    },
+    "add_layer": LAYER_DETAILS,
+    "update_layer": LAYER_DETAILS,
+    "delete_layer": {"image_id": 1, "deleted_layer_id": 9, "layer_count": 2},
+    "duplicate_layer": {**LAYER_DETAILS, "layer_id": 10, "layer_name": "Hello copy"},
+    "merge_down": LAYER_DETAILS,
 }
 
 

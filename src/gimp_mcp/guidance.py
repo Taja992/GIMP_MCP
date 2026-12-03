@@ -61,7 +61,9 @@ Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 1. Call get_image_state to see the open images and layer ids.
 2. Make the change: create_canvas or open_image to start; draw_shape for rectangles, \
 ellipses, lines, polygons and smooth curves through points, add_text for text (each on \
-its own new layer, so one part can be fixed alone); transform_layer to scale, rotate, \
+its own new layer, so one part can be fixed alone), draw_gradient for color blends; \
+add_layer, update_layer (name, opacity, visibility, blend mode, place, stack order), \
+delete_layer, duplicate_layer and merge_down for layers; transform_layer to scale, rotate, \
 flip or crop a layer; resize_canvas for more room; select_region or select_by_color \
 to pick an area, then fill to paint it (a selection also limits execute_python edits); \
 export_image to save the result; \

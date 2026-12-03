@@ -13,10 +13,11 @@ tests/test_server.py fails if anything in the package imports gimp_mcp.server.
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from pydantic import Field
 
 from gimp_mcp.activity import ActivityLog, log_tool_calls
 from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, BridgeClient, BridgeError
@@ -34,6 +35,7 @@ JsonDict = dict[str, Any]
 # bridge checks the same rule again (HEX_COLOR in the plug-in).
 HEX_COLOR_PATTERN = r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"  # #rgb #rrggbb #rrggbbaa
 COLOR_OR_TRANSPARENT_PATTERN = r"^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent)$"
+HexColor = Annotated[str, Field(pattern=HEX_COLOR_PATTERN)]  # a tool argument type
 
 # Read once at startup: the server instructions are fixed when `server` is created below.
 MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py

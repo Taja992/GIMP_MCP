@@ -23,7 +23,7 @@ import traceback
 import uuid
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import gi
 
@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 10  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 11  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -322,7 +322,17 @@ def use_paint_color(color: str) -> None:
     """
     gegl_color = Gegl.Color.new(color)
     Gimp.context_set_foreground(gegl_color)
-    Gimp.context_set_opacity(gegl_color.get_rgba()[3] * 100.0)  # (r, g, b, alpha 0-1)
+    plain_paint(opacity=gegl_color.get_rgba()[3] * 100.0)  # (r, g, b, alpha 0-1)
+
+
+def plain_paint(opacity: float) -> None:
+    """Paint at this opacity in the normal blend mode, whatever the user had set.
+
+    The user's paint mode (e.g. Multiply) would otherwise change our fills.
+    Call inside user_context_kept().
+    """
+    Gimp.context_set_opacity(opacity)
+    Gimp.context_set_paint_mode(Gimp.LayerMode.NORMAL)
 
 
 def handle_create_canvas(args: JsonDict) -> JsonDict:
@@ -405,8 +415,8 @@ def optional_hex(args: JsonDict, name: str) -> str | None:
     return value
 
 
-def is_point(value: object) -> bool:
-    """True for an [x, y] pair of numbers."""
+def is_point(value: object) -> TypeGuard[list[int | float]]:
+    """True for an [x, y] pair of numbers (and then the type checker knows it's a list)."""
     return (
         isinstance(value, list)
         and len(value) == 2
@@ -495,8 +505,8 @@ def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
     return shape, fill, stroke, width
 
 
-def paint_target(args: JsonDict, default_name: str) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
-    """The image to paint in, the layer to paint on (None = make a new one) and its name."""
+def read_name(args: JsonDict) -> str | None:
+    """args["name"] if given (1 to MAX_NAME_LENGTH characters), else None."""
     name = args.get("name")
     if name is not None and (not isinstance(name, str) or not 0 < len(name) <= MAX_NAME_LENGTH):
         raise CommandError(
@@ -504,6 +514,12 @@ def paint_target(args: JsonDict, default_name: str) -> tuple[Gimp.Image, Gimp.La
             f"'name' must be text of 1 to {MAX_NAME_LENGTH} characters",
             'e.g. {"name": "left eye"}',
         )
+    return name
+
+
+def paint_target(args: JsonDict, default_name: str) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
+    """The image to paint in, the layer to paint on (None = make a new one) and its name."""
+    name = read_name(args)
     layer_id = args.get("layer_id")
     if layer_id is None:
         return find_image(args), None, name or default_name
@@ -629,7 +645,7 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
     image.undo_group_start()  # everything below is one undo step
     try:
         if layer is None:
-            layer = new_top_layer(image, name)
+            layer = new_layer(image, name)
         with user_context_kept(), selection_kept(image):
             Gimp.context_set_antialias(True)  # smooth edges (selections read it when made)
             Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
@@ -673,7 +689,7 @@ def handle_fill(args: JsonDict) -> JsonDict:
         )
     with one_undo_step(image):
         if layer is None:
-            layer = new_top_layer(image, name)
+            layer = new_layer(image, name)
         if color == "transparent":
             if not layer.has_alpha():  # without alpha, clearing paints the background color
                 layer.add_alpha()
@@ -685,11 +701,299 @@ def handle_fill(args: JsonDict) -> JsonDict:
     return {**changed_layer(layer), "selection": selection_box(image)}  # None: whole layer
 
 
+GRADIENT_SHAPES = {shape.value_nick: shape for shape in Gimp.GradientType.__enum_values__.values()}
+MAX_GRADIENT_COLORS = 16
+
+
+def read_gradient_colors(args: JsonDict) -> list[str]:
+    """args["colors"]: 2 to MAX_GRADIENT_COLORS hex colors, spread evenly."""
+    colors = args.get("colors")
+    if (
+        not isinstance(colors, list)
+        or not 2 <= len(colors) <= MAX_GRADIENT_COLORS
+        or not all(is_hex_color(color) for color in colors)
+    ):
+        raise CommandError(
+            "InvalidArgument",
+            f"'colors' must be a list of 2 to {MAX_GRADIENT_COLORS} hex colors",
+            'e.g. {"colors": ["#87ceeb", "#ffffff"]}',
+        )
+    return colors
+
+
+def read_gradient_line(args: JsonDict, image: Gimp.Image) -> tuple[list[float], list[float]]:
+    """Start and end points (image pixels); both left out = top edge to bottom edge."""
+    start, end = args.get("start"), args.get("end")
+    if start is None and end is None:
+        return [0.0, 0.0], [0.0, float(image.get_height())]
+    if not (is_point(start) and is_point(end)):
+        raise CommandError(
+            "InvalidArgument",
+            "give both 'start' and 'end' as [x, y], or neither (top to bottom)",
+            'e.g. {"start": [0, 0], "end": [512, 0]} for left to right',
+        )
+    return [float(v) for v in start], [float(v) for v in end]
+
+
+@contextlib.contextmanager
+def temporary_gradient(colors: list[str]) -> Generator[Gimp.Gradient]:
+    """A GIMP gradient through these colors (evenly spaced), deleted afterwards."""
+    gradient = Gimp.Gradient.new("gimp-mcp temporary")
+    try:
+        segments = len(colors) - 1
+        if segments > 1:
+            gradient.segment_range_split_uniform(0, 0, segments)
+        for index in range(segments):
+            gradient.segment_set_left_color(index, Gegl.Color.new(colors[index]))
+            gradient.segment_set_right_color(index, Gegl.Color.new(colors[index + 1]))
+        yield gradient
+    finally:
+        gradient.delete()  # a new gradient is a saved resource: don't leave it behind
+
+
+def handle_draw_gradient(args: JsonDict) -> JsonDict:
+    """Paint a gradient through the colors, on a new layer (or layer_id), inside the selection.
+
+    The colors' own alpha is kept (gradients honor it, unlike fills). One undo step.
+    """
+    colors = read_gradient_colors(args)
+    shape = require_choice(args.get("shape", "linear"), "shape", tuple(GRADIENT_SHAPES))
+    image, layer, name = paint_target(args, default_name="gradient")
+    start, end = read_gradient_line(args, image)
+    with one_undo_step(image):
+        if layer is None:
+            layer = new_layer(image, name)
+        _, offset_x, offset_y = layer.get_offsets()  # the fill takes layer coordinates
+        with user_context_kept(), temporary_gradient(colors) as gradient:
+            plain_paint(opacity=100.0)
+            Gimp.context_set_gradient(gradient)
+            layer.edit_gradient_fill(
+                GRADIENT_SHAPES[shape],
+                0.0,  # offset
+                False,  # supersample
+                1,  # supersample max depth
+                0.0,  # supersample threshold
+                False,  # dither
+                start[0] - offset_x,
+                start[1] - offset_y,
+                end[0] - offset_x,
+                end[1] - offset_y,
+            )
+    return {
+        **changed_layer(layer),
+        "shape": shape,
+        "start": start,
+        "end": end,
+        "selection": selection_box(image),  # None: the whole layer
+    }
+
+
+# ---------------------------------------------------------------- layers
+
+LAYER_MODES = (
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "softlight",
+    "hardlight",
+    "difference",
+    "addition",
+    "subtract",
+    "darken-only",
+    "lighten-only",
+    "dodge",
+    "burn",
+    "hsv-hue",
+    "hsv-saturation",
+    "hsl-color",
+    "hsv-value",
+)
+MODE_BY_NAME = {
+    mode.value_nick: mode
+    for mode in Gimp.LayerMode.__enum_values__.values()
+    if mode.value_nick in LAYER_MODES
+}
+
+
+def siblings(layer: Gimp.Layer) -> list[Gimp.Layer]:
+    """The layers next to this one (its group's, or the image's top level), top first."""
+    parent = layer.get_parent()
+    return parent.get_children() if parent else layer.get_image().get_layers()
+
+
+def layer_details(layer: Gimp.Layer) -> JsonDict:
+    """changed_layer plus the properties update_layer can change."""
+    image = layer.get_image()
+    return {
+        **changed_layer(layer),
+        "opacity": round(layer.get_opacity(), 1),
+        "visible": layer.get_visible(),
+        "mode": layer.get_mode().value_nick,
+        "position": image.get_item_position(layer),  # 0 = top of its group or the image
+    }
+
+
+def handle_add_layer(args: JsonDict) -> JsonDict:
+    """A new canvas-sized layer: empty, or filled with fill_color; on top or above_layer_id."""
+    name = read_name(args) or "Layer"
+    fill = args.get("fill_color")
+    if fill is not None and not is_hex_color(fill):
+        raise CommandError(
+            "InvalidArgument",
+            f"'fill_color' must be a hex color, not {fill!r}",
+            'e.g. {"fill_color": "#ffffff"}; leave it out for an empty layer',
+        )
+    above = args.get("above_layer_id")
+    if above is None:
+        image, parent, position = find_image(args), None, 0
+    else:
+        reference = find_layer(above)
+        image = reference.get_image()
+        parent, position = reference.get_parent(), image.get_item_position(reference)
+    with one_undo_step(image):
+        layer = new_layer(image, name, parent, position)
+        if fill is not None:
+            with user_context_kept(), selection_kept(image):
+                Gimp.Selection.none(image)  # the whole new layer, not the user's selection
+                use_paint_color(fill)
+                layer.edit_fill(Gimp.FillType.FOREGROUND)
+    return layer_details(layer)
+
+
+def read_layer_changes(args: JsonDict, layer: Gimp.Layer) -> JsonDict:
+    """The changes update_layer was given, all checked before anything changes."""
+    changes: JsonDict = {}
+    if (name := read_name(args)) is not None:
+        changes["name"] = name
+    opacity = args.get("opacity")
+    if opacity is not None:
+        if (
+            not isinstance(opacity, int | float)
+            or isinstance(opacity, bool)
+            or not 0 <= opacity <= 100
+        ):
+            raise CommandError(
+                "InvalidArgument",
+                "'opacity' must be a number from 0 to 100",
+                'e.g. {"opacity": 50}',
+            )
+        changes["opacity"] = float(opacity)
+    visible = args.get("visible")
+    if visible is not None:
+        if not isinstance(visible, bool):
+            raise CommandError(
+                "InvalidArgument", "'visible' must be true or false", 'e.g. {"visible": false}'
+            )
+        changes["visible"] = visible
+    if args.get("mode") is not None:
+        changes["mode"] = require_choice(args.get("mode"), "mode", LAYER_MODES)
+    for key in ("x", "y"):
+        if args.get(key) is not None:
+            changes[key] = require_int(args.get(key), key, example=10)
+    position = args.get("position")
+    if position is not None:
+        last = len(siblings(layer)) - 1
+        if require_int(position, "position", example=0) not in range(last + 1):
+            raise CommandError(
+                "InvalidArgument",
+                f"'position' must be from 0 (top) to {last} (bottom) for this layer",
+                "Positions count within the layer's group, or the image's top level.",
+            )
+        changes["position"] = position
+    if not changes:
+        raise CommandError(
+            "InvalidArgument",
+            "nothing to change",
+            "Give at least one of name, opacity, visible, mode, x, y, position.",
+        )
+    return changes
+
+
+def handle_update_layer(args: JsonDict) -> JsonDict:
+    """Change a layer's name, opacity, visibility, blend mode, position (x, y) or stack order."""
+    layer = find_layer(args.get("layer_id"))
+    changes = read_layer_changes(args, layer)
+    image = layer.get_image()
+    with one_undo_step(image):
+        if "name" in changes:
+            layer.set_name(changes["name"])
+        if "opacity" in changes:
+            layer.set_opacity(changes["opacity"])
+        if "visible" in changes:
+            layer.set_visible(changes["visible"])
+        if "mode" in changes:
+            layer.set_mode(MODE_BY_NAME[changes["mode"]])
+        if "x" in changes or "y" in changes:
+            _, x, y = layer.get_offsets()
+            layer.set_offsets(changes.get("x", x), changes.get("y", y))
+        if "position" in changes:
+            image.reorder_item(layer, layer.get_parent(), changes["position"])
+    return layer_details(layer)
+
+
+def handle_delete_layer(args: JsonDict) -> JsonDict:
+    """Remove a layer (a group with everything in it); never the image's only layer."""
+    layer = find_layer(args.get("layer_id"))
+    image = layer.get_image()
+    top_level = image.get_layers()
+    if len(top_level) == 1 and top_level[0].get_id() == layer.get_id():
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer.get_id()} is the image's only layer",
+            "An image needs at least one layer: add another layer first.",
+        )
+    with one_undo_step(image):
+        image.remove_layer(layer)
+    return {
+        "image_id": image.get_id(),
+        "deleted_layer_id": args["layer_id"],
+        "layer_count": len(image.get_layers()),
+    }
+
+
+def handle_duplicate_layer(args: JsonDict) -> JsonDict:
+    """Copy a layer; the copy goes right above the original (GIMP names it "<name> copy")."""
+    layer = find_layer(args.get("layer_id"))
+    name = read_name(args)
+    image = layer.get_image()
+    with one_undo_step(image):
+        copy = layer.copy()
+        image.insert_layer(copy, layer.get_parent(), image.get_item_position(layer))
+        if name is not None:
+            copy.set_name(name)
+    return layer_details(copy)
+
+
+def handle_merge_down(args: JsonDict) -> JsonDict:
+    """Merge a layer into the visible layer below it; the result grows to fit both."""
+    layer = find_layer(args.get("layer_id"))
+    image = layer.get_image()
+    if siblings(layer)[-1].get_id() == layer.get_id():
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer.get_id()} is the bottom layer of its group or image",
+            "There's nothing below it to merge into.",
+        )
+    with one_undo_step(image):
+        # Returns None with no error when there's nothing visible to merge into (verified).
+        merged = image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)
+    if merged is None:
+        raise CommandError(
+            "MergeFailed",
+            f"GIMP couldn't merge layer {layer.get_id()} down",
+            "The layer below must be visible: update_layer(visible=true) on it first.",
+        )
+    return layer_details(merged)
+
+
 # ---------------------------------------------------------------- shared helpers
 
 
-def new_top_layer(image: Gimp.Image, name: str) -> Gimp.Layer:
-    """A transparent canvas-sized layer at the top of the image (new layers start empty)."""
+def new_layer(
+    image: Gimp.Image, name: str, parent: Gimp.Layer | None = None, position: int = 0
+) -> Gimp.Layer:
+    """A transparent canvas-sized layer (new layers start empty); default: the top of the image."""
     layer = Gimp.Layer.new(
         image,
         name,
@@ -699,7 +1003,7 @@ def new_top_layer(image: Gimp.Image, name: str) -> Gimp.Layer:
         100.0,
         Gimp.LayerMode.NORMAL,
     )
-    image.insert_layer(layer, None, 0)
+    image.insert_layer(layer, parent, position)  # position 0 = top of `parent` (None: image)
     return layer
 
 
@@ -1130,6 +1434,12 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "create_canvas": handle_create_canvas,
     "draw_shape": handle_draw_shape,
     "fill": handle_fill,
+    "draw_gradient": handle_draw_gradient,
+    "add_layer": handle_add_layer,
+    "update_layer": handle_update_layer,
+    "delete_layer": handle_delete_layer,
+    "duplicate_layer": handle_duplicate_layer,
+    "merge_down": handle_merge_down,
     "open_image": handle_open_image,
     "export_image": handle_export_image,
     "select_region": handle_select_region,

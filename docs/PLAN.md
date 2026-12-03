@@ -82,18 +82,19 @@ No new features; same behavior, same test names (compared before and after each 
 Shared:
 - [x] `create_canvas` (protocol 6; hex or transparent background, opens a window; verified end to end against headless GIMP)
 - [x] `open_image`, `export_image` (protocol 9; export never overwrites unless `overwrite=true`; `list_images`/`set_active_image` dropped: `get_image_state` lists images, every tool takes `image_id`)
-- [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
+- [x] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down` (protocol 11; 5 separate tools; order by position number, 0 = top; the only layer can't be deleted; merge_down's result is a new plain layer)
 - [x] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color` (protocol 9; replace/add/subtract/intersect; reply = selection box, no picture)
 - [x] Draw: `draw_shape` rectangle/ellipse/line/polygon (protocol 7; a new layer per shape, 512 px picture back; verified end to end against headless GIMP)
 - [x] Draw: `draw_shape` curves: `curve` / `closed_curve` through points, handles from `geometry.smooth_controls` (protocol 8; verified end to end against headless GIMP; no `arc`: points cover it, angles confuse small models)
 - [x] Draw: `fill` (protocol 10): one hex color into the selection, or the whole layer if nothing is selected; a new layer on top unless `layer_id`; `"transparent"` erases (layer_id only). Fixed on the way: GIMP ignored the alpha of `#rrggbbaa` colors in every tool (now the paint opacity, `use_paint_color`)
-- [ ] Draw: `draw_gradient` (two or more hex colors, linear/radial, from point to point; gradient backgrounds)
+- [x] Draw: `draw_gradient` (protocol 11; 2-16 hex colors evenly spaced, all 11 GIMP shapes, start/end points or top to bottom; a temporary GIMP gradient, deleted after)
 - ~~Draw: `stroke_path`~~ dropped: `draw_shape` line/curve already stroke paths; fg/bg fill modes dropped: tools take hex colors
 - [x] Text: `add_text` (font, size, color, alignment, box) (protocol 9; editable text layer, centered when x/y left out, unknown font lists close names)
 - [x] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas` (protocol 9; all verified end to end against headless GIMP)
 - [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)
 - [ ] Filters: `apply_filter(name, params)` over a curated GEGL whitelist (blur, noise, emboss, etc.)
-- [ ] All mutating tools wrapped in undo groups
+- [ ] All mutating tools wrapped in undo groups (audit in step 42; every tool so far uses `one_undo_step` or an undo group)
+- Step 42 (agreed): `adjust_colors` + `apply_filter` + the undo audit together, finishing the shared tools
 
 Textures (Blender):
 - [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line

@@ -4,6 +4,7 @@
 and conftest.py isn't meant to be imported directly.)
 """
 
+import ast
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -19,9 +20,25 @@ from gimp_mcp.config import PORT_SETTING
 # (tool, arguments, reply=...) -> (the tool's result, the requests the mock bridge got)
 ToolCaller = Callable[..., Awaitable[tuple[CallToolResult, list[JsonDict]]]]
 
+# The bridge plug-in's source, for guard tests that read it (it runs only inside GIMP).
+BRIDGE_FILE = (
+    Path(__file__).parent.parent / "gimp_plugin" / "gimp_mcp_bridge" / "gimp_mcp_bridge.py"
+)
+
 # A snake_case word not right after a dot: "get_preview" or "layer_id", but not the
 # GIMP method in "image.undo_group_start()". Guards use it to find tool names in texts.
 SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
+
+
+def bridge_constant(name: str) -> object:
+    """Find `NAME = <literal>` at the top level of the plug-in file and return the value."""
+    tree = ast.parse(BRIDGE_FILE.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{name} not found in {BRIDGE_FILE.name}")
 
 
 def point_server_at(monkeypatch: pytest.MonkeyPatch, port: int) -> None:
