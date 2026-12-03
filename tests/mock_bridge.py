@@ -281,6 +281,17 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "layers": [{"layer_id": 14, "layer_name": "logo"}, {"layer_id": 15, "layer_name": "bg"}],
         "selection": None,
     },
+    "search_procedures": {
+        "query": "drop shadow",
+        "total": 1,
+        "procedures": [
+            {
+                "name": "script-fu-drop-shadow",
+                "description": "Add a drop shadow to the selected region (or alpha)",
+                "menu": "Filters > Light and Shadow > Drop Shadow (legacy)",
+            }
+        ],
+    },
 }
 
 

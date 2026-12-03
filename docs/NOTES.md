@@ -34,6 +34,7 @@ How each feature works, in plain words. One heading per feature.
 - [Generates textures](#generates-textures)
 - [Makes texture map sets](#makes-texture-map-sets)
 - [Goes back to a checkpoint](#goes-back-to-a-checkpoint)
+- [Finds GIMP procedures](#finds-gimp-procedures)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -318,6 +319,15 @@ How each feature works, in plain words. One heading per feature.
 - A restore is one undo step: Ctrl+Z in GIMP takes it back.
 - Snapshots are temp files, deleted when the bridge stops or starts again.
 - `get_preview(compare="name")` shows the checkpoint and now in one labelled picture, plus a `changed_box`.
+
+## Finds GIMP procedures
+
+- `search_procedures` finds GIMP's ~1,000 script functions by words in name, description or menu.
+- Every word must match; dashes count as spaces; names that match come first; at most 15.
+- An exact name gives the full description: arguments with kinds, defaults, ranges, choices.
+- Risky ones (code runners, quit, servers) and window-only ones are hidden.
+- GEGL filters aren't procedures: `apply_filter` covers those.
+- Enums come from GIMP's type library; building them by hand crashed the plug-in.
 
 ## Checks its own work
 

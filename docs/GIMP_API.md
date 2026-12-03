@@ -322,7 +322,7 @@ Verified (verify script "Variants", step 49):
 - Square icon: `Gimp.Image.resize(image, size, size, 0, top)` centers it (an image's resize takes offsets), then `merge_visible_layers(CLIP_TO_IMAGE)` (None when nothing is visible), `add_alpha()` if needed, `resize_to_image_size()`.
 - `.ico`: one image with one layer per size (16, 32, 48) saves as one file holding every size (header count = 3). With alpha, no stray "ICO" palette is left behind (without alpha GIMP makes one).
 
-## Procedure database (for the planned search/describe/call tools)
+## Procedure database (search_procedures; call_procedure planned)
 
 Probed headless on 3.2.6 before step 51:
 
@@ -332,6 +332,14 @@ Probed headless on 3.2.6 before step 51:
 - Argument kinds across the PDB: ~90; most common double, int, image, run-mode, boolean, string, file, `GimpCoreObjectArray` (drawable lists: `config.set_core_object_array(name, [layer])`; a plain list raises TypeError), drawable, export options, colors, resources (gradient, palette, brush, font, pattern), enums.
 - Enums: a name string works (`set_property("operation", "replace")`), but **an out-of-range number (99) is silently ignored** with only a GLib warning: the old value stays. A wrong type (`"abc"` for a double) raises TypeError.
 - `proc.run(config)` returns a ValueArray; `index(0)` is the `Gimp.PDBStatusType` (execution-error 0, calling-error 1, pass-through 2, success 3, cancel 4). A lookup that finds nothing (`gimp-image-get-layer-by-name`, unknown name) still returns success with an empty value.
+
+Found while building `search_procedures` (step 53):
+
+- **Never build enums from `spec.enum_class` in bulk.** Describing every procedure's arguments that way crashed the plug-in after a few hundred enums (memory damage: a later enum was called `'__gtype__'` / `'__info__'`, then the process died). Take the enum from the type library instead: `getattr(Gimp, "ImageType")` for `GimpImageType` (all 53 PDB enum types are in Gimp's library, `GeglDistanceMetric` in Gegl's). Bridge: `enum_type(spec)`; guard: only it reads `.enum_class`.
+- Text choices (`Gimp.ParamChoice`, value type `gchararray`, e.g. PNG's `format`): names via `Gimp.param_spec_choice_get_choice(spec).list_nicks()`, default via `spec.default_value` (`"auto"`).
+- Menu paths look like `<Image>/Filters/Light and Shadow/[Shadow]`: `[Shadow]` is a section inside the menu, not a submenu; the item's own label is `get_menu_label()` (with `_` mnemonics and `...`).
+- Deprecated procedures say so only in their blurb/help text ("deprecated").
+- File export procedures take a `GimpExportOptions` argument (leave it at its default).
 
 ## Undo: none a plug-in can call
 

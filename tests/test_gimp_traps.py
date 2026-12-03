@@ -167,6 +167,33 @@ def test_paint_color_guard_fires():
     assert functions_calling(source, "context_set_foreground") == {"paint"}
 
 
+def functions_reading(source: str, attribute: str) -> set[str]:
+    """Names of the top-level functions in `source` that read `x.attribute`."""
+    return {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Attribute) and node.attr == attribute
+    }
+
+
+def test_only_enum_type_reads_enum_class():
+    # Building enums from spec.enum_class for the hundreds of procedure arguments
+    # search_procedures describes crashed the plug-in (memory damage: a later enum
+    # was named "__gtype__"). enum_type takes GIMP's and GEGL's enums from their
+    # type library and keeps spec.enum_class for GEGL filter enums only.
+    source = BRIDGE_FILE.read_text(encoding="utf-8")
+
+    assert functions_reading(source, "enum_class") == {"enum_type"}
+
+
+def test_enum_class_guard_fires():
+    source = "def choices(spec):\n    return [v.value_nick for v in spec.enum_class]\n"
+
+    assert functions_reading(source, "enum_class") == {"choices"}
+
+
 def stroke_widths_without_refresh(source: str) -> set[str]:
     """Top-level functions that set a vector layer's outline width but never call refresh()."""
     return functions_calling(source, "set_stroke_width") - functions_calling(source, "refresh")
@@ -249,6 +276,7 @@ NO_UNDO_STEP_NEEDED = {
     "handle_save_palette",
     "handle_get_palette",
     "handle_checkpoint",
+    "handle_search_procedures",
 }
 
 

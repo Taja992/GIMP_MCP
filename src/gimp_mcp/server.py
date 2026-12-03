@@ -15,13 +15,26 @@ from gimp_mcp.tools import (
     layers,
     look,
     palette,
+    procedures,
     select,
     texture,
 )
 
 # Importing a tool file is what registers its tools (@server.tool() runs at import).
 # Every file in gimp_mcp/tools must be listed here; tests/test_server.py checks.
-TOOL_MODULES = (adjust, checkpoints, core, draw, image, layers, look, palette, select, texture)
+TOOL_MODULES = (
+    adjust,
+    checkpoints,
+    core,
+    draw,
+    image,
+    layers,
+    look,
+    palette,
+    procedures,
+    select,
+    texture,
+)
 
 
 def main() -> None:

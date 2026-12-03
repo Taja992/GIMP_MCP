@@ -26,7 +26,7 @@ import gi
 gi.require_version("Gimp", "3.0")
 gi.require_version("Gegl", "0.4")
 gi.require_version("Babl", "0.1")
-from gi.repository import Babl, Gegl, Gimp, Gio  # noqa: E402  (must follow require_version)
+from gi.repository import Babl, Gegl, Gimp, Gio, GObject  # noqa: E402  (must follow require_version)
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
 SIZE = 256
@@ -1720,6 +1720,50 @@ def check_checkpoints() -> str:
     )
 
 
+def check_procedure_search() -> str:
+    """What search_procedures relies on: the PDB list, enum types, text choices, menus."""
+    pdb = Gimp.get_pdb()
+    names = set(pdb.query_procedures(*[".*"] * 8))  # 8 fields, all matching
+    if len(names) < 900:
+        raise RuntimeError(f"only {len(names)} procedures")
+    # The procedures the bridge hides must still exist under these names
+    for risky in ("python-fu-eval", "plug-in-script-fu-eval", "plug-in-script-fu-server"):
+        if risky not in names:
+            raise RuntimeError(f"{risky} is gone: check HIDDEN_PROCEDURES for a new name")
+    # Every enum argument's type is in GIMP's or GEGL's type library (enum_type uses
+    # those: building hundreds of enums from spec.enum_class crashed the plug-in)
+    enums = set()
+    for name in names:
+        procedure = pdb.lookup_procedure(name)
+        for spec in [*procedure.get_arguments(), *procedure.get_return_values()]:
+            if spec.value_type.is_a(GObject.TYPE_ENUM):
+                enums.add(spec.value_type.name)
+    missing = [
+        type_name
+        for type_name in sorted(enums)
+        if getattr(Gimp, type_name.removeprefix("Gimp"), None) is None
+        and getattr(Gegl, type_name.removeprefix("Gegl"), None) is None
+    ]
+    if missing:
+        raise RuntimeError(f"enum types in no library: {missing}")
+    # A text choice (Gimp.ParamChoice) lists its names; the default is a plain field
+    png = pdb.lookup_procedure("file-png-export")
+    spec = next(s for s in png.get_arguments() if s.name == "format")
+    choices = list(Gimp.param_spec_choice_get_choice(spec).list_nicks())
+    if not isinstance(spec, Gimp.ParamChoice) or "rgba8" not in choices:
+        raise RuntimeError(f"PNG format: {type(spec).__name__} {choices}")
+    if spec.default_value != "auto":
+        raise RuntimeError(f"PNG format default {spec.default_value!r}")
+    # Menu paths: a root, submenus and [sections]; the label is separate
+    shadow = pdb.lookup_procedure("script-fu-drop-shadow")
+    if shadow.get_menu_paths()[0] != "<Image>/Filters/Light and Shadow/[Shadow]":
+        raise RuntimeError(f"drop shadow menu {shadow.get_menu_paths()}")
+    return (
+        f"{len(names)} procedures, {len(enums)} enum types all in a type library, "
+        "PNG format choices + default, menu path with [section]"
+    )
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -1781,6 +1825,7 @@ def main() -> None:
         ("Variants", check_variants),
         ("Palette snap", check_palette_snap),
         ("Checkpoints", check_checkpoints),
+        ("Procedure search", check_procedure_search),
     ]
     results = [run_check(name, check) for name, check in checks]
 

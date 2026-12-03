@@ -47,7 +47,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 22  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 23  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -1552,9 +1552,25 @@ def setting_kind(spec: GObject.ParamSpec) -> str | None:
     return None  # strings, paths, buffers: nothing a model should set
 
 
+def enum_type(spec: GObject.ParamSpec) -> Any:  # noqa: ANN401  (stubs: enums don't iterate)
+    """The Python enum of a choice setting, e.g. Gimp.ImageType.
+
+    GIMP's and GEGL's own enums come from their type library: building them from
+    spec.enum_class, done for the hundreds of procedure arguments, crashed the plug-in.
+    GEGL filters' enums (like GeglRippleWaveType) aren't in a library: spec.enum_class.
+    """
+    type_name = spec.value_type.name
+    for prefix, library in (("Gimp", Gimp), ("Gegl", Gegl)):
+        if type_name.startswith(prefix):
+            found = getattr(library, type_name.removeprefix(prefix), None)
+            if found is not None:
+                return found
+    return spec.enum_class
+
+
 def choice_names(spec: GObject.ParamSpec) -> list[str]:
     """The names a choice setting takes, e.g. ["sine", "triangle"]."""
-    return [value.value_nick for value in spec.enum_class]
+    return [value.value_nick for value in enum_type(spec)]
 
 
 def filter_settings(filter_name: str) -> dict[str, GObject.ParamSpec]:
@@ -1576,7 +1592,7 @@ def describe_setting(spec: GObject.ParamSpec) -> JsonDict:
     }
     if kind == "choice":
         info["choices"] = choice_names(spec)
-        info["default"] = spec.enum_class(spec.default_value).value_nick
+        info["default"] = enum_type(spec)(spec.default_value).value_nick
     elif kind == "color":
         info["default"] = color_to_hex(spec.get_default_value())
     else:
@@ -3086,6 +3102,196 @@ def color_to_hex(color: Gegl.Color) -> str:
     return "#" + (data[:3].hex() if data[3] == 255 else data.hex())
 
 
+# ---------------------------------------------------------------- procedures
+# GIMP's procedure database (PDB): every script function GIMP and its plug-ins offer.
+# Some are never shown (and call_procedure will refuse them): code runners, consoles
+# and servers would get around GIMP_MCP_ALLOW_PYTHON; gimp-quit ends GIMP; the rest
+# only open a window, a dialog or a browser, or reach outside GIMP (screen, scanner, mail).
+
+HIDDEN_PROCEDURES = (
+    "gimp-quit",
+    "python-fu-eval",
+    "python-fu-console",
+    "plug-in-script-fu-eval",
+    "plug-in-script-fu-console",
+    "plug-in-script-fu-text-console",
+    "plug-in-script-fu-server",
+    "plug-in-web-browser",
+    "plug-in-dbbrowser",
+    "plug-in-gegl-filter-browser",
+    "plug-in-plug-in-details",
+    "plug-in-animationplay",
+    "plug-in-busy-dialog",
+    "plug-in-mail-image",
+    "plug-in-screenshot",
+    "file-print-gtk",
+    "file-print-gtk-page-setup",
+    "wia-acquire",
+)
+# extension-*: GIMP's background services (Script-Fu, help); python-fu-mcp-*: this bridge.
+HIDDEN_PREFIXES = ("extension-", "gimp-help", "gimp-online-", "python-fu-mcp-")
+HIDDEN_SUFFIXES = ("-popup",)  # resource chooser dialogs (brush, font, ...)
+MAX_SEARCH_RESULTS = 15  # per search (server docstring: same)
+MAX_HELP_LENGTH = 1000  # characters of a procedure's help text; most are under 100
+MAX_QUERY_LENGTH = 200
+
+# GIMP's own argument types, by GType name, as the kinds describe_procedure reports.
+OBJECT_KINDS = {
+    "GimpImage": "image",
+    "GimpDrawable": "drawable",
+    "GimpLayer": "layer",
+    "GimpTextLayer": "layer",
+    "GimpVectorLayer": "layer",
+    "GimpGroupLayer": "layer",
+    "GimpLinkLayer": "layer",
+    "GimpChannel": "channel",
+    "GimpItem": "item",
+    "GimpPath": "path",
+    "GimpCoreObjectArray": "drawables",  # a list, e.g. the layers a plug-in works on
+    "GFile": "file",
+    "GimpExportOptions": "export options",  # file exports: leave out for the defaults
+    "GimpBrush": "brush",
+    "GimpFont": "font",
+    "GimpPattern": "pattern",
+    "GimpGradient": "gradient",
+    "GimpPalette": "palette",
+    "GimpResource": "resource",
+    "GimpDoubleArray": "numbers",
+    "GimpInt32Array": "integers",
+    "GStrv": "texts",
+    "GimpUnit": "unit",
+}
+
+
+def is_hidden(name: str) -> bool:
+    """True for a procedure models never see or call (see HIDDEN_PROCEDURES)."""
+    return (
+        name in HIDDEN_PROCEDURES
+        or name.startswith(HIDDEN_PREFIXES)
+        or name.endswith(HIDDEN_SUFFIXES)
+    )
+
+
+def visible_procedures() -> list[str]:
+    """The names of every procedure a model may see, sorted."""
+    everything = Gimp.get_pdb().query_procedures(*[".*"] * 8)  # 8 fields, all matching
+    return sorted(name for name in everything if not is_hidden(name))
+
+
+def menu_text(procedure: Gimp.Procedure) -> str | None:
+    """Where it sits in GIMP's menus, e.g. "Filters > Light and Shadow > Drop Shadow"."""
+    paths = procedure.get_menu_paths()
+    if not paths:
+        return None
+    # "<Image>/Filters/Light and Shadow/[Shadow]": drop the "<Image>" root and the
+    # [sections] (groups inside a menu, not submenus), then add the item's own label
+    # without "_" and "...".
+    parts = [part for part in paths[0].split("/")[1:] if not part.startswith("[")]
+    label = (procedure.get_menu_label() or "").replace("_", "").removesuffix("...")
+    return " > ".join([*parts, label] if label else parts)
+
+
+def searchable(text: str) -> str:
+    """Lowercase, with dashes and underscores as spaces: "drop shadow" finds "drop-shadow"."""
+    return text.lower().replace("-", " ").replace("_", " ")
+
+
+def argument_kind(spec: GObject.ParamSpec) -> str:
+    """What a procedure argument takes, in plain words ("other": no simple form)."""
+    kind = setting_kind(spec)  # number, integer, boolean, color, choice (enums)
+    if kind is not None:
+        return kind
+    type_name = spec.value_type.name
+    if type_name == "gchararray":
+        return "choice" if isinstance(spec, Gimp.ParamChoice) else "text"
+    return OBJECT_KINDS.get(type_name, "other")
+
+
+def describe_argument(spec: GObject.ParamSpec) -> JsonDict:
+    """One argument (or return value) as JSON: name, description, kind, default, limits."""
+    kind = argument_kind(spec)
+    if kind != "color" and setting_kind(spec) is not None:
+        return describe_setting(spec)  # numbers, on/off, enums: as describe_filter shows them
+    info: JsonDict = {
+        "name": spec.name,
+        "description": spec.get_blurb() or spec.get_nick() or "",
+        "kind": kind,
+    }
+    if kind == "choice":  # a text choice, e.g. PNG's "format"
+        info["choices"] = list(Gimp.param_spec_choice_get_choice(spec).list_nicks())
+        info["default"] = spec.default_value
+    elif kind == "text" and spec.default_value is not None:
+        info["default"] = spec.default_value
+    elif kind == "color":  # GIMP's color arguments may have no default
+        default = spec.get_default_value()
+        if default is not None:
+            info["default"] = color_to_hex(default)
+    return info
+
+
+def describe_procedure(name: str) -> JsonDict:
+    """Everything a model needs to call a procedure: what it does and its arguments."""
+    procedure = Gimp.get_pdb().lookup_procedure(name)
+    blurb = procedure.get_blurb() or ""
+    help_text = procedure.get_help() or ""
+    if len(help_text) > MAX_HELP_LENGTH:
+        help_text = help_text[:MAX_HELP_LENGTH].rstrip() + "..."
+    return {
+        "name": name,
+        "description": blurb,
+        "help": help_text,
+        "type": procedure.get_proc_type().value_nick,  # internal, plugin or temporary
+        "menu": menu_text(procedure),
+        "image_types": procedure.get_image_types() or None,  # e.g. "RGB* GRAY*"
+        "deprecated": "deprecated" in (blurb + help_text).lower(),
+        # run-mode is left out: the bridge always runs procedures without dialogs.
+        "arguments": [
+            describe_argument(spec) for spec in procedure.get_arguments() if spec.name != "run-mode"
+        ],
+        "returns": [describe_argument(spec) for spec in procedure.get_return_values()],
+    }
+
+
+def handle_search_procedures(args: JsonDict) -> JsonDict:
+    """Find procedures by words, or describe one fully by its exact name. Changes nothing."""
+    query = args.get("query")
+    if not isinstance(query, str) or not searchable(query).split() or len(query) > MAX_QUERY_LENGTH:
+        raise CommandError(
+            "InvalidArgument",
+            f"'query' must be words, at most {MAX_QUERY_LENGTH} characters",
+            'e.g. {"query": "drop shadow"}, or an exact name like "script-fu-drop-shadow"',
+        )
+    names = visible_procedures()
+    if query.strip() in names:
+        return {"procedure": describe_procedure(query.strip())}
+    words = searchable(query).split()
+
+    in_name, elsewhere = [], []
+    for name in names:
+        procedure = Gimp.get_pdb().lookup_procedure(name)
+        description = procedure.get_blurb() or ""
+        menu = menu_text(procedure)
+        text = searchable(" ".join([name, description, menu or ""]))
+        if all(word in text for word in words):
+            found = {"name": name, "description": description, "menu": menu}
+            name_has_all = all(word in searchable(name) for word in words)
+            (in_name if name_has_all else elsewhere).append(found)
+    matches = in_name + elsewhere  # names that say it all first
+    result: JsonDict = {
+        "query": query,
+        "total": len(matches),
+        "procedures": matches[:MAX_SEARCH_RESULTS],
+    }
+    if len(matches) > MAX_SEARCH_RESULTS:
+        result["note"] = f"Showing {MAX_SEARCH_RESULTS} of {len(matches)}: add words to narrow it."
+    elif not matches:
+        result["note"] = (
+            "Nothing found: try fewer or other words. GEGL filters (blur, noise, emboss...) "
+            "aren't procedures: see apply_filter and describe_filter."
+        )
+    return result
+
+
 HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "ping": handle_ping,
     "execute_python": handle_execute_python,
@@ -3119,6 +3325,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "snap_to_palette": handle_snap_to_palette,
     "checkpoint": handle_checkpoint,
     "restore": handle_restore,
+    "search_procedures": handle_search_procedures,
 }
 
 
