@@ -38,19 +38,26 @@ pytestmark = pytest.mark.anyio
 
 REQUEST = "a red circle in the middle"
 OFF_CENTER = {"layout": "the circle is in the bottom-right corner"}
+CUT_OFF = None  # FakeModel: the judge's answer is cut off this round
 
 
 class FakeModel:
-    """Draws by just saying so; judges with the next verdict from a list."""
+    """Draws by just saying so; judges with the next verdict from a list.
 
-    def __init__(self, verdicts: list[dict[str, str]]) -> None:
+    A verdict of CUT_OFF makes the judge's answer run past its token cap.
+    """
+
+    def __init__(self, verdicts: list[dict[str, str] | None]) -> None:
         self.verdicts = list(verdicts)
         self.draw_prompts: list[str] = []
         self.model = FunctionModel(self.respond)
 
     def respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         if info.instructions == JUDGE_INSTRUCTIONS.strip():
-            return ModelResponse(parts=[TextPart(json.dumps(fake_verdict(self.verdicts.pop(0))))])
+            verdict = self.verdicts.pop(0)
+            if verdict is CUT_OFF:
+                return ModelResponse(parts=[], finish_reason="length")
+            return ModelResponse(parts=[TextPart(json.dumps(fake_verdict(verdict)))])
         first = messages[0]
         assert isinstance(first, ModelRequest)
         prompt = next(part for part in first.parts if isinstance(part, UserPromptPart))
@@ -147,6 +154,19 @@ async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPat
     assert [r.verdict for r in rounds] == [None, None]
     assert rounds[-1].failed == {"brief": NO_PICTURE}
     assert NO_PICTURE in fake.draw_prompts[1]  # round 2 is told nothing was drawn
+
+
+async def test_a_cut_off_verdict_fails_the_round_and_the_run_goes_on(
+    agent_server: MCPToolset,
+):
+    fake = FakeModel([CUT_OFF, {}])  # round 1: runaway judge answer; round 2: all pass
+
+    rounds = await run_loop(REQUEST, agent_server, fake.model, max_rounds=3, report=print)
+
+    assert len(rounds) == 2 and rounds[0].verdict is None
+    assert "cut off" in rounds[0].failed["brief"]
+    assert "cut off" in fake.draw_prompts[1]  # round 2 is told why
+    assert not rounds[1].failed
 
 
 # The loop lists the layers at the start (2 get_image_state calls on the mock: the newest

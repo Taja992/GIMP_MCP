@@ -6,7 +6,7 @@ so both ways of looping check the same things.
 """
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, BinaryContent, NativeOutput
+from pydantic_ai import Agent, BinaryContent, NativeOutput, OutputTokenLimitExceeded
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
@@ -14,6 +14,13 @@ from gimp_mcp.guidance import CHECKS
 
 MEANINGS = dict(CHECKS)  # check name -> what it means; a renamed check fails at import
 OUTPUT_RETRIES = 3  # how often the model may retry an answer that doesn't fit Verdict
+# Per answer, like the drawer's cap: a verdict is a few hundred tokens, so a longer one
+# is a runaway that would otherwise fill the context and crash the run.
+MAX_VERDICT_TOKENS = 2000
+
+
+class VerdictCutOffError(Exception):
+    """The judge's answer passed MAX_VERDICT_TOKENS, so there is no verdict."""
 
 
 class CheckResult(BaseModel):
@@ -95,7 +102,7 @@ judge_agent = Agent(
     output_type=NativeOutput(Verdict),  # Ollama is forced to write JSON in this shape
     instructions=JUDGE_INSTRUCTIONS,
     retries=OUTPUT_RETRIES,
-    model_settings=ModelSettings(temperature=0.0),  # same picture, same verdict
+    model_settings=ModelSettings(temperature=0.0, max_tokens=MAX_VERDICT_TOKENS),  # 0: same verdict
 )
 
 
@@ -110,13 +117,22 @@ async def judge_picture(
         model: The model to ask (Ollama for real, a fake in tests).
         thinking: Let the model think before answering (GIMP_AGENT_THINKING). Off by
             default: same verdicts in our test, several times faster.
+
+    Raises:
+        VerdictCutOffError: The answer ran past MAX_VERDICT_TOKENS.
     """
     prompt = [
         f"The user's request: {request}",
         BinaryContent(data=picture, media_type="image/png"),
     ]
-    # Added on top of the agent's own settings, so temperature 0 stays.
-    result = await judge_agent.run(
-        prompt, model=model, model_settings=ModelSettings(thinking=thinking)
-    )
+    # Added on top of the agent's own settings, so temperature 0 and the cap stay.
+    try:
+        result = await judge_agent.run(
+            prompt, model=model, model_settings=ModelSettings(thinking=thinking)
+        )
+    except OutputTokenLimitExceeded as error:
+        raise VerdictCutOffError(
+            f"The judge's answer passed {MAX_VERDICT_TOKENS} tokens and was cut off, "
+            "so nobody checked this picture."
+        ) from error
     return result.output

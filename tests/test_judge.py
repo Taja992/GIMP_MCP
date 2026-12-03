@@ -10,7 +10,13 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, Text
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
-from gimp_agent.judge import JUDGE_INSTRUCTIONS, Verdict, judge_picture
+from gimp_agent.judge import (
+    JUDGE_INSTRUCTIONS,
+    MAX_VERDICT_TOKENS,
+    Verdict,
+    VerdictCutOffError,
+    judge_picture,
+)
 from gimp_mcp.guidance import CHECKS
 
 pytestmark = pytest.mark.anyio
@@ -110,3 +116,22 @@ async def test_answer_missing_a_check_is_retried():
     verdict = await judge_picture(REQUEST, PICTURE, FunctionModel(respond))
     assert verdict.failed() == {}
     assert replies == []  # both answers were used: the first was sent back
+
+
+async def test_the_answer_cap_reaches_the_model_with_thinking_on_too():
+    seen: list[Any] = []
+    await judge_picture(REQUEST, PICTURE, fake_judge(answer(), seen), thinking=True)
+
+    settings = seen[0][1].model_settings or {}
+    assert settings.get("max_tokens") == MAX_VERDICT_TOKENS
+    assert settings.get("temperature") == 0.0
+
+
+async def test_a_cut_off_answer_raises_verdict_cut_off():
+    def runaway(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
+
+    with pytest.raises(VerdictCutOffError) as caught:
+        await judge_picture(REQUEST, PICTURE, FunctionModel(runaway))
+
+    assert str(MAX_VERDICT_TOKENS) in str(caught.value)

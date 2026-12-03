@@ -60,7 +60,7 @@ JsonDict = dict[str, Any]
 class CommandError(Exception):
     """A command failed in a way we can explain; becomes an error reply with a hint."""
 
-    def __init__(self, error_type: str, message: str, hint: str = "") -> None:
+    def __init__(self, error_type: str, message: str, hint: str) -> None:  # hint required
         super().__init__(message)
         self.error_type = error_type
         self.hint = hint
@@ -283,7 +283,11 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
         merged.resize_to_image_size()
         file = Gio.File.new_for_path(str(path))
         if not Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, copy, file, None):
-            raise CommandError("ExportFailed", f"GIMP could not write {path}")
+            raise CommandError(
+                "ExportFailed",
+                f"GIMP could not write {path}",
+                "The temp folder may be full or locked; try again.",
+            )
     finally:
         copy.delete()  # free the duplicate, even if something failed
     result: JsonDict = {
@@ -1805,7 +1809,11 @@ def map_to_colors(layer: Gimp.Layer, colors: list[str]) -> None:
         config.set_core_object_array("drawables", [layer])  # a list needs this setter
         status = procedure.run(config).index(0)
     if status != Gimp.PDBStatusType.SUCCESS:
-        raise CommandError("FilterFailed", f"GIMP's Gradient Map failed ({status.value_nick})")
+        raise CommandError(
+            "FilterFailed",
+            f"GIMP's Gradient Map failed ({status.value_nick})",
+            "Try again without colors, or call get_image_state to check the layer.",
+        )
 
 
 def handle_generate_texture(args: JsonDict) -> JsonDict:
@@ -2042,7 +2050,11 @@ def handle_export_image(args: JsonDict) -> JsonDict:
         if not Gimp.file_save(
             Gimp.RunMode.NONINTERACTIVE, saved, Gio.File.new_for_path(str(path)), None
         ):
-            raise CommandError("ExportFailed", f"GIMP could not write {path}")
+            raise CommandError(
+                "ExportFailed",
+                f"GIMP could not write {path}",
+                "Check that the folder can be written to and the file isn't open in another program.",
+            )
     finally:
         if saved is not image:
             saved.delete()  # the temporary one-layer image
@@ -2158,7 +2170,11 @@ def save_file(image: Gimp.Image, path: Path) -> int:
     if not Gimp.file_save(
         Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
     ):
-        raise CommandError("ExportFailed", f"GIMP could not write {path}")
+        raise CommandError(
+            "ExportFailed",
+            f"GIMP could not write {path}",
+            "Check that the folder can be written to and the file isn't open in another program.",
+        )
     return path.stat().st_size
 
 
@@ -2833,7 +2849,11 @@ def handle_select_by_color(args: JsonDict) -> JsonDict:
         image = find_image(args)
         layers = image.get_layers()
         if not layers:
-            raise CommandError("NothingVisible", f"image {image.get_id()} has no layers")
+            raise CommandError(
+                "NothingVisible",
+                f"image {image.get_id()} has no layers",
+                "Add a layer first (add_layer or draw_shape).",
+            )
         layer, sample_merged = layers[0], True
     with one_undo_step(image), user_context_kept():
         Gimp.context_set_antialias(True)
@@ -3679,10 +3699,9 @@ class BridgeServer:
         """Turn one request line into one response. Never raises."""
         request_id = None
         try:
-            request = json.loads(line)
+            request = read_request(line)
             request_id = request.get("id")
-            command = request["cmd"]
-            args = request.get("args", {})
+            command, args = request_parts(request)
 
             if command == "stop":  # controls the bridge itself, not GIMP
                 self.running = False
@@ -3699,15 +3718,45 @@ class BridgeServer:
         except CommandError as error:  # an expected failure, with advice for the model
             return error_response(request_id, error.error_type, str(error), error.hint)
         except Exception as error:  # report every other failure; never crash the bridge
-            return error_response(request_id, type(error).__name__, str(error))
+            return error_response(
+                request_id, type(error).__name__, str(error), UNEXPECTED_ERROR_HINT
+            )
         return {"id": request_id, "ok": True, "result": result}
 
 
-def error_response(request_id: object, error_type: str, message: str, hint: str = "") -> JsonDict:
-    """Build the standard error reply (see docs/ARCHITECTURE.md)."""
-    error: JsonDict = {"type": error_type, "message": message}
-    if hint:
-        error["hint"] = hint
+REQUEST_FORMAT = 'One JSON object per line: {"id": "a1", "cmd": "ping", "args": {}}.'
+UNEXPECTED_ERROR_HINT = (
+    "Something unexpected went wrong inside GIMP (maybe a bug in the bridge). "
+    "Call get_image_state to see how the image is now before trying again."
+)
+
+
+def read_request(line: bytes) -> JsonDict:
+    """One request line as a JSON object, or InvalidRequest."""
+    try:
+        request = json.loads(line)
+    except ValueError as error:  # not JSON, or not UTF-8
+        raise CommandError(
+            "InvalidRequest", f"the request is not JSON ({error})", REQUEST_FORMAT
+        ) from error
+    if not isinstance(request, dict):
+        raise CommandError("InvalidRequest", "the request must be a JSON object", REQUEST_FORMAT)
+    return request
+
+
+def request_parts(request: JsonDict) -> tuple[str, JsonDict]:
+    """The command name and its arguments, or InvalidRequest."""
+    command, args = request.get("cmd"), request.get("args", {})
+    if not isinstance(command, str) or not command:
+        raise CommandError("InvalidRequest", 'the request has no "cmd" text', REQUEST_FORMAT)
+    if not isinstance(args, dict):
+        raise CommandError("InvalidRequest", '"args" must be a JSON object', REQUEST_FORMAT)
+    return command, args
+
+
+def error_response(request_id: object, error_type: str, message: str, hint: str) -> JsonDict:
+    """Build the standard error reply (see docs/ARCHITECTURE.md): every error has a hint."""
+    error: JsonDict = {"type": error_type, "message": message, "hint": hint}
     return {"id": request_id, "ok": False, "error": error}
 
 

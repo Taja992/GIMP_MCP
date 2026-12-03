@@ -83,7 +83,34 @@ Error:
 ```
 
 - Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
-- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Handlers raise `CommandError(type, message, hint)` for expected failures (e.g. `InvalidArgument`); any other exception becomes an error reply (type = exception class name). The bridge never crashes on bad input.
+- Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Handlers raise `CommandError(type, message, hint)` for expected failures (e.g. `InvalidArgument`; the hint is a required argument); any other exception becomes an error reply (type = exception class name, with a general hint). The bridge never crashes on bad input. Every error reply has a `hint`.
+
+### Error types
+
+What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`. `tests/test_error_types.py` fails if the code uses a type that isn't listed here.
+
+| Type | Meaning |
+|---|---|
+| `InvalidRequest` | The bridge got a line that isn't a JSON object, has no `"cmd"` text, or has `"args"` that isn't an object (a client bug, not the model's). |
+| `UnknownCommand` | No such bridge command (server and plug-in versions differ?). |
+| `InvalidArgument` | A value the tool can't use: wrong type, out of range, unknown id or name. The hint says what fits. |
+| `NoImage` | No image is open. |
+| `NothingVisible` | Nothing to show or pick from (all layers hidden, no layers). |
+| `FileExists` | The file is already there; pass `overwrite=true` to replace it. |
+| `PaletteExists` | A palette with that name already exists; pass `overwrite=true`. |
+| `OpenFailed` / `ExportFailed` | GIMP could not read or write a file. |
+| `FilterFailed` / `MergeFailed` | A GEGL filter or a layer merge failed inside GIMP. |
+| `ProcedureFailed` | A procedure run by `call_procedure` returned an error; GIMP's message is included. |
+| `UnknownProcedure` | `call_procedure`: no such procedure, or a hidden one. |
+| `CheckpointMissing` | The checkpoint's snapshot file is gone (temp folder cleaned). |
+| `ModeChanged` | `restore`: an indexed checkpoint can't go back into a non-indexed image. |
+| `InvalidColorError` | `execute_python` code used `Gegl.Color.new` with a color name instead of hex. |
+| `PythonDisabled` | `execute_python` is turned off (`GIMP_MCP_ALLOW_PYTHON=0`). |
+| `PreviewFailed` | The server couldn't read or shrink the exported preview picture. |
+| `BridgeNotConnectedError` | Nothing answers on the bridge port: start the bridge in GIMP. |
+| `BridgeTimeoutError` | GIMP didn't answer within `GIMP_MCP_TIMEOUT` seconds. |
+| `BridgeReplyError` | The bridge hung up or sent something unreadable. |
+| any other name | An unexpected Python error (a bug, or a GIMP failure), or the error raised by the model's own `execute_python` code. |
 - `execute_python` (`args: {"code": str}`): runs the code with `exec()` on the bridge's thread, in a fresh namespace with `Gimp`, `Gegl`, `GLib`, `Gio`, `GObject`. Returns `{"output": <printed text>, "result": <the code's `result` variable, JSON-safe>}`. Errors carry the failing line and prior output in `hint`. No automatic undo group (the code may touch any image); `Gimp.displays_flush()` runs afterwards. While the code runs, `Gegl.Color.new` accepts hex only (`#rgb`, `#rrggbb`, `#rrggbbaa`, `transparent`); anything else raises `InvalidColorError` (since protocol 3).
 - `export_preview` (`args: {"image_id": int}`, optional; default = newest open image): saves the visible layers, merged on a duplicate at full canvas size with transparency, to `gimp_mcp_preview_<random>.png` in the temp folder. Returns `{"image_id", "width", "height", "path"}`; the server reads and deletes the file. Errors: `NoImage`, `InvalidArgument` (hint lists open ids), `NothingVisible`, `ExportFailed`. Doesn't touch the original image (no undo step). With `"layer_id": int` (protocol 5): only that layer, copied with `Gimp.Layer.new_from_drawable` into a temporary canvas-sized image at its real position, shown visible / 100% / normal mode (groups include their children); `image_id` is then taken from the layer, and the result echoes `"layer_id"`. Unknown id → `InvalidArgument` with a hint to call `get_image_state`. With `"checkpoint": name` (protocol 22): how the image looked at that checkpoint (its snapshot loaded with `load_snapshot`, the same helper `restore` uses, merged the same way, then deleted); `width`/`height` are the checkpoint's size and the result echoes `"checkpoint"`. Not together with `layer_id` (`InvalidArgument`).
 - `get_image_state` (`args: {"image_id": int}`, optional; default = newest open image): read-only description. Returns `{"image_id", "name", "file" (path or null), "width", "height", "mode", "unsaved_changes", "selection" ({"x","y","width","height"} or null), "foreground", "background" (hex, `#rrggbb` or `#rrggbbaa`), "selected_layer_ids", "layers", "checkpoints", "open_images"}`. Each layer: `{"id", "name", "visible", "opacity", "mode", "x", "y", "width", "height", "has_alpha"}`, top first; groups add `"children"` (same form); editable vector layers add `"vector": true` (protocol 18; not once turned into pixels). Errors: `NoImage`, `InvalidArgument`.
@@ -165,6 +192,7 @@ cli.main ──► loop.drive ──► model_check (Ollama ready?) ──► gi
 - Layer protection: `run_loop` lists every layer of every open image before round 1 (`gimp_client.layer_names`; no answer raises `LayerListError`, never "no layers"). Those ids are `protected`: `remove_my_layer` refuses them, `draw.WithoutLayerRemoval` refuses `execute_python` code containing `remove_layer`, and after each draw step `own_layers_after_drawing` raises `LayerRemovedError` if one is gone (`drive` prints it, exit 1). The other layers are the drawer's; round 2 names them in the prompt.
 - The code's own calls (ping, preview, open images, list layers, remove a layer, open a window) are in `gimp_client.py` only; `tests/test_gimp_client.py` fails if another agent module calls `.client.call_tool(...)`.
 - Each round is an `agent_round` line in the server's activity log (same envelope, `activity.new_event`).
+- Answer caps: the drawer's answers stop at `draw.MAX_ANSWER_TOKENS` (a note, not an error), the judge's at `judge.MAX_VERDICT_TOKENS` (2000 each). A cut-off verdict raises `VerdictCutOffError`; `run_loop` records the round with no verdict and `not_judged` as the reason (failed "brief"), like a round with no picture.
 
 ## Tests
 

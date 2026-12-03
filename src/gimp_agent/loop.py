@@ -22,7 +22,7 @@ from gimp_agent.gimp_client import (
     show_result,
     take_preview,
 )
-from gimp_agent.judge import Verdict, judge_picture
+from gimp_agent.judge import Verdict, VerdictCutOffError, judge_picture
 from gimp_agent.model_check import Report, check_model, context_copy_name, models_from_env
 from gimp_agent.ollama import ollama_model
 from gimp_agent.settings import (
@@ -53,14 +53,18 @@ class Round:
 
     number: int
     note: str  # the drawing model's one-line note
-    verdict: Verdict | None  # None: there was no picture to judge
+    verdict: Verdict | None  # None: nothing was judged (see not_judged)
     seconds: float
     image_id: int | None = None  # the image the judge looked at
+    not_judged: str = NO_PICTURE  # why there's no verdict: no picture, or a cut-off answer
 
     @property
     def failed(self) -> dict[str, str]:
-        """Failed checks (name -> reason); empty when everything passed."""
-        return self.verdict.failed() if self.verdict else {"brief": NO_PICTURE}
+        """Failed checks (name -> reason); empty when everything passed.
+
+        Without a verdict the brief isn't confirmed, so the round fails on "brief".
+        """
+        return self.verdict.failed() if self.verdict else {"brief": self.not_judged}
 
 
 def log_round(done: Round, request: str, max_rounds: int) -> None:
@@ -117,12 +121,16 @@ async def run_loop(
         report(f"  {note}")
         own_layers = await own_layers_after_drawing(server, protected)
         preview = await take_preview(server)
-        verdict = None
+        verdict, not_judged = None, NO_PICTURE
         if preview is not None:
             picture, image_id = preview
             report("  judging...")
-            verdict = await judge_picture(request, picture, judge_model or model, thinking)
-        done = Round(number, note, verdict, time.perf_counter() - started, image_id)
+            try:
+                verdict = await judge_picture(request, picture, judge_model or model, thinking)
+            except VerdictCutOffError as error:  # not fatal: the next round is judged again
+                not_judged = str(error)
+        seconds = time.perf_counter() - started
+        done = Round(number, note, verdict, seconds, image_id, not_judged)
         rounds.append(done)
         log_round(done, request, max_rounds)
         report_verdict(done, report)
@@ -150,7 +158,7 @@ async def own_layers_after_drawing(server: MCPToolset, protected: frozenset[int]
 def report_verdict(done: Round, report: Report) -> None:
     """What the judge saw, how it differs from the request, then one line per check."""
     if done.verdict is None:
-        report(f"  FAIL  brief: {NO_PICTURE}")
+        report(f"  FAIL  brief: {done.not_judged}")
         return
     report(f"  sees: {done.verdict.description}")
     for difference in done.verdict.differences:

@@ -77,7 +77,8 @@ How each feature works, in plain words. One heading per feature.
 - A blocking `select()` loop sleeps until data arrives, like GIMP's own Script-Fu Server.
 - Only the plug-in's process waits; GIMP's window stays usable.
 - Commands are looked up in a dictionary of handlers; unknown ones get a helpful error.
-- Every failure becomes an error reply, so bad input never crashes the bridge.
+- Every failure becomes an error reply with a hint, so bad input never crashes the bridge.
+- A broken request line (not JSON, no `"cmd"`) gets `InvalidRequest` showing the right format.
 - `ping` returns GIMP's version and open image count; `stop` shuts the bridge down.
 - `experiments/ping_bridge.py` sends a command (optionally with JSON args) and prints the reply; it uses `GIMP_MCP_PORT` like the server.
 
@@ -352,7 +353,8 @@ How each feature works, in plain words. One heading per feature.
 - All of the agent's own calls to GIMP go through one file (`gimp_client.py`), like a gateway class.
 - The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
 - Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.
-- At the end the final image opens in a GIMP window, if this run made it; long answers are cut off, not crashes.
+- At the end the final image opens in a GIMP window, if this run made it.
+- Runaway answers are capped (2,000 tokens, drawer and judge): a cut-off verdict fails that round, the run goes on.
 - The activity log shows every drawing tool call plus an `agent_round` line per verdict, live in `watch_activity.py`.
 
 ## Activity log
