@@ -210,6 +210,23 @@ def replying_to(command: str, reply: ReplyFunction) -> ReplyFunction:
     return answer
 
 
+def image_state_after(calls: int, layers: list[JsonDict]) -> ReplyFunction:
+    """get_image_state as standard for the first `calls` requests, then with these top layers.
+
+    For the agent's layer checks: what GIMP shows before and after the model draws.
+    """
+    seen = 0
+
+    async def answer(request: JsonDict) -> bytes:
+        nonlocal seen
+        seen += 1
+        if seen <= calls:
+            return ok_reply(request, IMAGE_STATE_RESULT)
+        return ok_reply(request, {**IMAGE_STATE_RESULT, "layers": layers})
+
+    return answer
+
+
 class MockBridge:
     """Listens on 127.0.0.1 and answers each request line using `reply`.
 

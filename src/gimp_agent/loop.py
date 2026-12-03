@@ -14,7 +14,9 @@ from pydantic_ai.models import Model
 
 from gimp_agent.draw import draw
 from gimp_agent.gimp_client import (
+    LayerListError,
     gimp_server,
+    layer_names,
     open_image_ids,
     ping_problem,
     show_result,
@@ -34,6 +36,15 @@ from gimp_mcp.config import log_path_from_env, max_rounds_from_env
 from gimp_mcp.guidance import CHECKS
 
 NO_PICTURE = "No image is open, so nothing was drawn."
+
+
+class LayerRemovedError(Exception):
+    """A layer that was there before the run is gone: stop before anything else changes.
+
+    The drawer can't remove those layers (remove_my_layer refuses, execute_python code
+    with remove_layer is refused), so this is the last safety net. GIMP has no undo a
+    plug-in can call, so the user brings the layer back with Ctrl+Z.
+    """
 
 
 @dataclass(frozen=True)
@@ -95,11 +106,16 @@ async def run_loop(
     rounds: list[Round] = []
     fails: dict[str, str] = {}
     image_id: int | None = None  # the image to fix, from round 2 on
+    protected = frozenset(await layer_names(server))  # the user's layers: never removed
+    own_layers: dict[int, str] = {}  # layers the drawer made (id -> name)
     for number in range(1, max_rounds + 1):
         report(f"Round {number}/{max_rounds}: drawing...")
         started = time.perf_counter()
-        note = await draw(request, fails, server, model, thinking, image_id)
+        note = await draw(
+            request, fails, server, model, thinking, image_id, own_layers, protected=protected
+        )
         report(f"  {note}")
+        own_layers = await own_layers_after_drawing(server, protected)
         preview = await take_preview(server)
         verdict = None
         if preview is not None:
@@ -114,6 +130,21 @@ async def run_loop(
         if not fails:
             break
     return rounds
+
+
+async def own_layers_after_drawing(server: MCPToolset, protected: frozenset[int]) -> dict[int, str]:
+    """The layers the drawer made so far (id -> name), after checking none of the user's is gone.
+
+    Raises LayerRemovedError if a protected layer is missing.
+    """
+    layers = await layer_names(server)
+    missing = sorted(protected - layers.keys())
+    if missing:
+        raise LayerRemovedError(
+            f"layer(s) {', '.join(map(str, missing))} that were there before the run are gone. "
+            "Press Ctrl+Z in GIMP to bring them back."
+        )
+    return {layer_id: name for layer_id, name in layers.items() if layer_id not in protected}
 
 
 def report_verdict(done: Round, report: Report) -> None:
@@ -158,15 +189,19 @@ async def drive(request: str) -> int:
             print(f"Problem: {problem}")
             return 1
         before = await open_image_ids(server)  # the user's own images: never ours to show
-        rounds = await run_loop(
-            request,
-            server,
-            model,
-            max_rounds,
-            thinking_from_env(),
-            lambda line: print(line, flush=True),
-            judge_model=judge,
-        )
+        try:
+            rounds = await run_loop(
+                request,
+                server,
+                model,
+                max_rounds,
+                thinking_from_env(),
+                lambda line: print(line, flush=True),
+                judge_model=judge,
+            )
+        except (LayerListError, LayerRemovedError) as error:
+            print(f"Stopped: {error}")
+            return 1
         final = rounds[-1].image_id
         if await show_result(server, final, before):
             print(f"Opened image {final} in a GIMP window.")

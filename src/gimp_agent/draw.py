@@ -1,9 +1,11 @@
 """The draw step: the model makes one drawing attempt in GIMP through our MCP server.
 
-The model gets two of our server's tools (the server itself: gimp_client.py). Python
-decides when to draw, look and stop; this step only draws.
+The model gets some of our server's tools (the server itself: gimp_client.py) plus one
+of the agent's own, remove_my_layer. Python decides when to draw, look and stop; this
+step only draws.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import Agent, OutputTokenLimitExceeded, RunContext, UsageLimitExceeded
@@ -11,58 +13,108 @@ from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import ToolsetTool, WrapperToolset
 from pydantic_ai.usage import UsageLimits
 
+from gimp_agent.gimp_client import remove_layer
+
 # Only what drawing needs; Python pings and takes the judge's preview itself. A short
-# tool list helps small models pick the right tool.
-DRAW_TOOLS = {"execute_python", "get_image_state"}
+# tool list helps small models pick the right tool. execute_python stays as a fallback
+# for what the tools can't do (owner's choice).
+DRAW_TOOLS = {"create_canvas", "draw_shape", "add_text", "get_image_state", "execute_python"}
 MAX_TOOL_CALLS = 8  # per draw step, so a confused model can't loop forever
 # Per answer. Drawing code is ~400 tokens; without a cap one runaway answer once filled
 # the whole 16k context and crashed the run.
 MAX_ANSWER_TOKENS = 2000
 
 DRAW_INSTRUCTIONS = """\
-You make pictures in a running GIMP 3.2 by calling execute_python with Python code.
+You make pictures in a running GIMP 3.2 by calling tools.
 Make one attempt at the request, then reply with one short sentence saying what you did.
 
-GIMP 3 rules (GIMP 2 code such as gimpfu or pdb.gimp_* does not work):
-- Gimp, Gegl and Gio are already imported.
-- New image:
-    image = Gimp.Image.new(512, 512, Gimp.ImageBaseType.RGB)
-    layer = Gimp.Layer.new(image, "Background", 512, 512, Gimp.ImageType.RGB_IMAGE,
-                           100.0, Gimp.LayerMode.NORMAL)
-    image.insert_layer(layer, None, 0)
-    layer.fill(Gimp.FillType.WHITE)
-- An image that is already open: image = Gimp.get_images()[0] (newest first).
-  get_image_state lists the open images and their layer ids.
-- Colors are hex only: Gimp.context_set_foreground(Gegl.Color.new("#ff0000")).
-- Shapes: select, fill, then clear the selection:
-    image.select_ellipse(Gimp.ChannelOps.REPLACE, x, y, width, height)
-    layer.edit_fill(Gimp.FillType.FOREGROUND)
-    Gimp.Selection.none(image)
-  image.select_rectangle takes the same arguments.
-- Pixels, with (0, 0) at the top-left corner. x, y is the top-left corner of the
-  shape's box, not its center: to center a W x H shape, use
+- create_canvas makes a new image; choose its size, e.g. 512 x 512.
+- draw_shape draws one shape on its own new layer. Give each part a name, e.g. "left eye".
+  rectangle and ellipse: x, y is the top-left corner of the shape's box (not its
+  center), then width and height. To center a W x H shape:
   x = (image width - W) / 2 and y = (image height - H) / 2.
-- Wrap each change in image.undo_group_start() and image.undo_group_end(),
-  then call Gimp.displays_flush().
-- execute_python sends back a picture of the newest image. If your code failed,
-  read the error and fix the code.
+  line, polygon, curve and closed_curve: points [[x, y], ...] the shape goes through.
+- add_text puts text on its own new layer.
+- Pixels, with (0, 0) at the top-left corner. Colors are hex only, like "#ff0000".
+- These tools send back a picture. If a call fails, read the error and fix the call.
+- remove_my_layer removes a layer you made, so you can draw that part again.
+- get_image_state lists the open images and their layers.
+- execute_python runs GIMP 3 Python, only for what the other tools can't do (like a
+  gradient). Gimp, Gegl and Gio are imported; GIMP 2 code (gimpfu, pdb) doesn't work.
 """
 
-draw_agent = Agent(instructions=DRAW_INSTRUCTIONS)
+REMOVE_LAYER_REFUSED = {
+    "ok": False,
+    "error": {
+        "type": "Refused",
+        "message": "Don't remove layers with execute_python.",
+        "hint": "To draw a part again, call remove_my_layer with its layer id.",
+    },
+}
+
+
+@dataclass(frozen=True)
+class DrawDeps:
+    """What the agent's own tool needs: the server, and the layers that aren't the model's."""
+
+    server: MCPToolset
+    protected: frozenset[int]  # layers that existed before the run: never removed
+
+
+draw_agent = Agent(deps_type=DrawDeps, instructions=DRAW_INSTRUCTIONS)
+
+
+@draw_agent.tool
+async def remove_my_layer(ctx: RunContext[DrawDeps], layer_id: int) -> str:
+    """Remove a layer you made in this task, to draw that part again.
+
+    Args:
+        ctx: The run's DrawDeps (PydanticAI fills it in; the model doesn't see it).
+        layer_id: The layer to remove (from a draw_shape or add_text reply).
+    """
+    if layer_id in ctx.deps.protected:
+        return f"Refused: layer {layer_id} was there before you started. Don't change it."
+    if not await remove_layer(ctx.deps.server, layer_id):
+        return f"There is no layer {layer_id}."
+    return f"Removed layer {layer_id}. Now draw that part again."
+
+
+@dataclass
+class WithoutLayerRemoval(WrapperToolset[Any]):
+    """Refuses execute_python code that removes layers.
+
+    Removing goes through remove_my_layer, which knows which layers are the model's
+    (layers that were there before the run must never be removed: owner's rule).
+    """
+
+    async def call_tool(
+        self, name: str, tool_args: dict[str, Any], ctx: RunContext[Any], tool: ToolsetTool[Any]
+    ) -> Any:  # noqa: ANN401  (whatever the tool returns, as the base class says)
+        """Run the tool call, unless it is execute_python code that removes a layer."""
+        if name == "execute_python" and "remove_layer" in str(tool_args.get("code", "")):
+            return REMOVE_LAYER_REFUSED
+        return await super().call_tool(name, tool_args, ctx, tool)
 
 
 def is_draw_tool(ctx: RunContext[Any], tool: ToolDefinition) -> bool:
-    """Toolset filter: True for the tools the drawing model may use."""
+    """Toolset filter: True for the server tools the drawing model may use."""
     return tool.name in DRAW_TOOLS
 
 
-def draw_prompt(request: str, fails: dict[str, str], image_id: int | None = None) -> str:
+def draw_prompt(
+    request: str,
+    fails: dict[str, str],
+    image_id: int | None = None,
+    own_layers: dict[int, str] | None = None,
+) -> str:
     """The message for the drawing model: the request, plus what failed last round.
 
-    From round 2 on it names the image to fix: the model tended to start a new image
-    every round (earlier attempts stay open in GIMP as history; owner's choice).
+    From round 2 on it names the image to fix (the model tended to start a new image
+    every round; earlier attempts stay open in GIMP as history, owner's choice) and
+    the layers the model made, which it may remove and draw again.
     """
     prompt = f"Make this in GIMP: {request}"
     if fails:
@@ -73,10 +125,14 @@ def draw_prompt(request: str, fails: dict[str, str], image_id: int | None = None
         )
         if image_id is not None:
             prompt += (
-                f"\n\nWork on image {image_id}; don't make a new image:\n"
-                f"    image = Gimp.Image.get_by_id({image_id})\n"
-                "    layer = image.get_layers()[0]  # its top layer\n"
-                "If image.is_valid() is False, it was closed: then make a new one."
+                f"\n\nWork on image {image_id}: give image_id={image_id} to draw_shape and "
+                "add_text. Don't make a new canvas."
+            )
+        if own_layers:
+            listed = ", ".join(f'{layer_id} "{name}"' for layer_id, name in own_layers.items())
+            prompt += (
+                f"\n\nLayers you made: {listed}. To redo a part, remove its layer with "
+                "remove_my_layer, then draw it again."
             )
     return prompt
 
@@ -88,6 +144,9 @@ async def draw(
     model: Model,
     thinking: bool = False,
     image_id: int | None = None,
+    own_layers: dict[int, str] | None = None,
+    *,
+    protected: frozenset[int],
 ) -> str:
     """Let the model make one drawing attempt; return its short note on what it did.
 
@@ -98,12 +157,15 @@ async def draw(
         model: The model to ask (Ollama for real, a fake in tests).
         thinking: Let the model think before answering (slower).
         image_id: The image to fix (from round 2 on); None in round 1.
+        own_layers: Layers the model made in earlier rounds (id -> name).
+        protected: Layers that existed before the run; remove_my_layer refuses them.
     """
     try:
         result = await draw_agent.run(
-            draw_prompt(request, fails, image_id),
+            draw_prompt(request, fails, image_id, own_layers),
             model=model,
-            toolsets=[server.filtered(is_draw_tool)],
+            deps=DrawDeps(server, protected),
+            toolsets=[WithoutLayerRemoval(server.filtered(is_draw_tool))],
             usage_limits=UsageLimits(tool_calls_limit=MAX_TOOL_CALLS),
             model_settings=ModelSettings(thinking=thinking, max_tokens=MAX_ANSWER_TOKENS),
         )

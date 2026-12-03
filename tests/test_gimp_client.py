@@ -5,11 +5,18 @@ from pathlib import Path
 
 import pytest
 from helpers import point_server_at
-from mock_bridge import MockBridge
+from mock_bridge import JsonDict, MockBridge, error_reply, replying_to
 from pydantic_ai import BinaryContent
 from pydantic_ai.mcp import MCPToolset
 
-from gimp_agent.gimp_client import drop_next, gimp_server, open_image_ids, show_result
+from gimp_agent.gimp_client import (
+    LayerListError,
+    drop_next,
+    gimp_server,
+    layer_names,
+    open_image_ids,
+    show_result,
+)
 from gimp_mcp.config import ALLOW_PYTHON_SETTING
 
 pytestmark = pytest.mark.anyio
@@ -53,6 +60,35 @@ async def test_images_open_before_the_run_get_no_second_window(
     assert await show_result(agent_server, image_id=1, before={1}) is False
     assert await show_result(agent_server, image_id=None, before=set()) is False  # nothing drawn
     assert not [r for r in bridge.requests if r["cmd"] == "execute_python"]
+
+
+async def test_layer_names_lists_every_layer_of_every_image(agent_server: MCPToolset):
+    # The mock image: a group (3) holding "Circle" (4), and a background (2).
+    names = await layer_names(agent_server)
+    assert names == {3: "Logo group", 4: "Circle", 2: "Background"}
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ({"type": "NoImage", "message": "no image is open in GIMP"}, {}),  # nothing to protect
+        ({"type": "BridgeTimeout", "message": "GIMP didn't answer"}, LayerListError),
+    ],
+)
+async def test_layer_names_never_mistakes_no_answer_for_no_layers(
+    monkeypatch: pytest.MonkeyPatch, error: JsonDict, expected: object
+):
+    async def fail(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    async with MockBridge(replying_to("get_image_state", fail)) as plugin:
+        point_server_at(monkeypatch, plugin.port)
+        async with gimp_server() as server:
+            if expected is LayerListError:
+                with pytest.raises(LayerListError):
+                    await layer_names(server)
+            else:
+                assert await layer_names(server) == expected
 
 
 def calls_tools_directly(source: str) -> bool:

@@ -210,7 +210,8 @@ How each feature works, in plain words. One heading per feature.
 
 - `uv run --extra agent gimp-agent "request"`: Python forces draw → picture → judge → fix, up to `GIMP_MCP_MAX_ROUNDS` rounds.
 - `--setup` makes `.env` and 16k-context copies of the models; `--check` confirms they're ready; the terminal overrides `.env`.
-- It starts our MCP server like a chat app; the drawer gets `execute_python` and `get_image_state`, minus the checklist text.
+- It starts our MCP server like a chat app; the drawer gets the drawing tools, with `execute_python` as a fallback.
+- The drawer may remove only layers it made; layers there before the run are protected, and a missing one stops it.
 - All of the agent's own calls to GIMP go through one file (`gimp_client.py`), like a gateway class.
 - The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
 - Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.

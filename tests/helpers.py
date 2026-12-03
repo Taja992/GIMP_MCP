@@ -5,6 +5,7 @@ and conftest.py isn't meant to be imported directly.)
 """
 
 import json
+import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -17,6 +18,10 @@ from gimp_mcp.config import PORT_SETTING
 # The type of conftest's call_tool fixture, for test signatures:
 # (tool, arguments, reply=...) -> (the tool's result, the requests the mock bridge got)
 ToolCaller = Callable[..., Awaitable[tuple[CallToolResult, list[JsonDict]]]]
+
+# A snake_case word not right after a dot: "get_preview" or "layer_id", but not the
+# GIMP method in "image.undo_group_start()". Guards use it to find tool names in texts.
+SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
 
 
 def point_server_at(monkeypatch: pytest.MonkeyPatch, port: int) -> None:

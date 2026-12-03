@@ -2,7 +2,8 @@
 
 gimp-agent is just another MCP client: it starts our server as a child process (like
 Claude Desktop does). The drawing model gets the server's tools through PydanticAI;
-the code's own calls (ping, preview, list images, open a window) are the functions
+the code's own calls (ping, preview, list images and layers, remove a layer, open a
+window) are the functions
 below. The rest of the agent never touches MCP replies itself, so if a reply's shape
 changes, this is the only file to fix (tests/test_gimp_client.py guards that).
 """
@@ -30,6 +31,22 @@ else:
     except TypeError:  # GIMP without a screen (headless) can't open windows
         result = "no screen"
 """
+
+REMOVE_CODE = """layer = Gimp.Layer.get_by_id({layer_id})
+if layer is None:  # unlike Gimp.Image.get_by_id, an unknown layer id gives None
+    result = "missing"
+else:
+    image = layer.get_image()
+    image.undo_group_start()
+    image.remove_layer(layer)
+    image.undo_group_end()
+    Gimp.displays_flush()
+    result = "removed"
+"""
+
+
+class LayerListError(Exception):
+    """GIMP didn't say which layers exist, so we can't tell the user's layers apart."""
 
 
 # ---------------------------------------------------------------- the server
@@ -122,3 +139,38 @@ async def show_result(server: MCPToolset, image_id: int | None, before: set[int]
         return False
     reply = await call_json(server, "execute_python", {"code": SHOW_CODE.format(image_id=image_id)})
     return reply.get("result", {}).get("result") == "opened"
+
+
+async def layer_names(server: MCPToolset) -> dict[int, str]:
+    """Every layer in every open image, groups' layers included: id -> name.
+
+    Raises LayerListError if GIMP doesn't answer: the caller protects the layers it
+    finds, so "no answer" must never look like "no layers".
+    """
+    names: dict[int, str] = {}
+    newest = await call_json(server, "get_image_state", {})
+    if not newest.get("ok"):
+        if newest.get("error", {}).get("type") == "NoImage":
+            return names  # nothing open: nothing to protect
+        raise LayerListError(f"get_image_state failed: {newest.get('error')}")
+    for image in newest["result"]["open_images"]:
+        state = await call_json(server, "get_image_state", {"image_id": image["image_id"]})
+        if not state.get("ok"):
+            raise LayerListError(f"get_image_state failed: {state.get('error')}")
+        add_layers(state["result"]["layers"], names)
+    return names
+
+
+def add_layers(layers: list[dict[str, Any]], names: dict[int, str]) -> None:
+    """Add these layers and their children (groups) to `names`."""
+    for layer in layers:
+        names[layer["id"]] = layer["name"]
+        add_layers(layer.get("children", []), names)
+
+
+async def remove_layer(server: MCPToolset, layer_id: int) -> bool:
+    """Remove one layer (one undo step); False if no layer has that id."""
+    reply = await call_json(
+        server, "execute_python", {"code": REMOVE_CODE.format(layer_id=layer_id)}
+    )
+    return reply.get("result", {}).get("result") == "removed"

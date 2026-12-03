@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import read_events
-from mock_bridge import MockBridge
+from helpers import SNAKE_CASE_WORD, point_server_at, read_events
+from mcp import Client
+from mock_bridge import JsonDict, MockBridge, ok_reply, replying_to
 from pydantic_ai import BinaryContent
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import (
@@ -23,17 +24,22 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from gimp_agent.draw import (
+    DRAW_INSTRUCTIONS,
     DRAW_TOOLS,
     MAX_ANSWER_TOKENS,
     MAX_TOOL_CALLS,
+    REMOVE_LAYER_REFUSED,
     draw,
     draw_prompt,
 )
+from gimp_agent.gimp_client import gimp_server
 
 pytestmark = pytest.mark.anyio
 
 REQUEST = "a red circle in the middle"
 CODE = "image = Gimp.get_images()[0]"
+NOT_YOURS = frozenset({2, 3, 4})  # the mock image's layers: there before the run
+AGENT_TOOLS = {"remove_my_layer"}  # the agent's own tool, next to the server's
 
 
 def tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
@@ -58,10 +64,10 @@ async def test_model_draws_with_execute_python_and_sees_a_picture_without_checkl
         seen["reply"] = tool_returns(messages)[0].content
         return ModelResponse(parts=[TextPart("Drew a red circle.")])
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(fake_model))
+    note = await draw(REQUEST, {}, agent_server, FunctionModel(fake_model), protected=NOT_YOURS)
 
     assert note == "Drew a red circle."
-    assert seen["tools"] == DRAW_TOOLS  # ping_gimp and get_preview are filtered out
+    assert seen["tools"] == DRAW_TOOLS | AGENT_TOOLS  # ping_gimp, get_preview etc. filtered out
     assert [r["cmd"] for r in bridge.requests] == ["execute_python", "export_preview"]
     assert bridge.requests[0]["args"]["code"] == CODE
     reply = seen["reply"]
@@ -82,7 +88,7 @@ async def test_drawing_shows_up_in_the_activity_log(agent_server: MCPToolset, ac
         call = next(calls, None)
         return ModelResponse(parts=[call if call else TextPart("Done.")])
 
-    await draw(REQUEST, {}, agent_server, FunctionModel(fake_model))
+    await draw(REQUEST, {}, agent_server, FunctionModel(fake_model), protected=NOT_YOURS)
 
     tool_calls = [event for event in read_events(activity_log) if event["event"] == "tool_call"]
     assert [event["tool"] for event in tool_calls] == ["get_image_state", "execute_python"]
@@ -94,7 +100,7 @@ async def test_runaway_model_is_stopped_by_the_tool_call_cap(agent_server: MCPTo
     def always_draw(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ToolCallPart("execute_python", {"code": CODE})])
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(always_draw))
+    note = await draw(REQUEST, {}, agent_server, FunctionModel(always_draw), protected=NOT_YOURS)
     assert note == f"Stopped after {MAX_TOOL_CALLS} tool calls."
 
 
@@ -106,7 +112,7 @@ async def test_runaway_answer_is_cut_off_without_crashing_the_run(agent_server: 
         seen["max_tokens"] = (info.model_settings or {}).get("max_tokens")
         return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(runaway))
+    note = await draw(REQUEST, {}, agent_server, FunctionModel(runaway), protected=NOT_YOURS)
     assert seen["max_tokens"] == MAX_ANSWER_TOKENS  # the cap reaches the model
     assert note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
 
@@ -120,13 +126,88 @@ def test_later_rounds_list_the_fails():
     assert prompt.startswith(f"Make this in GIMP: {REQUEST}")
     assert "- colors: the circle is blue\n- fit: cut off" in prompt
     assert "Fix only these" in prompt
-    assert "Gimp.Image.get_by_id" not in prompt  # no image known: nothing to name
+    assert "image_id=" not in prompt  # no image known: nothing to name
 
 
 def test_later_rounds_name_the_image_to_fix():
     prompt = draw_prompt(REQUEST, {"layout": "off-center"}, image_id=7)
-    assert "Work on image 7; don't make a new image:" in prompt
-    assert "image = Gimp.Image.get_by_id(7)" in prompt
-    # A real round failed with NameError: the model knew the image but not its layer.
-    assert "layer = image.get_layers()[0]" in prompt
-    assert "If image.is_valid() is False" in prompt  # get_by_id trap: closed ids still "work"
+    assert "give image_id=7 to draw_shape and add_text. Don't make a new canvas." in prompt
+    assert "Layers you made" not in prompt  # none yet
+
+
+def test_later_rounds_list_only_the_models_own_layers():
+    prompt = draw_prompt(REQUEST, {"layout": "mouth too high"}, 7, {12: "face", 13: "mouth"})
+    assert 'Layers you made: 12 "face", 13 "mouth".' in prompt
+    assert "remove_my_layer" in prompt
+
+
+def calling(*calls: ToolCallPart):
+    """A fake drawing model that makes these tool calls in order, then says it's done.
+
+    Returns (model, replies): the tool replies it saw, in order.
+    """
+    queue = iter(calls)
+    replies: list[Any] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if returned := tool_returns(messages):
+            replies.append(returned[-1].content)
+        call = next(queue, None)
+        return ModelResponse(parts=[call if call else TextPart("Done.")])
+
+    return FunctionModel(respond), replies
+
+
+async def test_remove_my_layer_removes_a_layer_the_model_made(monkeypatch: pytest.MonkeyPatch):
+    async def removed(request: JsonDict) -> bytes:  # what REMOVE_CODE sets as `result`
+        return ok_reply(request, {"output": "", "result": "removed"})
+
+    model, replies = calling(ToolCallPart("remove_my_layer", {"layer_id": 12}))
+    async with MockBridge(replying_to("execute_python", removed)) as bridge:
+        point_server_at(monkeypatch, bridge.port)
+        async with gimp_server() as server:
+            await draw(REQUEST, {}, server, model, protected=NOT_YOURS)
+
+    assert replies == ["Removed layer 12. Now draw that part again."]
+    code = bridge.requests[0]["args"]["code"]
+    assert bridge.requests[0]["cmd"] == "execute_python"
+    assert "Gimp.Layer.get_by_id(12)" in code
+    assert "image.remove_layer(layer)" in code
+
+
+async def test_remove_my_layer_refuses_layers_from_before_the_run(
+    agent_server: MCPToolset, bridge: MockBridge
+):
+    model, replies = calling(ToolCallPart("remove_my_layer", {"layer_id": 2}))
+
+    await draw(REQUEST, {}, agent_server, model, protected=NOT_YOURS)
+
+    assert replies == ["Refused: layer 2 was there before you started. Don't change it."]
+    assert bridge.requests == []  # nothing reached GIMP
+
+
+async def test_execute_python_that_removes_layers_is_refused(
+    agent_server: MCPToolset, bridge: MockBridge
+):
+    code = "image = Gimp.get_images()[0]; image.remove_layer(image.get_layers()[0])"
+    model, replies = calling(ToolCallPart("execute_python", {"code": code}))
+
+    await draw(REQUEST, {}, agent_server, model, protected=NOT_YOURS)
+
+    assert replies == [REMOVE_LAYER_REFUSED]
+    assert bridge.requests == []  # nothing reached GIMP
+
+
+async def test_instructions_explain_exactly_the_drawers_tools(mcp_client: Client):
+    """Guard: the instructions mustn't name a tool the drawer doesn't have, or skip one."""
+    tools = (await mcp_client.list_tools()).tools
+    server_tools = {tool.name for tool in tools}
+    properties = [prop for tool in tools for prop in tool.input_schema["properties"].items()]
+    parameters = {name for name, _ in properties}
+    choices = {value for _, prop in properties for value in prop.get("enum", [])}  # "curve"
+    offered = DRAW_TOOLS | AGENT_TOOLS
+    words = set(SNAKE_CASE_WORD.findall(DRAW_INSTRUCTIONS))
+
+    assert offered <= words  # every tool it has is explained
+    assert words & server_tools <= DRAW_TOOLS  # no server tool it can't call
+    assert words <= server_tools | parameters | choices | offered  # nothing made up

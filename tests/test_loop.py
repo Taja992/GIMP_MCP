@@ -10,7 +10,14 @@ from pathlib import Path
 import pytest
 from fake_models import fake_verdict
 from helpers import point_server_at, read_events
-from mock_bridge import JsonDict, MockBridge, error_reply, replying_to
+from mock_bridge import (
+    IMAGE_STATE_RESULT,
+    JsonDict,
+    MockBridge,
+    error_reply,
+    image_state_after,
+    replying_to,
+)
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -19,6 +26,7 @@ from gimp_agent.gimp_client import gimp_server
 from gimp_agent.judge import JUDGE_INSTRUCTIONS, Verdict
 from gimp_agent.loop import (
     NO_PICTURE,
+    LayerRemovedError,
     Round,
     report_verdict,
     run_loop,
@@ -73,8 +81,8 @@ async def test_fails_go_back_to_the_drawer_until_they_pass(agent_server: MCPTool
     assert "- layout: the circle is in the bottom-right corner" in fake.draw_prompts[1]
     # Round 2 is told which image to fix: the one the judge looked at (the mock's image 1).
     assert [r.image_id for r in rounds] == [1, 1]
-    assert "image = Gimp.Image.get_by_id(1)" in fake.draw_prompts[1]
-    assert "image.is_valid()" in fake.draw_prompts[1]  # get_by_id trap: the fallback is there
+    assert "give image_id=1 to draw_shape" in fake.draw_prompts[1]
+    assert "Layers you made" not in fake.draw_prompts[1]  # the mock's layers were all there
 
 
 async def test_separate_judge_model_judges_and_drawer_only_draws(agent_server: MCPToolset):
@@ -121,7 +129,8 @@ async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, 
     assert rounds[0]["schema"] == SCHEMA_VERSION  # same envelope as the server's lines
     assert {"time", "pid"} <= rounds[0].keys()
     # Each round comes after its preview call, so the log reads in the order things happened.
-    order = [e.get("tool") or "round" for e in events]
+    # (The loop's own get_image_state calls for the layer checks are left out here.)
+    order = [e.get("tool") or "round" for e in events if e.get("tool") != "get_image_state"]
     assert order == ["get_preview", "round", "get_preview", "round"]
 
 
@@ -138,6 +147,58 @@ async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPat
     assert [r.verdict for r in rounds] == [None, None]
     assert rounds[-1].failed == {"brief": NO_PICTURE}
     assert NO_PICTURE in fake.draw_prompts[1]  # round 2 is told nothing was drawn
+
+
+# The loop lists the layers at the start (2 get_image_state calls on the mock: the newest
+# image, then image 1 by id), so later replies are what GIMP shows after drawing.
+LAYERS_AT_START = 2
+BACKGROUND = {"id": 2, "name": "Background"}
+MOUTH = {"id": 9, "name": "mouth"}
+
+
+async def run_with_layers_after_drawing(
+    monkeypatch: pytest.MonkeyPatch, layers: list[JsonDict], fake: FakeModel, max_rounds: int
+) -> list[Round]:
+    async with MockBridge(
+        replying_to("get_image_state", image_state_after(LAYERS_AT_START, layers))
+    ) as plugin:
+        point_server_at(monkeypatch, plugin.port)
+        async with gimp_server() as server:
+            return await run_loop(REQUEST, server, fake.model, max_rounds, report=print)
+
+
+async def test_round_two_lists_the_layers_the_drawer_made(monkeypatch: pytest.MonkeyPatch):
+    fake = FakeModel([OFF_CENTER, {}])
+    layers = [MOUTH, *IMAGE_STATE_RESULT["layers"]]  # everything from before, plus a mouth
+    await run_with_layers_after_drawing(monkeypatch, layers, fake, max_rounds=2)
+
+    assert 'Layers you made: 9 "mouth".' in fake.draw_prompts[1]
+    assert "Background" not in fake.draw_prompts[1]  # the user's layers aren't offered
+
+
+async def test_a_missing_layer_from_before_the_run_stops_the_loop(monkeypatch: pytest.MonkeyPatch):
+    fake = FakeModel([{}])
+    layers = [MOUTH]  # the logo group and the background are gone
+    with pytest.raises(LayerRemovedError, match=r"layer\(s\) 2, 3, 4 .* Ctrl\+Z"):
+        await run_with_layers_after_drawing(monkeypatch, layers, fake, max_rounds=2)
+
+    assert fake.verdicts == [{}]  # stopped before judging: nothing else happened
+
+
+async def test_layers_are_protected_from_the_first_draw(
+    agent_server: MCPToolset, monkeypatch: pytest.MonkeyPatch
+):
+    # run_loop lists the layers before round 1, so even round 1 can't remove one.
+    seen: list[frozenset[int]] = []
+
+    async def spy(*args: object, protected: frozenset[int], **kwargs: object) -> str:
+        seen.append(protected)
+        return "Drew."
+
+    monkeypatch.setattr("gimp_agent.loop.draw", spy)
+    await run_loop(REQUEST, agent_server, FakeModel([{}]).model, max_rounds=1, report=print)
+
+    assert seen == [frozenset({2, 3, 4})]  # the mock image's layers, groups' children too
 
 
 def test_progress_lines(capsys: pytest.CaptureFixture[str]):

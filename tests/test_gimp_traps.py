@@ -33,7 +33,8 @@ def files_calling_without(call: str, required: str) -> list[str]:
 
 def test_get_by_id_is_followed_by_is_valid():
     # Gimp.Image.get_by_id(id) returns an object even for ids that don't exist.
-    assert files_calling_without("get_by_id(", "is_valid()") == []
+    # (Gimp.Layer.get_by_id returns None instead, so it isn't part of this trap.)
+    assert files_calling_without("Image.get_by_id(", "is_valid()") == []
 
 
 def test_merge_visible_layers_is_followed_by_resize():

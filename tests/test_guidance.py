@@ -1,17 +1,11 @@
-import re
-
 import pytest
+from helpers import SNAKE_CASE_WORD
 from mcp import Client
 
 from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.guidance import CHECKS, auto_preview_text, checklist_text, instructions_text
 
 pytestmark = pytest.mark.anyio
-
-# A snake_case word not right after a dot: "get_preview" or "layer_id", but not the
-# GIMP method in "image.undo_group_start()".
-SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
-
 
 # --- the texts (the GIMP_MCP_MAX_ROUNDS setting itself: test_config.py) ---
 

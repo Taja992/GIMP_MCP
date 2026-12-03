@@ -44,6 +44,8 @@ Decisions made (details in DECISIONS.md):
 - [x] One model draws and judges: `qwen3-vl:8b-instruct` (sees pictures, calls tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
 - [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
+- [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
+- [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
 
 Steps:
 - [x] Step 18 — Setup: `src/gimp_agent/`, `gimp-agent` entry point, `--check` asks Ollama (`/api/show`) if the model can see pictures and call tools; README section "Ollama (gimp-agent)"

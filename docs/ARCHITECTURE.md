@@ -133,8 +133,9 @@ cli.main ──► loop.drive ──► model_check (Ollama ready?) ──► gi
                               judge.judge_picture  (no GIMP: picture in, Verdict out)
 ```
 
-- Python runs the rounds; the models only draw and judge. The drawing model sees `execute_python` + `get_image_state`, without the `"next"` checklist (`gimp_client.without_checklist`).
-- The code's own calls (ping, preview, open images, open a window) are in `gimp_client.py` only; `tests/test_gimp_client.py` fails if another agent module calls `.client.call_tool(...)`.
+- Python runs the rounds; the models only draw and judge. The drawing model sees `create_canvas`, `draw_shape`, `add_text`, `get_image_state` and `execute_python` (`draw.DRAW_TOOLS`), without the `"next"` checklist (`gimp_client.without_checklist`), plus the agent's own tool `remove_my_layer`.
+- Layer protection: `run_loop` lists every layer of every open image before round 1 (`gimp_client.layer_names`; no answer raises `LayerListError`, never "no layers"). Those ids are `protected`: `remove_my_layer` refuses them, `draw.WithoutLayerRemoval` refuses `execute_python` code containing `remove_layer`, and after each draw step `own_layers_after_drawing` raises `LayerRemovedError` if one is gone (`drive` prints it, exit 1). The other layers are the drawer's; round 2 names them in the prompt.
+- The code's own calls (ping, preview, open images, list layers, remove a layer, open a window) are in `gimp_client.py` only; `tests/test_gimp_client.py` fails if another agent module calls `.client.call_tool(...)`.
 - Each round is an `agent_round` line in the server's activity log (same envelope, `activity.new_event`).
 
 ## Tests
