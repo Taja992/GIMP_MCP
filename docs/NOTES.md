@@ -25,6 +25,8 @@ How each feature works, in plain words. One heading per feature.
 - [Opens and exports files](#opens-and-exports-files)
 - [Selects areas](#selects-areas)
 - [Transforms layers](#transforms-layers)
+- [Adjusts colors](#adjusts-colors)
+- [Applies filters](#applies-filters)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -220,6 +222,22 @@ How each feature works, in plain words. One heading per feature.
 - Scaling keeps the top-left corner; rotating grows the layer so nothing is cut off.
 - `resize_canvas` makes the canvas bigger or smaller; layers keep their size and move by the offset.
 - Both send back a small picture of the image.
+
+## Adjusts colors
+
+- `adjust_colors` changes one layer's colors; the layer id is required.
+- Several adjustments in one call: brightness, contrast, hue, saturation, levels, curve, color balance and more.
+- Amounts use one simple scale, -100 to 100, where 0 means no change.
+- They run in a fixed order, corrections first, effects like posterize and threshold last.
+- A selection limits the change; one call is one undo step.
+
+## Applies filters
+
+- `apply_filter` runs one of 19 GEGL filters on a layer: blurs, noise, distortions, cartoon, drop shadow, vignette...
+- Settings use GEGL's own names; left out, GIMP's defaults are used.
+- `describe_filter` lists a filter's settings with ranges and choices, read live from GEGL.
+- A wrong setting name is refused with the list of the right ones.
+- The filter is baked into the pixels and follows the selection.
 
 ## Checks its own work
 

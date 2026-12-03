@@ -91,10 +91,10 @@ Shared:
 - ~~Draw: `stroke_path`~~ dropped: `draw_shape` line/curve already stroke paths; fg/bg fill modes dropped: tools take hex colors
 - [x] Text: `add_text` (font, size, color, alignment, box) (protocol 9; editable text layer, centered when x/y left out, unknown font lists close names)
 - [x] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas` (protocol 9; all verified end to end against headless GIMP)
-- [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)
-- [ ] Filters: `apply_filter(name, params)` over a curated GEGL whitelist (blur, noise, emboss, etc.)
-- [ ] All mutating tools wrapped in undo groups (audit in step 42; every tool so far uses `one_undo_step` or an undo group)
-- Step 42 (agreed): `adjust_colors` + `apply_filter` + the undo audit together, finishing the shared tools
+- [x] Adjust: `adjust_colors` (protocol 12; one layer, `layer_id` required; 22 optional adjustments in one call: brightness/contrast, hue/saturation/lightness, levels, curve, shadows/highlights, color balance, colorize, desaturate, invert, posterize, threshold, auto stretch, equalize; amounts -100..100; fixed order)
+- [x] Filters: `apply_filter` + `describe_filter` (protocol 12; 19 GEGL filters in 4 groups; any GEGL setting by its real name, read live from GEGL; describe_filter lists names/ranges/choices and wrong names are refused with the valid list; baked in)
+- [x] All mutating tools wrapped in undo groups (audit done in step 42; guard `test_every_changing_command_is_one_undo_step`)
+- [x] Deprecated calls replaced (step 42b): 11 `Gimp.Drawable` color methods -> GIMP's own color filters (same pixels, verified side by side), PyGObject `__enum_values__` -> iterating the enum; guard test + verify script fails on any deprecation warning
 
 Textures (Blender):
 - [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line

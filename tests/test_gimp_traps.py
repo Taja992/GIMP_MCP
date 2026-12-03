@@ -165,3 +165,140 @@ def test_paint_color_guard_fires():
     source = "def paint(layer):\n    Gimp.context_set_foreground(Gegl.Color.new('#fff'))\n"
 
     assert functions_calling(source, "context_set_foreground") == {"paint"}
+
+
+# Commands that may skip one_undo_step: they change nothing in an image (read, export,
+# ping, the model's own Python), or they make a new image with undo off, like File -> New.
+NO_UNDO_STEP_NEEDED = {
+    "handle_ping",
+    "handle_execute_python",
+    "handle_export_preview",
+    "handle_get_image_state",
+    "handle_describe_filter",
+    "handle_export_image",
+    "handle_create_canvas",
+    "handle_open_image",
+}
+
+
+def handlers_without_undo_step(source: str) -> set[str]:
+    """Names of the handle_* functions in `source` that never call one_undo_step."""
+    handlers = {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef) and function.name.startswith("handle_")
+    }
+    return handlers - functions_calling(source, "one_undo_step")
+
+
+def test_every_changing_command_is_one_undo_step():
+    # Undo audit (step 42): one tool call = one Ctrl+Z for the user. A new command that
+    # changes an image must wrap its changes in `with one_undo_step(image):`, or be
+    # added to NO_UNDO_STEP_NEEDED with a reason.
+    missing = handlers_without_undo_step(BRIDGE_FILE.read_text(encoding="utf-8"))
+
+    assert missing <= NO_UNDO_STEP_NEEDED
+
+
+def test_undo_step_guard_fires():
+    source = (
+        "def handle_blur(args):\n    layer.merge_filter(f)\n"
+        "def handle_fill(args):\n    with one_undo_step(image):\n        layer.fill()\n"
+    )
+
+    assert handlers_without_undo_step(source) == {"handle_blur"}
+
+
+def functions_starting_gegl(source: str) -> set[str]:
+    """Names of the top-level functions in `source` that call Gegl.init(...)."""
+    return {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "Gegl.init"
+    }
+
+
+def test_the_bridge_starts_gegl_before_listing_filter_settings():
+    # Inside a plug-in, Gegl.Operation.list_properties lists *nothing* until the plug-in
+    # calls Gegl.init: describe_filter replied with no settings and apply_filter refused
+    # every setting. (The verify script calls Gegl.init itself, so it didn't show.)
+    source = BRIDGE_FILE.read_text(encoding="utf-8")
+
+    assert functions_calling(source, "list_properties")  # still the reason for this guard
+    assert "run_bridge" in functions_starting_gegl(source)
+
+
+def test_gegl_start_guard_fires():
+    source = "def run_bridge(p):\n    serve()\ndef start():\n    Gegl.init(None)\n"
+
+    assert functions_starting_gegl(source) == {"start"}
+
+
+# Gimp.Drawable methods marked deprecated in GIMP 3.2 (they warn, and a later GIMP
+# removes them), with what to use instead. Each replacement gives the same pixels
+# (verified). The verify script also fails on any deprecation warning it meets.
+DEPRECATED_GIMP_CALLS = {
+    "brightness_contrast": '"gimp:brightness-contrast" filter',
+    "hue_saturation": '"gimp:hue-saturation" filter',
+    "levels": '"gimp:levels" filter (trc linear)',
+    "curves_spline": '"gimp:curves" filter with a Gimp.Curve (trc non-linear)',
+    "shadows_highlights": '"gegl:shadows-highlights" filter',
+    "color_balance": '"gimp:color-balance" filter',
+    "colorize_hsl": '"gimp:colorize" filter, its "color" setting',
+    "desaturate": '"gimp:desaturate" filter',
+    "invert": '"gegl:invert-gamma" filter',
+    "posterize": '"gimp:posterize" filter',
+    "threshold": '"gimp:threshold" filter',
+}
+ALLOWED_SAME_NAME = {"Gimp.Selection"}  # Gimp.Selection.invert is a different, current call
+# PyGObject attributes that warn they are deprecated, with what to use instead.
+DEPRECATED_ATTRIBUTES = {
+    "__enum_values__": "iterate the enum itself: [m.value_nick for m in Gimp.LayerMode]",
+}
+
+
+def deprecated_calls(source: str) -> list[str]:
+    """Uses in `source` of DEPRECATED_GIMP_CALLS methods or DEPRECATED_ATTRIBUTES."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in DEPRECATED_GIMP_CALLS
+            and ast.unparse(node.func.value) not in ALLOWED_SAME_NAME
+        ) or (isinstance(node, ast.Attribute) and node.attr in DEPRECATED_ATTRIBUTES):
+            found.append(ast.unparse(node))
+    return found
+
+
+def test_no_deprecated_gimp_calls():
+    # GIMP 3.2 deprecated most Drawable color methods (curves_spline, levels,
+    # brightness_contrast...): they still worked but warned. adjust_colors now runs
+    # GIMP's own color filters through merge_gimp_filter instead. PyGObject also
+    # warned about Enum.__enum_values__ (gradient shapes, layer modes, filter choices).
+    offenders = [
+        f"{path.relative_to(ROOT)}: {call}"
+        for path in python_files()
+        for call in deprecated_calls(path.read_text(encoding="utf-8"))
+    ]
+
+    assert offenders == []
+
+
+def test_deprecated_call_guard_fires():
+    source = (
+        "layer.curves_spline(channel, [0.0, 0.0, 1.0, 1.0])\n"
+        "layer.invert(False)\n"
+        "Gimp.Selection.invert(image)\n"
+        "merge_gimp_filter(layer, 'gimp:levels', {})\n"
+        "modes = Gimp.LayerMode.__enum_values__\n"
+        "modes = list(Gimp.LayerMode)\n"
+    )
+
+    assert deprecated_calls(source) == [
+        "layer.curves_spline(channel, [0.0, 0.0, 1.0, 1.0])",
+        "layer.invert(False)",
+        "Gimp.LayerMode.__enum_values__",
+    ]

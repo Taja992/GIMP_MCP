@@ -186,6 +186,33 @@ CANNED_RESULTS: dict[str, JsonDict] = {
     "delete_layer": {"image_id": 1, "deleted_layer_id": 9, "layer_count": 2},
     "duplicate_layer": {**LAYER_DETAILS, "layer_id": 10, "layer_name": "Hello copy"},
     "merge_down": LAYER_DETAILS,
+    "adjust_colors": {**CHANGED_LAYER, "applied": ["brightness", "contrast"], "selection": None},
+    "describe_filter": {
+        "filter": "ripple",
+        "settings": [
+            {
+                "name": "amplitude",
+                "description": "Amplitude of the ripple",
+                "kind": "number",
+                "default": 25.0,
+                "min": 0.0,
+                "max": 1000.0,
+            },
+            {
+                "name": "wave-type",
+                "description": "Type of wave",
+                "kind": "choice",
+                "choices": ["sine", "triangle"],
+                "default": "sine",
+            },
+        ],
+    },
+    "apply_filter": {
+        **CHANGED_LAYER,
+        "filter": "gaussian-blur",
+        "settings": {"std-dev-x": 4},
+        "selection": None,
+    },
 }
 
 

@@ -220,8 +220,26 @@ Verified on 3.2.6 (`verify_gimp_api.py` checks "Layers" and "Gradient"; used by 
 - `image.get_item_position(layer)` = its index in its group or the image (0 = top). `image.insert_layer(new, parent, position)` at that index puts `new` right above; `image.reorder_item(layer, parent, position)` moves it.
 - `layer.copy()` is named `"<name> copy"`; insert it at the original's position to put it right above.
 - `image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)` on the **bottom** layer returns **None with no Python error** (GIMP only prints "Execution error" to its console): check first. The result is a new layer (new id) with the lower layer's name, in normal mode at 100% opacity.
-- `Gimp.context_set_paint_mode(Gimp.LayerMode.X)` is the paint blend mode; `context_pop` restores it. Layer mode names: `layer.get_mode().value_nick` (`"softlight"`, `"darken-only"`, `"hsv-hue"`...); map back with `Gimp.LayerMode.__enum_values__`.
+- `Gimp.context_set_paint_mode(Gimp.LayerMode.X)` is the paint blend mode; `context_pop` restores it. Layer mode names: `layer.get_mode().value_nick` (`"softlight"`, `"darken-only"`, `"hsv-hue"`...); map back by iterating the enum: `{m.value_nick: m for m in Gimp.LayerMode}` (`__enum_values__` is deprecated in PyGObject 3.58).
 - Gradients with our own colors: `g = Gimp.Gradient.new(name)`, `g.segment_range_split_uniform(0, 0, n)`, `g.segment_set_left_color(i, Gegl.Color)` / `segment_set_right_color`, `Gimp.context_set_gradient(g)`, then `drawable.edit_gradient_fill(Gimp.GradientType.X, offset, supersample, max_depth, threshold, dither, x1, y1, x2, y2)` (drawable coordinates; follows the selection), then `g.delete()` (a new gradient is a saved resource). Gradients **keep** the colors' alpha (unlike fills). 11 shapes: `Gimp.GradientType` nicks `linear`, `bilinear`, `radial`, `square`, `conical-symmetric`, `conical-asymmetric`, `shapeburst-angular`, `shapeburst-spherical`, `shapeburst-dimpled`, `spiral-clockwise`, `spiral-anticlockwise`.
+
+## Color adjustments and filter settings
+
+Verified on 3.2.6 (`verify_gimp_api.py` checks "Adjustments" and "Filters"; used by the protocol 12 tools):
+
+- **Most `Gimp.Drawable` color methods are deprecated in 3.2** (they still work but warn): `brightness_contrast`, `hue_saturation`, `levels`, `curves_spline`, `shadows_highlights`, `color_balance`, `colorize_hsl`, `desaturate`, `invert`, `posterize`, `threshold`. Not deprecated: `levels_stretch()`, `equalize(mask_only)`. Their PDB procedures aren't marked; only the Python methods warn, and only once per place (so one warning can hide others: turn them into errors with `warnings.simplefilter("error", DeprecationWarning)` to see them all).
+- The replacement is GIMP's own color filter through `DrawableFilter` + `merge_filter`. Each gave **exactly** the same pixels as the old method on a colorful test strip (difference 0), with these settings and scales:
+  - `gimp:brightness-contrast`: `brightness`, `contrast` (-1..1).
+  - `gimp:hue-saturation`: `range` (`Gimp.HueRange.ALL`), `hue` (-1..1 = -180..180 degrees), `saturation`, `lightness` (-1..1), `overlap`.
+  - `gimp:levels`: `trc` **`Gimp.TRCType.LINEAR`** (what `levels()` used; non-linear differs by up to 123), `channel`, `low-input`, `high-input`, `clamp-input`, `gamma` (0.1..10), `low-output`, `high-output`, `clamp-output`.
+  - `gimp:curves`: `channel`, `trc` **`NON_LINEAR`** (what `curves_spline` used), `curve` = a `Gimp.Curve` (`Gimp.Curve.new()` starts with no points; `add_point(x, y)`, 0..1).
+  - `gegl:shadows-highlights` (there is no `gimp:` one): same names and scales as the method; its defaults equal the method's usual values (whitepoint 0, radius 100, compress 50, color correction 100/50).
+  - `gimp:color-balance`: `range` (`Gimp.TransferMode.MIDTONES`), `preserve-luminosity`, `cyan-red`, `magenta-green`, `yellow-blue` (-1..1).
+  - `gimp:colorize`: tints with its **`color`** setting: `c = Gegl.Color.new("#000000"); c.set_hsla(hue / 360, saturation / 100, 0.5, 1.0)`. Setting only its `hue`/`saturation` settings gives other colors (difference 29).
+  - `gimp:desaturate`: `mode` (`Gimp.DesaturateMode.LUMINANCE`). `gegl:invert-gamma` = `invert(False)`. `gimp:posterize`: `levels` (2-256). `gimp:threshold`: `channel`, `low`, `high` (0..1).
+- **A plug-in must call `Gegl.init(None)`** before `Gegl.Operation.list_properties(op)`: without it the list is empty (batch scripts that call it themselves won't show this). `DrawableFilter` works either way (GIMP's core runs it).
+- `Gegl.Operation.list_properties("gegl:op")` gives pspecs: `spec.name`, `spec.value_type.name` (`gdouble`, `gint`, `guint`, `gboolean`, `GeglColor`, or an enum type), `spec.minimum`/`maximum` (about +-1.8e308 = no limit), `spec.default_value`, `spec.get_blurb()` (may be None: fall back to `get_nick()`). Enum choices: `[v.value_nick for v in spec.enum_class]`.
+- `config.set_property(name, value)` takes an enum setting by its nick (`"triangle"`) and a color as `Gegl.Color`. `merge_filter` bakes the filter in (no filters left on the layer) and only changes the selected area. `gegl:dropshadow` grows the layer to fit the shadow.
 
 ## Cleanup
 

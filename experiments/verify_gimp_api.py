@@ -15,6 +15,7 @@ Prints PASS/FAIL for each check and writes experiments/out/verify_result.png
 import math
 import struct
 import traceback
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
@@ -631,7 +632,7 @@ def check_gradient() -> str:
         ends = color_hex(layer.get_pixel(5, 0)), color_hex(layer.get_pixel(5, 100))
         if ends[0][:2] < "f0" or ends[1] != "0000ff80":
             raise RuntimeError(f"gradient ends {ends}")
-        shapes = [shape.value_nick for shape in Gimp.GradientType.__enum_values__.values()]
+        shapes = [shape.value_nick for shape in Gimp.GradientType]
         if len(shapes) != 11 or "radial" not in shapes:
             raise RuntimeError(f"gradient shapes changed: {shapes}")
     finally:
@@ -640,6 +641,109 @@ def check_gradient() -> str:
     if Gimp.Gradient.get_by_name("gimp-mcp verify") is not None:
         raise RuntimeError("the temporary gradient is still there")
     return f"custom 3-color gradient, ends {ends[0]} / {ends[1]} (alpha kept); 11 shapes; deleted"
+
+
+def gray_layer(level: str) -> tuple[Gimp.Image, Gimp.Layer]:
+    """A 20 x 20 image whose one layer is filled with the gray '#xxxxxx'."""
+    image, layer = new_rgba_image(20, 20)
+    Gimp.context_push()
+    Gimp.context_set_foreground(Gegl.Color.new(level))
+    layer.fill(Gimp.FillType.FOREGROUND)
+    Gimp.context_pop()
+    return image, layer
+
+
+def run_filter(layer: Gimp.Layer, operation: str, settings: dict[str, object]) -> None:
+    """Merge one filter into the layer (what the bridge's merge_gimp_filter does)."""
+    drawable_filter = Gimp.DrawableFilter.new(layer, operation, operation)
+    config = drawable_filter.get_config()
+    for key, value in settings.items():
+        config.set_property(key, value)
+    layer.merge_filter(drawable_filter)
+
+
+def check_adjustments() -> str:
+    """What adjust_colors relies on: GIMP's color filters, their settings and scales.
+
+    The matching Drawable methods are deprecated in 3.2. Each filter gave the same
+    pixels as the method it replaces (checked once, side by side; see GIMP_API.md).
+    """
+    image, layer = gray_layer("#808080")
+    value = Gimp.HistogramChannel.VALUE
+    try:
+        run_filter(layer, "gimp:brightness-contrast", {"brightness": 0.5, "contrast": 0.0})
+        brighter = color_hex(layer.get_pixel(5, 5))
+        if brighter[:2] <= "80":
+            raise RuntimeError(f"brightness 0.5 gave {brighter}")
+        run_filter(layer, "gegl:invert-gamma", {})
+        levels = {"trc": Gimp.TRCType.LINEAR, "channel": value, "gamma": 2.0}
+        run_filter(layer, "gimp:levels", levels)
+        curve = Gimp.Curve.new()
+        for x, y in ((0.0, 0.0), (0.5, 0.65), (1.0, 1.0)):
+            curve.add_point(x, y)
+        run_filter(layer, "gimp:curves", {"trc": Gimp.TRCType.NON_LINEAR, "curve": curve})
+        run_filter(layer, "gegl:shadows-highlights", {"shadows": 50.0, "highlights": -50.0})
+        hue_sat = {"range": Gimp.HueRange.ALL, "hue": 30 / 180, "saturation": 0.2}
+        run_filter(layer, "gimp:hue-saturation", hue_sat)
+        balance = {"range": Gimp.TransferMode.MIDTONES, "cyan-red": 0.2, "yellow-blue": -0.2}
+        run_filter(layer, "gimp:color-balance", balance)
+        tint = Gegl.Color.new("#000000")
+        tint.set_hsla(200 / 360, 0.5, 0.5, 1.0)
+        run_filter(layer, "gimp:colorize", {"color": tint})
+        tinted = color_hex(layer.get_pixel(5, 5))
+        if tinted[0:2] == tinted[2:4] == tinted[4:6]:
+            raise RuntimeError(f"colorize left it gray: {tinted}")
+        run_filter(layer, "gimp:desaturate", {"mode": Gimp.DesaturateMode.LUMINANCE})
+        run_filter(layer, "gimp:posterize", {"levels": 4})
+        layer.levels_stretch()
+        layer.equalize(False)
+        run_filter(layer, "gimp:threshold", {"channel": value, "low": 0.5, "high": 1.0})
+        final = color_hex(layer.get_pixel(5, 5))
+        if final[:6] not in ("000000", "ffffff"):
+            raise RuntimeError(f"threshold left {final}")
+        if layer.get_filters():
+            raise RuntimeError("merged filters are still on the layer")
+    finally:
+        image.delete()
+    return f"11 color filters + 2 methods run; brightness 0.5 -> {brighter[:6]}, tint {tinted[:6]}"
+
+
+def check_filters() -> str:
+    """What apply_filter relies on: GEGL setting specs, enum names, merge in the selection."""
+    blurbless = []
+    kinds = set()
+    for op in ("ripple", "gaussian-blur", "dropshadow", "noise-rgb", "cartoon", "vignette"):
+        if not Gegl.has_operation(f"gegl:{op}"):
+            raise RuntimeError(f"gegl:{op} is missing")
+        for spec in Gegl.Operation.list_properties(f"gegl:{op}"):
+            kinds.add(spec.value_type.name)
+            if spec.get_blurb() is None:
+                blurbless.append(f"{op}.{spec.name}")
+    ripple = {s.name: s for s in Gegl.Operation.list_properties("gegl:ripple")}
+    wave = ripple["wave-type"]
+    choices = [v.value_nick for v in wave.enum_class]
+    if "sine" not in choices:
+        raise RuntimeError(f"wave-type choices {choices}")
+
+    image, layer = gray_layer("#ffffff")
+    try:
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, 10, 20)
+        ripple_filter = Gimp.DrawableFilter.new(layer, "gegl:ripple", "verify")
+        ripple_filter.get_config().set_property("wave-type", "triangle")  # by name
+        layer.merge_filter(ripple_filter)
+        invert = Gimp.DrawableFilter.new(layer, "gegl:invert-gamma", "verify")
+        layer.merge_filter(invert)
+        inside, outside = color_hex(layer.get_pixel(2, 5)), color_hex(layer.get_pixel(17, 5))
+        if inside[:6] != "000000" or outside[:6] != "ffffff":
+            raise RuntimeError(f"merge_filter ignored the selection: {inside} / {outside}")
+        if layer.get_filters():
+            raise RuntimeError("merged filters are still on the layer")
+    finally:
+        image.delete()
+    return (
+        f"types {sorted(kinds)}; ripple wave-type {choices}; enum set by name; "
+        f"merge only inside the selection, baked in; no blurb: {blurbless or 'none'}"
+    )
 
 
 def color_hex(color: Gegl.Color) -> str:
@@ -669,6 +773,10 @@ def run_check(name: str, check: Callable[[], str]) -> bool:
 def main() -> None:
     """Run every check in order; later ones build on the image from earlier ones."""
     Gegl.init(None)
+    # Anything deprecated (GIMP's API or PyGObject's) fails its check: they warn
+    # before a later version removes it. Add new finds to DEPRECATED_* in
+    # tests/test_gimp_traps.py.
+    warnings.simplefilter("error", DeprecationWarning)
     image, layer = make_image()
 
     checks: list[tuple[str, Callable[[], str]]] = [
@@ -692,6 +800,8 @@ def main() -> None:
         ("Fill", check_fill),
         ("Layers", check_layers),
         ("Gradient", check_gradient),
+        ("Adjustments", check_adjustments),
+        ("Filters", check_filters),
     ]
     results = [run_check(name, check) for name, check in checks]
 

@@ -66,6 +66,8 @@ add_layer, update_layer (name, opacity, visibility, blend mode, place, stack ord
 delete_layer, duplicate_layer and merge_down for layers; transform_layer to scale, rotate, \
 flip or crop a layer; resize_canvas for more room; select_region or select_by_color \
 to pick an area, then fill to paint it (a selection also limits execute_python edits); \
+adjust_colors for brightness, contrast, hue, levels, curves and more; apply_filter for \
+blurs, noise, distortions and effects (describe_filter lists a filter's settings); \
 export_image to save the result; \
 execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \

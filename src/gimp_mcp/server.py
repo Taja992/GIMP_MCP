@@ -6,11 +6,11 @@ in gimp_mcp/app.py. Each tool forwards its work to GIMP through the bridge.
 """
 
 from gimp_mcp.app import server
-from gimp_mcp.tools import core, draw, image, layers, look, select
+from gimp_mcp.tools import adjust, core, draw, image, layers, look, select
 
 # Importing a tool file is what registers its tools (@server.tool() runs at import).
 # Every file in gimp_mcp/tools must be listed here; tests/test_server.py checks.
-TOOL_MODULES = (core, draw, image, layers, look, select)
+TOOL_MODULES = (adjust, core, draw, image, layers, look, select)
 
 
 def main() -> None:
