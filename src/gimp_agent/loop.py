@@ -17,19 +17,18 @@ from pydantic_ai.models import Model
 
 from gimp_agent.draw import draw, gimp_server
 from gimp_agent.judge import Verdict, judge_picture
-from gimp_agent.model_check import (
-    check_model,
-    context_copy_name,
+from gimp_agent.model_check import check_model, context_copy_name, models_from_env
+from gimp_agent.ollama import ollama_model
+from gimp_agent.settings import (
     judge_model_from_env,
     model_from_env,
-    models_from_env,
     ollama_url_from_env,
     thinking_from_env,
 )
-from gimp_agent.ollama import ollama_model
 from gimp_agent.setup import Report
-from gimp_mcp.activity import append_event, log_path_from_env, new_event
-from gimp_mcp.guidance import CHECKS, max_rounds_from_env
+from gimp_mcp.activity import append_event, new_event
+from gimp_mcp.config import log_path_from_env, max_rounds_from_env
+from gimp_mcp.guidance import CHECKS
 
 NO_PICTURE = "No image is open, so nothing was drawn."
 

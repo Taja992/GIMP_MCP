@@ -18,7 +18,6 @@ Never writes to stdout: in stdio mode stdout carries the MCP conversation.
 import json
 import logging
 import os
-import sys
 import time
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
@@ -33,25 +32,7 @@ SCHEMA_VERSION = 1  # bump when an event field is renamed or removed
 MAX_TEXT_LENGTH = 200  # longer argument strings (e.g. Python code) are cut to this
 MAX_FILE_BYTES = 1_000_000  # start a new file after about 1 MB...
 BACKUP_COUNT = 3  # ...and keep 3 old ones (activity.jsonl.1 to .3), then delete the oldest
-
-
-def default_log_path() -> Path:
-    """The usual place for this computer's log files, in a gimp-mcp folder."""
-    if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Logs"
-    else:
-        base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
-    return base / "gimp-mcp" / "activity.jsonl"
-
-
-def log_path_from_env() -> Path | None:
-    """Read GIMP_MCP_ACTIVITY_LOG: a file path, "off" for no log, unset for the default."""
-    value = os.environ.get("GIMP_MCP_ACTIVITY_LOG", "").strip()
-    if value.lower() in {"off", "0", "false", "no"}:
-        return None
-    return Path(value) if value else default_log_path()
+# Where the log goes is a setting: config.log_path_from_env().
 
 
 class ActivityLog:

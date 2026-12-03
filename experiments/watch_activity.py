@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from gimp_mcp.activity import default_log_path
+from gimp_mcp.config import default_log_path
 
 POLL_SECONDS = 0.5
 

@@ -6,7 +6,6 @@ Each tool forwards its work to GIMP through the bridge (see bridge_client.py).
 
 import asyncio
 import json
-import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -18,20 +17,16 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.activity import ActivityLog, log_path_from_env, log_tool_calls
-from gimp_mcp.bridge_client import (
-    DEFAULT_TIMEOUT,
-    PROTOCOL_VERSION,
-    BridgeClient,
-    BridgeError,
+from gimp_mcp.activity import ActivityLog, log_tool_calls
+from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, PROTOCOL_VERSION, BridgeClient, BridgeError
+from gimp_mcp.config import (
+    ALLOW_PYTHON_SETTING,
+    allow_python_from_env,
+    log_path_from_env,
+    max_rounds_from_env,
     port_from_env,
 )
-from gimp_mcp.guidance import (
-    auto_preview_text,
-    checklist_text,
-    instructions_text,
-    max_rounds_from_env,
-)
+from gimp_mcp.guidance import auto_preview_text, checklist_text, instructions_text
 from gimp_mcp.imaging import make_preview
 
 JsonDict = dict[str, Any]
@@ -40,7 +35,7 @@ SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed p
 DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
 AUTO_PREVIEW_SIZE = 512  # px; the picture execute_python adds after every run, kept small
 # Read once at startup: the server instructions are fixed when `server` is created below.
-MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see guidance.py
+MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py
 
 
 @dataclass
@@ -52,33 +47,22 @@ class AppContext:
     activity: ActivityLog | None  # where tool calls are recorded; None = log turned off
 
 
-def env_flag(name: str, default: bool) -> bool:
-    """Read an on/off environment variable. "0", "false", "no", "off" mean off."""
-    value = os.environ.get(name)
-    if value is None:
-        return default
-    return value.strip().lower() not in {"0", "false", "no", "off"}
-
-
 @asynccontextmanager
 async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     """Set up shared things at startup; code after `yield` would run at shutdown.
 
-    Settings come from environment variables:
-    GIMP_MCP_PORT: bridge port (default 10008), in case that port is taken.
-    GIMP_MCP_ALLOW_PYTHON: lets execute_python run code (default on; see README Security).
-    GIMP_MCP_ACTIVITY_LOG: activity log file, or "off" (default: a gimp-mcp folder in
-        the user's log folder; see activity.default_log_path).
-    GIMP_MCP_MAX_ROUNDS: change-look-fix rounds the model is told to use (default 3,
-        1-10); read at import into MAX_ROUNDS, because the instructions need it.
+    Settings come from config.py: the port, allow-python and the activity log are read
+    here, each time a client connects (tests rely on that); the round count is read
+    once at import into MAX_ROUNDS, because the instructions need it.
     """
-    port = port_from_env()  # first: a bad value stops the server before it opens the log
+    # Settings first: a bad value stops the server before it opens the log file.
+    port, allow_python = port_from_env(), allow_python_from_env()
     log_path = log_path_from_env()
     activity = ActivityLog(log_path) if log_path else None
     try:
         yield AppContext(
             bridge=BridgeClient(port=port),
-            allow_python=env_flag("GIMP_MCP_ALLOW_PYTHON", default=True),
+            allow_python=allow_python,
             activity=activity,
         )
     finally:  # server shutting down: close the log file
@@ -206,7 +190,7 @@ async def execute_python(
             "PythonDisabled",
             "execute_python is turned off on this server",
             "Use the other tools instead. The user can turn it on by setting"
-            " GIMP_MCP_ALLOW_PYTHON=1 for the MCP server and restarting it.",
+            f" {ALLOW_PYTHON_SETTING}=1 for the MCP server and restarting it.",
         )
     reply = await call_bridge(ctx, "execute_python", {"code": code}, timeout_seconds)
     if not reply["ok"]:

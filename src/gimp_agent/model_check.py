@@ -9,21 +9,20 @@ by `gimp-agent --setup`: Ollama's default context can be as small as 4,096 token
 its OpenAI-style API ignores a context size sent with a request.
 """
 
-import os
 from dataclasses import dataclass
 
 import httpx2
 
-MODEL_SETTING = "GIMP_AGENT_MODEL"
-JUDGE_MODEL_SETTING = "GIMP_AGENT_JUDGE_MODEL"  # empty: the drawing model judges too
-DEFAULT_MODEL = "qwen3-vl:8b-instruct"  # sees pictures, calls tools, answers without thinking
-URL_SETTING = "GIMP_AGENT_OLLAMA_URL"
-DEFAULT_URL = "http://localhost:11434"  # Ollama's own address, without /v1
-THINKING_SETTING = "GIMP_AGENT_THINKING"
-ON_WORDS = {"1", "true", "yes", "on"}
+from gimp_agent.settings import (
+    DEFAULT_MODEL,
+    SETUP_COMMAND,
+    URL_SETTING,
+    judge_model_from_env,
+    model_from_env,
+)
+
 TIMEOUT_SECONDS = 10
 CONTEXT_TOKENS = 16384  # plenty for one draw step: a 512 px picture is ~256 tokens for Qwen3-VL
-SETUP_COMMAND = "uv run --extra agent gimp-agent --setup"
 
 # What a model must be able to do: Ollama's capability name -> why, in plain words.
 Needs = dict[str, str]
@@ -42,18 +41,8 @@ class ModelCheck:
     message: str
 
 
-def model_from_env() -> str:
-    """The Ollama model to use: GIMP_AGENT_MODEL, default qwen3-vl:8b-instruct."""
-    return os.environ.get(MODEL_SETTING, "").strip() or DEFAULT_MODEL
-
-
-def judge_model_from_env() -> str:
-    """The Ollama model that judges: GIMP_AGENT_JUDGE_MODEL, default the drawing model."""
-    return os.environ.get(JUDGE_MODEL_SETTING, "").strip() or model_from_env()
-
-
 def models_from_env() -> list[tuple[str, Needs]]:
-    """The models to set up and check, each with what it must do.
+    """The models to set up and check (from the settings), each with what it must do.
 
     The drawing model, plus the judge if it's a different model.
     """
@@ -61,19 +50,6 @@ def models_from_env() -> list[tuple[str, Needs]]:
     if judge == drawer:
         return [(drawer, NEEDED_CAPABILITIES)]
     return [(drawer, NEEDED_CAPABILITIES), (judge, JUDGE_NEEDS)]
-
-
-def ollama_url_from_env() -> str:
-    """Ollama's address: GIMP_AGENT_OLLAMA_URL, default http://localhost:11434."""
-    return (os.environ.get(URL_SETTING, "").strip() or DEFAULT_URL).rstrip("/")
-
-
-def thinking_from_env() -> bool:
-    """GIMP_AGENT_THINKING: let the model think before drawing and judging. Off unless 1/true/yes/on.
-
-    Off by default: in a test the verdicts were the same, but thinking took 3-10x longer.
-    """
-    return os.environ.get(THINKING_SETTING, "").strip().lower() in ON_WORDS
 
 
 def context_copy_name(model: str) -> str:

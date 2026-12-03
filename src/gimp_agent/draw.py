@@ -5,7 +5,6 @@ Claude Desktop does) and lets the model use two of its tools. Python decides whe
 draw, look and stop; this step only draws.
 """
 
-import os
 import sys
 from typing import Any
 
@@ -16,6 +15,8 @@ from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
+
+from gimp_agent.settings import server_environment
 
 # Only what drawing needs; Python pings and takes the judge's preview itself. A short
 # tool list helps small models pick the right tool.
@@ -84,12 +85,12 @@ def drop_next(result: ToolResult) -> ToolResult:
 def gimp_server() -> MCPToolset:
     """Our MCP server, started as a child process when the toolset is opened.
 
-    Use it with `async with gimp_server() as server:`. It gets a copy of this process's
-    environment, so settings like GIMP_MCP_PORT reach it. Python in GIMP is always allowed:
-    the agent draws with execute_python.
+    Use it with `async with gimp_server() as server:`. Its environment comes from
+    settings.server_environment(): a copy of this one, with Python in GIMP allowed.
     """
-    env = {**os.environ, "GIMP_MCP_ALLOW_PYTHON": "1"}
-    transport = StdioTransport(command=sys.executable, args=["-m", "gimp_mcp.server"], env=env)
+    transport = StdioTransport(
+        command=sys.executable, args=["-m", "gimp_mcp.server"], env=server_environment()
+    )
     return MCPToolset(transport, process_tool_call=without_checklist)
 
 

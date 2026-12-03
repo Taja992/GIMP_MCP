@@ -5,7 +5,7 @@ import pytest
 from mcp import Client
 from mock_bridge import MockBridge, free_port
 
-from gimp_mcp.activity import MAX_TEXT_LENGTH, SCHEMA_VERSION, default_log_path, outcome
+from gimp_mcp.activity import MAX_TEXT_LENGTH, SCHEMA_VERSION, outcome
 from gimp_mcp.server import server
 
 pytestmark = pytest.mark.anyio
@@ -102,10 +102,3 @@ def test_outcome_treats_plain_text_and_images_as_ok():
     result = {"content": [{"type": "image", "data": "..."}, {"type": "text", "text": "hello"}]}
 
     assert outcome(result) == (True, None)
-
-
-def test_default_log_path_is_in_a_gimp_mcp_folder():
-    path = default_log_path()
-
-    assert path.name == "activity.jsonl"
-    assert path.parent.name == "gimp-mcp"

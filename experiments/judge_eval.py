@@ -21,9 +21,9 @@ from pathlib import Path
 import pydantic_ai
 
 from gimp_agent.judge import judge_picture
-from gimp_agent.model_check import context_copy_name, judge_model_from_env, ollama_url_from_env
+from gimp_agent.model_check import context_copy_name
 from gimp_agent.ollama import ollama_model
-from gimp_agent.settings import load_settings
+from gimp_agent.settings import judge_model_from_env, load_settings, ollama_url_from_env
 
 PICTURES = Path(__file__).parent / "judge_eval"
 CIRCLE = "a red circle in the middle of a white 512x512 image"

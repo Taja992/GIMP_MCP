@@ -1,4 +1,4 @@
-"""gimp-agent's .env settings file. Temporary files only: the real .env is never touched."""
+"""gimp-agent's settings: the readers and the .env file. The real .env is never touched."""
 
 import re
 from pathlib import Path
@@ -7,21 +7,36 @@ import pytest
 from dotenv import dotenv_values
 
 from gimp_agent import settings
-from gimp_agent.model_check import (
+from gimp_agent.settings import (
+    DEFAULT_MODEL,
+    DEFAULT_URL,
+    EXAMPLE_FILE,
+    JUDGE_MODEL_SETTING,
+    MODEL_SETTING,
+    SETTINGS,
+    THINKING_SETTING,
+    URL_SETTING,
     judge_model_from_env,
+    load_settings,
+    make_env_file,
     model_from_env,
     ollama_url_from_env,
+    server_environment,
+    settings_problem,
     thinking_from_env,
 )
-from gimp_agent.settings import EXAMPLE_FILE, SETTINGS, load_settings, make_env_file
-from gimp_mcp.activity import log_path_from_env
-from gimp_mcp.bridge_client import DEFAULT_PORT
-from gimp_mcp.guidance import max_rounds_from_env
+from gimp_mcp.config import (
+    ALLOW_PYTHON_SETTING,
+    PORT_SETTING,
+    log_path_from_env,
+    max_rounds_from_env,
+    port_from_env,
+)
 
 ROOT = Path(__file__).parent.parent
 SETTING_NAME = re.compile(r"GIMP_(?:AGENT|MCP)_[A-Z_]+")
 # The agent sets this one itself: it always draws with execute_python.
-NOT_IN_ENV_FILE = {"GIMP_MCP_ALLOW_PYTHON"}
+NOT_IN_ENV_FILE = {ALLOW_PYTHON_SETTING}
 
 
 def example_values() -> dict[str, str | None]:
@@ -49,6 +64,7 @@ def test_example_values_are_the_code_defaults(monkeypatch: pytest.MonkeyPatch):
             ollama_url_from_env(),
             thinking_from_env(),
             max_rounds_from_env(),
+            port_from_env(),
             log_path_from_env(),
         )
 
@@ -58,7 +74,6 @@ def test_example_values_are_the_code_defaults(monkeypatch: pytest.MonkeyPatch):
     for name, value in example_values().items():
         monkeypatch.setenv(name, value or "")
     assert read_all() == defaults
-    assert int(example_values()["GIMP_MCP_PORT"] or 0) == DEFAULT_PORT
 
 
 def test_every_setting_the_code_reads_is_in_the_env_file():
@@ -68,6 +83,53 @@ def test_every_setting_the_code_reads_is_in_the_env_file():
         for name in SETTING_NAME.findall(path.read_text(encoding="utf-8"))
     }
     assert in_code - NOT_IN_ENV_FILE == set(SETTINGS)
+
+
+# --- Readers ---
+
+
+def test_readers_have_defaults(monkeypatch: pytest.MonkeyPatch):
+    for name in (MODEL_SETTING, JUDGE_MODEL_SETTING, URL_SETTING, THINKING_SETTING):
+        monkeypatch.delenv(name, raising=False)
+    assert model_from_env() == DEFAULT_MODEL
+    assert judge_model_from_env() == DEFAULT_MODEL  # the drawing model judges too
+    assert ollama_url_from_env() == DEFAULT_URL
+    assert thinking_from_env() is False
+
+
+def test_readers_trim_what_they_read(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(MODEL_SETTING, " llava:13b ")
+    monkeypatch.setenv(JUDGE_MODEL_SETTING, " gemma3:12b ")
+    monkeypatch.setenv(URL_SETTING, "http://192.168.1.5:11434/")
+    monkeypatch.setenv(THINKING_SETTING, " Yes ")
+    assert model_from_env() == "llava:13b"
+    assert judge_model_from_env() == "gemma3:12b"
+    assert ollama_url_from_env() == "http://192.168.1.5:11434"  # trailing / removed
+    assert thinking_from_env() is True
+
+
+def test_empty_judge_model_means_the_drawing_model(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(MODEL_SETTING, "llava:13b")
+    monkeypatch.setenv(JUDGE_MODEL_SETTING, "")
+    assert judge_model_from_env() == "llava:13b"
+
+
+def test_settings_problem_names_the_bad_setting(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(THINKING_SETTING, "0")
+    monkeypatch.setenv(PORT_SETTING, "")
+    assert settings_problem() is None
+    monkeypatch.setenv(PORT_SETTING, "abc")
+    assert PORT_SETTING in (settings_problem() or "")
+    monkeypatch.setenv(THINKING_SETTING, "flase")
+    assert THINKING_SETTING in (settings_problem() or "")
+
+
+def test_agents_server_always_gets_python(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(ALLOW_PYTHON_SETTING, "0")
+    monkeypatch.setenv(PORT_SETTING, "10009")
+    env = server_environment()
+    assert env[ALLOW_PYTHON_SETTING] == "1"  # the agent draws with execute_python
+    assert env[PORT_SETTING] == "10009"  # the rest is passed on as it is
 
 
 # --- Loading ---

@@ -4,19 +4,12 @@ No menu needed: the server sends these texts on its own. instructions_text() goe
 to the app when it connects (some apps put it in the model's background rules);
 checklist_text() rides along with every get_preview reply, and auto_preview_text()
 with the picture execute_python sends back after a run (every app shows tool replies).
-gimp-agent reuses CHECKS and max_rounds_from_env(), so both ways of looping check
-the same things.
+gimp-agent reuses CHECKS and the same round setting (config.max_rounds_from_env()),
+so both ways of looping check the same things. Plain text only: no settings, no MCP.
 """
 
-import logging
-import os
-
-ROUNDS_SETTING = "GIMP_MCP_MAX_ROUNDS"
-DEFAULT_ROUNDS = 3  # each round adds a preview image to the chat; small contexts fill fast
-MAX_ROUNDS = 10
-
 # What a finished picture must pass: (name, what it means). Data, not prose, so the
-# agent can build its JSON PASS/FAIL answer from the same list later.
+# agent builds its JSON PASS/FAIL answer (judge.Verdict) from the same list.
 CHECKS: tuple[tuple[str, str], ...] = (
     ("brief", "everything asked for is there, nothing extra"),
     ("layout", "shapes, sizes and positions are right"),
@@ -24,34 +17,6 @@ CHECKS: tuple[tuple[str, str], ...] = (
     ("edges", "clean, no stray marks, gaps or smudges"),
     ("fit", "nothing is cut off at the canvas edge, unless asked"),
 )
-
-logger = logging.getLogger(__name__)
-
-
-def max_rounds_from_env() -> int:
-    """Read GIMP_MCP_MAX_ROUNDS: a whole number from 1 to MAX_ROUNDS, default 3.
-
-    A bad value falls back to the default with a warning on stderr (the app's log),
-    rather than stopping the server: a server that won't start just looks broken.
-    "5.0" counts as 5, in case an app writes numbers that way.
-    """
-    value = os.environ.get(ROUNDS_SETTING, "").strip()
-    if not value:
-        return DEFAULT_ROUNDS
-    try:
-        number = float(value)
-    except ValueError:
-        number = 0.0  # not a number at all: treated like any other bad value
-    if number.is_integer() and 1 <= number <= MAX_ROUNDS:
-        return int(number)
-    logger.warning(
-        "%s=%r is not a whole number from 1 to %d; using %d.",
-        ROUNDS_SETTING,
-        value,
-        MAX_ROUNDS,
-        DEFAULT_ROUNDS,
-    )
-    return DEFAULT_ROUNDS
 
 
 def checks_text() -> str:

@@ -3,7 +3,8 @@
 import httpx2
 from fake_ollama import VISION_MODEL, FakeOllama
 
-from gimp_agent.model_check import CONTEXT_TOKENS, DEFAULT_URL
+from gimp_agent.model_check import CONTEXT_TOKENS
+from gimp_agent.settings import DEFAULT_URL
 from gimp_agent.setup import setup_model
 
 MODEL = "qwen3-vl:8b-instruct"

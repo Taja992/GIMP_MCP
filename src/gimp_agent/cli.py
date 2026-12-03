@@ -13,7 +13,13 @@ import argparse
 import asyncio
 import importlib.util
 
-from gimp_agent.model_check import check_model, models_from_env, ollama_url_from_env
+from gimp_agent.model_check import check_model, models_from_env
+from gimp_agent.settings import (
+    load_settings,
+    make_env_file,
+    ollama_url_from_env,
+    settings_problem,
+)
 from gimp_agent.setup import setup_model
 
 INSTALL_HINT = (
@@ -70,12 +76,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    # Lazy like run_request: python-dotenv comes with the extra, checked just above.
-    from gimp_agent.settings import load_settings, make_env_file
-
     if args.setup and make_env_file():
         print("Made .env from .env.example: your gimp-agent settings live there.")
-    problem = load_settings()
+    problem = load_settings() or settings_problem()
     if problem:
         print(f"Problem: {problem}")
         return 1

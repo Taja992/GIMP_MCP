@@ -1,19 +1,10 @@
-import logging
 import re
 
 import pytest
 from mcp import Client
 
 from gimp_mcp import server as server_module
-from gimp_mcp.guidance import (
-    CHECKS,
-    DEFAULT_ROUNDS,
-    ROUNDS_SETTING,
-    auto_preview_text,
-    checklist_text,
-    instructions_text,
-    max_rounds_from_env,
-)
+from gimp_mcp.guidance import CHECKS, auto_preview_text, checklist_text, instructions_text
 from gimp_mcp.server import server
 
 pytestmark = pytest.mark.anyio
@@ -29,44 +20,7 @@ async def mcp_client():
         yield client
 
 
-# --- the GIMP_MCP_MAX_ROUNDS setting ---
-
-
-def test_rounds_default_to_three(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv(ROUNDS_SETTING, raising=False)
-
-    assert max_rounds_from_env() == DEFAULT_ROUNDS == 3
-
-
-@pytest.mark.parametrize(("value", "expected"), [("5", 5), (" 10 ", 10), ("1", 1), ("5.0", 5)])
-def test_rounds_can_be_set(monkeypatch: pytest.MonkeyPatch, value: str, expected: int):
-    monkeypatch.setenv(ROUNDS_SETTING, value)
-
-    assert max_rounds_from_env() == expected
-
-
-@pytest.mark.parametrize("value", ["0", "11", "-2", "2.5", "three"])
-def test_bad_rounds_fall_back_with_a_warning(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, value: str
-):
-    monkeypatch.setenv(ROUNDS_SETTING, value)
-
-    with caplog.at_level(logging.WARNING):
-        assert max_rounds_from_env() == DEFAULT_ROUNDS
-    assert ROUNDS_SETTING in caplog.text
-
-
-def test_empty_rounds_setting_means_default_without_warning(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
-    monkeypatch.setenv(ROUNDS_SETTING, "")  # e.g. an app passing an unset field
-
-    with caplog.at_level(logging.WARNING):
-        assert max_rounds_from_env() == DEFAULT_ROUNDS
-    assert not caplog.text
-
-
-# --- the texts ---
+# --- the texts (the GIMP_MCP_MAX_ROUNDS setting itself: test_config.py) ---
 
 
 @pytest.mark.parametrize("text_for", [checklist_text, instructions_text])

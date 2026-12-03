@@ -17,7 +17,8 @@ import sys
 import uuid
 from typing import Any
 
-from gimp_mcp.bridge_client import DEFAULT_HOST, port_from_env
+from gimp_mcp.bridge_client import DEFAULT_HOST
+from gimp_mcp.config import port_from_env
 
 
 def send_command(command: str, args: dict[str, Any], port: int) -> dict[str, Any]:

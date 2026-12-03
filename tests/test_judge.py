@@ -118,11 +118,12 @@ async def test_answer_missing_a_check_is_retried():
     assert replies == []  # both answers were used: the first was sent back
 
 
-def test_command_does_not_import_pydantic_ai():
-    # cli.py must start without PydanticAI, so it can tell users to add --extra agent.
-    # A fresh Python process, because this test process has already imported it.
-    code = "import sys, gimp_agent.cli; print('pydantic_ai' in sys.modules)"
+def test_command_does_not_import_the_extra_packages():
+    # cli.py must start without the `agent` extra (PydanticAI, python-dotenv), so it can
+    # tell users to add --extra agent. It imports settings.py, so that must not import
+    # dotenv at the top either. A fresh Python process: this one has imported both.
+    code = "import sys, gimp_agent.cli; print(sorted({'pydantic_ai', 'dotenv'} & set(sys.modules)))"
     output = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     ).stdout
-    assert output.strip() == "False"
+    assert output.strip() == "[]"
