@@ -28,6 +28,8 @@ How each feature works, in plain words. One heading per feature.
 - [Adjusts colors](#adjusts-colors)
 - [Applies filters](#applies-filters)
 - [Tileable edges (textures)](#tileable-edges-textures)
+- [Generates textures](#generates-textures)
+- [Makes texture map sets](#makes-texture-map-sets)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -179,6 +181,8 @@ How each feature works, in plain words. One heading per feature.
 - With `select_by_color` it works like the paint bucket; with `select_region` it fills boxes and circles.
 - It paints on a new layer unless given `layer_id`; "transparent" erases a hole in that layer.
 - The last two hex digits make paint see-through in every tool: `#ff000080` is half see-through red.
+- `fill(pattern="Bricks")` uses GIMP's built-in patterns; they repeat from the layer's corner.
+- A pattern repeats evenly only when its size divides the canvas; the reply says so.
 
 ## Paints gradients
 
@@ -209,6 +213,7 @@ How each feature works, in plain words. One heading per feature.
 - `export_image` saves the visible layers to PNG, JPG, WebP, TIFF, BMP or XCF, picked by the extension.
 - It never overwrites a file unless the model says `overwrite=true`.
 - Exporting doesn't change the image, so no picture comes back.
+- `layer_id` saves just one layer, even a hidden one: how texture maps are saved.
 
 ## Selects areas
 
@@ -250,6 +255,23 @@ How each feature works, in plain words. One heading per feature.
 - `get_preview(tiles=2 or 3)` shows copies side by side, so seams and repeats become visible.
 - `make_seamless` runs GIMP's Tile Seamless on a whole canvas-sized layer: great on busy textures, mixes up big shapes.
 - The verify script measures seams: the jump across the wrap edge compared with normal neighbour jumps.
+
+## Generates textures
+
+- `generate_texture` paints noise, clouds, cells, plasma, waves, checkerboard, grid or maze onto a layer.
+- They're GIMP's own Render filters; settings use GEGL's names, and `describe_filter` lists them.
+- Seamless by default: a generator's own tiling switch, or Tile Seamless afterwards.
+- Checkerboard, grid and maze repeat only when their cell size divides the canvas.
+- `colors` recolors gray results dark to light, with GIMP's Gradient Map: wood, stone, sand.
+- Texture tools' replies say to check seams with a tiled preview, and suggest power-of-two sizes.
+
+## Makes texture map sets
+
+- `generate_map_set` turns a color texture into height, normal and roughness maps for Blender.
+- Height is the brightness; the normal map is GIMP's Normal Map filter, flipped to Blender's style.
+- Roughness is the brightness inverted and squeezed, a starting point to adjust.
+- Maps are hidden layers above the texture, so the image still looks the same.
+- Each map is saved with `export_image(layer_id=...)`, named like `brick_normal.png`.
 
 ## Checks its own work
 

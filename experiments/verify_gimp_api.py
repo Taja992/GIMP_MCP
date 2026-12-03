@@ -1016,6 +1016,187 @@ def check_make_seamless() -> str:
     return f"whole layer {before} -> {after}; selection restored, no channel left"
 
 
+def gradient_map(layer: Gimp.Layer, dark: str, light: str) -> None:
+    """GIMP's Colors > Map > Gradient Map through dark -> light (the bridge's map_to_colors)."""
+    gradient = Gimp.Gradient.new("verify gradient map")
+    Gimp.context_push()
+    try:
+        gradient.segment_set_left_color(0, Gegl.Color.new(dark))
+        gradient.segment_set_right_color(0, Gegl.Color.new(light))
+        Gimp.context_set_gradient(gradient)
+        procedure = Gimp.get_pdb().lookup_procedure("plug-in-gradmap")
+        config = procedure.create_config()
+        config.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)
+        config.set_property("image", layer.get_image())
+        config.set_core_object_array("drawables", [layer])  # set_property can't take a list
+        status = procedure.run(config).index(0)
+        if status != Gimp.PDBStatusType.SUCCESS:
+            raise RuntimeError(f"plug-in-gradmap returned {status.value_nick}")
+    finally:
+        Gimp.context_pop()
+        gradient.delete()
+
+
+def check_generators() -> str:
+    """What generate_texture relies on: sizes, tiling per generator, the gradient map.
+
+    - plasma and sinus render only their width x height (default 1024 x 768): set
+      them to the layer size, or a bigger layer stays partly empty.
+    - noise-solid tiles with tileable + width/height; cell-noise (like perlin,
+      simplex, plasma) needs tile-seamless afterwards.
+    - checkerboard repeats when twice its cell size divides the layer.
+    - plug-in-gradmap recolors by brightness, only inside the selection.
+    """
+    big, layer = new_rgba_image(1100, 900)
+    try:
+        run_filter(layer, "gegl:plasma", {})
+        corner = layer_bytes(layer, 1090, 890, 1, 1)
+        if corner[3] != 0:
+            raise RuntimeError("plasma filled past 1024x768 without width/height: recheck")
+        run_filter(layer, "gegl:plasma", {"width": 1100, "height": 900})
+        if layer_bytes(layer, 1090, 890, 1, 1)[3] != 255:
+            raise RuntimeError("plasma with the layer size left the corner empty")
+    finally:
+        big.delete()
+
+    image, layer = new_rgba_image(EDGE_SIZE, EDGE_SIZE)
+    try:
+        run_filter(
+            layer, "gegl:noise-solid", {"tileable": True, "width": EDGE_SIZE, "height": EDGE_SIZE}
+        )
+        solid = seam_ratio(layer)
+        run_filter(layer, "gegl:cell-noise", {})
+        cells_raw = seam_ratio(layer)
+        run_filter(layer, "gegl:tile-seamless", {})
+        cells = seam_ratio(layer)
+        if not (solid < SEAMLESS[1] and cells < SEAMLESS[1] < SEAM < cells_raw):
+            raise RuntimeError(f"seams: noise-solid {solid}, cells {cells_raw} -> {cells}")
+
+        run_filter(layer, "gegl:checkerboard", {"x": 16, "y": 16})
+        row = layer_bytes(layer, 0, 0, EDGE_SIZE, 1)
+        period = 32 * 4  # two cells, 4 bytes a pixel
+        if row[:period] != row[period : 2 * period]:
+            raise RuntimeError("checkerboard doesn't repeat every two cells")
+
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, EDGE_SIZE // 2, EDGE_SIZE)
+        run_filter(layer, "gegl:noise-solid", {"width": EDGE_SIZE, "height": EDGE_SIZE})
+        gradient_map(layer, "#3b2a1a", "#c89a5a")
+        inside = layer_bytes(layer, 0, 0, 1, 1)
+        outside = layer_bytes(layer, EDGE_SIZE - 1, 0, 1, 1)
+        if inside[0] == inside[1] == inside[2] or not inside[0] > inside[2]:
+            raise RuntimeError(f"gradient map didn't tint the selection: {inside.hex()}")
+        if outside.hex() not in ("000000ff", "ffffffff"):  # the checkerboard, untouched
+            raise RuntimeError(
+                f"gradient map changed pixels outside the selection: {outside.hex()}"
+            )
+    finally:
+        image.delete()
+    return (
+        f"plasma needs width/height; seams noise-solid {solid}, cells {cells_raw} -> {cells}; "
+        "checkerboard period 2 cells; gradient map tints the selection only"
+    )
+
+
+def pattern_fill(layer: Gimp.Layer, name: str) -> tuple[int, int]:
+    """Fill the layer with one of GIMP's patterns (the bridge's fill_with_pattern); its size."""
+    pattern = Gimp.Pattern.get_by_name(name)
+    Gimp.context_push()
+    try:
+        Gimp.context_set_pattern(pattern)
+        layer.edit_fill(Gimp.FillType.PATTERN)
+    finally:
+        Gimp.context_pop()
+    _, width, height, _ = pattern.get_info()
+    return width, height
+
+
+def check_pattern_fill() -> str:
+    """What fill(pattern=...) relies on: names, sizes, where the pattern starts, seams.
+
+    - Gimp.Pattern.get_by_name gives None for an unknown name; get_info has the size.
+    - The pattern repeats from the layer's top-left corner, not the image's.
+    - Bricks repeats cleanly by itself (on a canvas a multiple of 96); Pine doesn't.
+    """
+    if Gimp.Pattern.get_by_name("No such pattern") is not None:
+        raise RuntimeError("an unknown pattern name gave a pattern")
+    image, layer = new_rgba_image(96 * 4, 96 * 4)
+    try:
+        size = pattern_fill(layer, "Bricks")
+        bricks = seam_ratio(layer)
+        offset = Gimp.Layer.new(
+            image, "offset", 64, 64, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(offset, None, 0)
+        offset.set_offsets(10, 7)
+        pattern_fill(offset, "Bricks")
+        if layer_bytes(offset, 0, 0, 8, 1) != layer_bytes(layer, 0, 0, 8, 1):
+            raise RuntimeError("the pattern doesn't start at the layer's corner")
+        pine_size = pattern_fill(layer, "Pine")
+        Gimp.Layer.resize(layer, pine_size[0], pine_size[1], 0, 0)
+        pine = seam_ratio(layer)
+        if size != (96, 96) or not bricks < SEAMLESS[1] < SEAM < pine:
+            raise RuntimeError(f"Bricks {size} seam {bricks}, Pine {pine_size} seam {pine}")
+    finally:
+        image.delete()
+    return f"Bricks {size} seam {bricks}; Pine {pine_size} alone seam {pine}; starts at the layer corner"
+
+
+def check_map_set() -> str:
+    """What generate_map_set and export_image(layer_id) rely on.
+
+    - gegl:normal-map's default is DirectX style (a bump's top edge dark green);
+      flip-y gives OpenGL style (top edge light green), which Blender expects.
+    - tileable keeps a seamless height seamless.
+    - A hidden layer saves through a temporary one-layer image (as the preview).
+    """
+    image, layer = new_rgba_image(EDGE_SIZE, EDGE_SIZE)
+    try:
+        gradient = Gimp.Gradient.new("verify bump")
+        Gimp.context_push()
+        try:
+            gradient.segment_set_left_color(0, Gegl.Color.new("#ffffff"))
+            gradient.segment_set_right_color(0, Gegl.Color.new("#000000"))
+            Gimp.context_set_gradient(gradient)
+            middle = EDGE_SIZE // 2
+            layer.edit_gradient_fill(
+                Gimp.GradientType.RADIAL, 0.0, False, 1, 0.0, False, middle, middle, middle, 2
+            )
+        finally:
+            Gimp.context_pop()
+            gradient.delete()
+        run_filter(layer, "gegl:normal-map", {"scale": 10.0, "flip-y": True, "tileable": True})
+        top = layer_bytes(layer, middle, middle - 12, 1, 1)
+        right = layer_bytes(layer, middle + 12, middle, 1, 1)
+        if not (top[1] > 128 and right[0] > 128):
+            raise RuntimeError(f"not OpenGL style: top {top.hex()}, right {right.hex()}")
+
+        run_filter(layer, "gegl:noise-solid", {"tileable": True, "width": 64, "height": 64})
+        run_filter(layer, "gegl:normal-map", {"scale": 10.0, "flip-y": True, "tileable": True})
+        seams = seam_ratio(layer)
+        if seams > SEAMLESS[1]:
+            raise RuntimeError(f"normal map of seamless noise has a seam: {seams}")
+
+        layer.set_visible(False)
+        alone = Gimp.Image.new(EDGE_SIZE, EDGE_SIZE, Gimp.ImageBaseType.RGB)
+        copy = Gimp.Layer.new_from_drawable(layer, alone)
+        alone.insert_layer(copy, None, 0)
+        copy.set_visible(True)
+        OUT_DIR.mkdir(exist_ok=True)
+        path = OUT_DIR / "verify_hidden_layer.png"
+        saved = Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, alone, Gio.File.new_for_path(str(path)), None
+        )
+        alone.delete()
+        if not saved or path.stat().st_size < 100:
+            raise RuntimeError("the hidden layer wasn't saved")
+    finally:
+        image.delete()
+    return (
+        f"flip-y = OpenGL (top {top.hex()[:6]}, right {right.hex()[:6]}); "
+        f"seamless normal map seam {seams}; hidden layer saved"
+    )
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -1074,6 +1255,9 @@ def main() -> None:
         ("Filters", check_filters),
         ("Edges", check_edges),
         ("Make seamless", check_make_seamless),
+        ("Generators", check_generators),
+        ("Pattern fill", check_pattern_fill),
+        ("Map set", check_map_set),
     ]
     results = [run_check(name, check) for name, check in checks]
 

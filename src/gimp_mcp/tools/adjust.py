@@ -7,6 +7,7 @@ from pydantic import Field
 
 from gimp_mcp.app import AppContext, JsonDict, call_bridge, given_args, server
 from gimp_mcp.tools.look import run_and_show
+from gimp_mcp.tools.texture import Generator
 
 # The GEGL filters apply_filter offers (names without "gegl:"; the bridge's FILTERS must
 # match, guard in tests/test_adjust.py).
@@ -119,8 +120,10 @@ async def adjust_colors(
 
 
 @server.tool()
-async def describe_filter(ctx: Context[AppContext], filter: Filter) -> JsonDict:
+async def describe_filter(ctx: Context[AppContext], filter: Filter | Generator) -> JsonDict:
     """List a filter's settings, to use their real names in apply_filter. Changes nothing.
+
+    Also takes generate_texture's kinds (noise-solid, cell-noise, maze, ...).
 
     Each setting: name, description, kind (number, integer, boolean, choice,
     color), default, min/max (null = no limit) or choices.

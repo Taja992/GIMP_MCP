@@ -178,8 +178,29 @@ async def test_fill_errors_come_back_without_a_picture(call_tool: ToolCaller):
     assert json_text_of(result) == {"ok": False, "error": error}
 
 
+async def test_fill_with_a_pattern_adds_the_texture_check(call_tool: ToolCaller):
+    result, requests = await call_tool("fill", {"pattern": "Bricks"})
+
+    assert requests[0]["args"] == {"pattern": "Bricks"}
+    assert "tiles=2" in json_text_of(result)["next"]
+
+
+async def test_fill_with_a_color_has_no_texture_check(call_tool: ToolCaller):
+    result, _ = await call_tool("fill", {"color": "#87ceeb"})
+
+    assert "tiles=2" not in json_text_of(result)["next"]
+
+
+@pytest.mark.parametrize("args", [{}, {"color": "#ffffff", "pattern": "Bricks"}])
+async def test_fill_needs_exactly_one_of_color_and_pattern(call_tool: ToolCaller, args: JsonDict):
+    result, requests = await call_tool("fill", args)
+
+    assert json_text_of(result)["ok"] is False
+    assert requests == []
+
+
 @pytest.mark.parametrize(
-    "args", [{}, {"color": "blue"}, {"color": "#12345"}, {"color": "#fff", "name": ""}]
+    "args", [{"color": "blue"}, {"color": "#12345"}, {"color": "#fff", "name": ""}]
 )
 async def test_fill_refuses_bad_values_before_gimp(call_tool: ToolCaller, args: JsonDict):
     result, requests = await call_tool("fill", args)

@@ -10,6 +10,7 @@ from gimp_mcp.app import (
     AppContext,
     HexColor,
     JsonDict,
+    error_result,
     given_args,
     server,
 )
@@ -114,13 +115,19 @@ async def draw_shape(
 async def fill(
     ctx: Context[AppContext],
     color: Annotated[
-        str,
+        str | None,
         Field(
             pattern=COLOR_OR_TRANSPARENT_PATTERN,
             description='Hex color, e.g. "#3366ff" ("#3366ff80" = half see-through), '
             'or "transparent" to erase (needs layer_id).',
         ),
-    ],
+    ] = None,
+    pattern: Annotated[
+        str | None,
+        Field(
+            min_length=1, description='One of GIMP\'s patterns instead of a color, e.g. "Bricks".'
+        ),
+    ] = None,
     layer_id: Annotated[
         int | None, Field(description="Fill this layer instead of a new one.")
     ] = None,
@@ -132,23 +139,39 @@ async def fill(
         int | None, Field(description="Image for the new layer. Leave out for the newest.")
     ] = None,
 ) -> list[Image | str] | JsonDict:
-    """Fill the current selection with one color; with nothing selected, the whole layer.
+    """Fill the current selection with a color or a pattern; nothing selected: the whole layer.
 
-    Without layer_id the color goes on a new layer at the top (named `name`, or
-    "fill"), so it can be fixed alone. color "transparent" erases the selection
-    from layer_id instead (a see-through hole).
+    Give color or pattern, not both. Without layer_id the fill goes on a new
+    layer at the top (named `name`, or "fill"), so it can be fixed alone. color
+    "transparent" erases the selection from layer_id instead (a see-through hole).
+
+    pattern uses GIMP's built-in patterns, e.g. Bricks, Wood, Stone, Slate,
+    Marble #1, Granite #1, Leather, Burlap, Rocks, Pine, Ice, Paper, Crinkled
+    Paper, Dried mud, Tree Bark, Walnut (a wrong name lists close ones). A
+    pattern repeats from the layer's top-left corner at its own size
+    ("pattern_size", e.g. 96x96): as a texture it repeats evenly only when
+    that size divides the canvas ("repeats_evenly"); otherwise use a canvas
+    that's a multiple of it, or make_seamless afterwards.
 
     Examples:
         paint bucket: select_by_color(x=100, y=80), then fill(color="#ff0000")
         a sky band: select_region(shape="rectangle", x=0, y=0, width=512, height=200),
         then fill(color="#87ceeb", name="sky")
+        a brick wall: create_canvas(width=384, height=384), then fill(pattern="Bricks")
 
     Replies with a small picture plus JSON text: {"ok": true, "result":
     {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "selection" ({"x", "y", "width", "height"} that was filled, or null = whole layer)}}.
+    "selection" ({"x", "y", "width", "height"} that was filled, or null = whole
+    layer); with a pattern also "pattern", "pattern_size", "repeats_evenly"}}.
     """
-    args = given_args(color=color, layer_id=layer_id, name=name, image_id=image_id)
-    return await run_and_show(ctx, "fill", args)
+    if (color is None) == (pattern is None):
+        return error_result(
+            "InvalidArgument",
+            "give either color or pattern (one of them)",
+            'e.g. fill(color="#ff8800") or fill(pattern="Bricks")',
+        )
+    args = given_args(color=color, pattern=pattern, layer_id=layer_id, name=name, image_id=image_id)
+    return await run_and_show(ctx, "fill", args, texture=pattern is not None)
 
 
 # GIMP's gradient shapes (Gimp.GradientType names on 3.2.6; the bridge checks them too).

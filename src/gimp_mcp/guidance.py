@@ -6,7 +6,10 @@ checklist_text() rides along with every get_preview reply, and auto_preview_text
 with the picture execute_python and draw_shape send back (every app shows tool replies).
 gimp-agent reuses CHECKS and the same round setting (config.max_rounds_from_env()),
 so both ways of looping check the same things. Plain text only: no settings, no MCP.
+texture_check_text() adds the texture tools' own check (seams, size) to their "next".
 """
+
+from gimp_mcp.geometry import is_power_of_two, nearest_power_of_two
 
 # What a finished picture must pass: (name, what it means). Data, not prose, so the
 # agent builds its JSON PASS/FAIL answer (judge.Verdict) from the same list.
@@ -52,6 +55,43 @@ def auto_preview_text(image_id: int, max_rounds: int, *, newest: bool) -> str:
     return shows + checklist_text(max_rounds)
 
 
+def texture_check_text(width: int, height: int) -> str:
+    """The extra "next" line for texture tools: look for seams; suggest a power-of-two size.
+
+    Replaces a separate make_texture prompt (prompts only run when the user picks them).
+    The size is only a suggestion: Blender takes any size (owner's choice, DECISIONS.md).
+    """
+    text = (
+        "Texture check: call get_preview with tiles=2 and look where the copies meet: "
+        "a line or a jump there is a seam, and a spot that catches the eye repeats."
+    )
+    if not (is_power_of_two(width) and is_power_of_two(height)):
+        text += (
+            f" The size {width}x{height} is not a power of two: Blender takes it, but game "
+            "engines and texture compression prefer sizes like 512, 1024 or 2048 "
+            f"(nearest: {nearest_power_of_two(width)}x{nearest_power_of_two(height)}); "
+            "if that matters, start with create_canvas at that size."
+        )
+    return text
+
+
+def map_set_text(layer_ids: dict[str, int]) -> str:
+    """The "next" line for generate_map_set: what the picture shows, how to check and export.
+
+    layer_ids: map kind ("albedo", "height", "normal", "roughness") -> layer id.
+    """
+    listed = ", ".join(f"{kind} {layer_id}" for kind, layer_id in layer_ids.items())
+    return (
+        f"The picture is the normal map alone (layer {layer_ids['normal']}). The maps are "
+        f"hidden layers above the albedo (layer ids: {listed}); look at each with "
+        "get_preview(layer_id=..., tiles=2). For Blender, save each with "
+        'export_image(layer_id=..., path="<folder>/<name>_albedo.png"), then _height, '
+        "_normal and _roughness. The normal map is OpenGL style (green up), as Blender "
+        "expects; if the bumps look too flat or too harsh, delete the maps "
+        "(delete_layer) and run generate_map_set again with another strength."
+    )
+
+
 def instructions_text(max_rounds: int) -> str:
     """The server instructions sent when an app connects."""
     return f"""\
@@ -68,7 +108,9 @@ flip or crop a layer; resize_canvas for more room; select_region or select_by_co
 to pick an area, then fill to paint it (a selection also limits execute_python edits); \
 adjust_colors for brightness, contrast, hue, levels, curves and more; apply_filter for \
 blurs, noise, distortions and effects (describe_filter lists a filter's settings); \
-export_image to save the result; \
+for repeating textures, generate_texture (noise, cells, plasma, checkerboard...), \
+make_seamless and generate_map_set (height, normal and roughness maps); export_image \
+to save the result; \
 execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush().

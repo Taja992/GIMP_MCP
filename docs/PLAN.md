@@ -45,7 +45,7 @@ Decisions made (details in DECISIONS.md):
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
 - [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
 - [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
-- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, and later texture tools): its own step, ask the owner first
+- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, `generate_texture`, `fill(pattern=...)`, `generate_map_set`, `export_image(layer_id=...)`): its own step, ask the owner first
 - [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
 
 Steps:
@@ -98,18 +98,18 @@ Shared:
 - [x] Deprecated calls replaced (step 42b): 11 `Gimp.Drawable` color methods -> GIMP's own color filters (same pixels, verified side by side), PyGObject `__enum_values__` -> iterating the enum; guard test + verify script fails on any deprecation warning
 
 Textures (Blender):
-- [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line
+- [x] Pattern fills (step 46, protocol 16): `fill(pattern="Bricks")` (an option on `fill`, GIMP's Edit > Fill with Pattern); reply has `pattern_size` and `repeats_evenly` (most patterns are 45-160 px, not powers of two)
 - [x] `make_seamless` + tiled preview so the model can spot seams (step 44, protocol 13): `get_preview(tiles=2|3)` (an option, not a separate tool) and `make_seamless(layer_id)` (GIMP's Tile Seamless, whole layer)
 - [x] `apply_filter` `wrap_edges` option via the 3x3 tile trick (step 44b, protocol 14): off by default, centered filters refused, layer must cover the canvas
-- [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL. Reuse, don't duplicate: `require_canvas_sized`, GIMP's Tile Seamless for generators that can't tile (as `make_seamless`). Also here: texture tools' replies add a seam check to their `"next"` text ("look with get_preview(tiles=2)"), replacing the Phase 5 `make_texture` prompt (owner's choice)
-- [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
+- [x] Procedural generators (step 45, protocol 15): `generate_texture(kind)`, 9 GEGL generators (solid noise, perlin, simplex, cells, plasma, sinus, checkerboard, grid, maze), seamless by default (own tiling or Tile Seamless), `colors` via GIMP's Gradient Map, new layer or `layer_id`; `describe_filter` lists their settings. Texture tools' replies add a seam check (+ power-of-two suggestion) to `"next"`, replacing the Phase 5 `make_texture` prompt
+- [x] `generate_map_set` (step 47, protocol 17): height (desaturate), normal (`gegl:normal-map`, OpenGL style for Blender, tileable), roughness (inverted, 25-90%) as hidden layers above the albedo; picture = the normal map
 - [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the 3x3 tile trick (`gegl:tile` cut to 3 x 3 copies, shadow buffer) makes a filter wrap (corrected in step 44b: the endless version changed nothing); `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md)
-- [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
+- [x] Power-of-two sizes **suggested, not enforced** (Blender takes any size; texture replies name the nearest); map export = `export_image(layer_id=...)` (step 47, saves one layer even if hidden), the reply gives the `name_albedo.png`, `name_normal.png`… convention
 
 Logo/brand:
 - [ ] Paths: create from points, stroke/fill, export paths to SVG
 - [ ] Consider GIMP 3.2 **vector layers** (`gimp-vector-layer-new`, fill/stroke color, width, dashes): shapes that stay editable in GIMP afterwards; decide when building the logo tools
-- [ ] `export_variants` (sizes list, transparent bg, favicon sizes)
+- [ ] `export_variants` (sizes list, transparent bg, favicon sizes); build on `export_image` (incl. its `layer_id`, step 47) rather than a second export path
 - [ ] Palette tools: set/apply named brand palette
 
 ## Phase 4 — Discovery, safety, robustness

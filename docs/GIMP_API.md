@@ -258,6 +258,17 @@ Verified on 3.2.6 (`verify_gimp_api.py` check "Edges"; groundwork for the Textur
 - `layer.offset(True, Gimp.OffsetType.WRAP_AROUND, color, dx, dy)` (not deprecated) shifts with wrap-around: by half the size it moves a seam from the edges into the middle (edges then 0.87), where it can be seen and painted over (GIMP's Layer > Transform > Offset).
 - **Some GEGL operations are hidden from `DrawableFilter`**: `Gimp.DrawableFilter.new(layer, "gegl:linear-gradient", ...)` raises `TypeError: constructor returned NULL` (GIMP prints "The filter is hidden"). Check a new operation before relying on it.
 
+## Generators, patterns and normal maps (what the texture tools do)
+
+Verified on 3.2.6 (`verify_gimp_api.py` checks "Generators", "Pattern fill", "Map set"; probes for steps 45-47).
+
+- Generators run as `DrawableFilter`s and paint over the layer (or the selection). `gegl:plasma`, `gegl:sinus` and `gegl:noise-solid` render only their `width` x `height` (default 1024 x 768): **set them to the layer size**, or a bigger layer stays partly empty and `noise-solid` tiles at the wrong size.
+- Tiling: `noise-solid` (`tileable`), `sinus` (`tiling`, with the size set) and `maze` (`tileable`) tile by themselves; perlin, simplex, cell-noise and plasma need `gegl:tile-seamless` (seam ~1.4-1.6 after). Checkerboard repeats every 2 cells, grid and maze every cell: they tile only when that divides the layer size. The seam ratio means little on hard-edged patterns (checkerboard scores 21 while tiling perfectly): look at a tiled copy instead.
+- Recolor by brightness = GIMP's Colors > Map > Gradient Map: `plug-in-gradmap` (arguments run-mode, image, drawables) with the context gradient. There is no `gegl:gradient-map`. A list argument needs `config.set_core_object_array("drawables", [layer])` (`set_property` raises TypeError). Follows the selection; status `SUCCESS`.
+- Patterns: `Gimp.Pattern.get_by_name(name)` (None if unknown), `Gimp.patterns_get_list(filter)`, `pattern.get_info()` -> (ok, width, height, bpp). 58 built in, mostly 45-160 px (20 are powers of two). `Gimp.context_set_pattern(p)` + `layer.edit_fill(Gimp.FillType.PATTERN)`: the pattern starts at the **layer's** top-left corner (not the image's) and keeps its grid inside a selection. Most patterns tile by themselves (Bricks, Wood ~1.2-1.7); Pine doesn't (4).
+- `gegl:normal-map` (Filters > Generic > Normal Map): settings scale (default 10), x/y-component, flip-x, flip-y, full-z, tileable. Its default is **DirectX style** (a bump's top edge dark green, y 87); `flip-y: true` gives OpenGL style (top edge light green), which Blender expects. `tileable: true` keeps a seamless height seamless (seam 0.7).
+- One hidden layer saves fine through a temporary image (`Gimp.Layer.new_from_drawable` + `set_visible(True)` + `Gimp.file_save`), as the one-layer preview does.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).

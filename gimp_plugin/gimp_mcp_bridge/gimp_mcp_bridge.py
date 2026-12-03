@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 14  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 17  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -663,14 +663,59 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
     }
 
 
+def find_pattern(name: object) -> Gimp.Pattern:
+    """GIMP's pattern with this exact name, or InvalidArgument listing close (or all) names."""
+    pattern = Gimp.Pattern.get_by_name(name) if isinstance(name, str) and name else None
+    if pattern is None:
+        word = name.split()[0] if isinstance(name, str) and name.strip() else ""
+        close = [p.get_name() for p in Gimp.patterns_get_list(word)] if word else []
+        names = close or [p.get_name() for p in Gimp.patterns_get_list("")]
+        raise CommandError(
+            "InvalidArgument",
+            f"no pattern named {name!r}",
+            f"{'Close names' if close else 'Patterns'}: {', '.join(names)}.",
+        )
+    return pattern
+
+
+def fill_with_pattern(layer: Gimp.Layer, pattern: Gimp.Pattern) -> JsonDict:
+    """Fill the selection (or the layer) with a pattern; what the reply says about it.
+
+    GIMP's Edit > Fill with Pattern: the pattern repeats from the layer's top-left
+    corner, so a canvas-sized layer repeats evenly as a texture only when the
+    pattern's size divides the canvas (verified).
+    """
+    with user_context_kept():
+        plain_paint(opacity=100.0)
+        Gimp.context_set_pattern(pattern)
+        layer.edit_fill(Gimp.FillType.PATTERN)
+    _, width, height, _ = pattern.get_info()  # (ok, width, height, bytes per pixel)
+    image = layer.get_image()
+    _, x, y = layer.get_offsets()
+    canvas = (image.get_width(), image.get_height())
+    covers = (x, y) == (0, 0) and (layer.get_width(), layer.get_height()) == canvas
+    return {
+        "pattern": pattern.get_name(),
+        "pattern_size": {"width": width, "height": height},
+        "repeats_evenly": covers and canvas[0] % width == 0 and canvas[1] % height == 0,
+    }
+
+
 def handle_fill(args: JsonDict) -> JsonDict:
-    """Fill the selection (or the whole layer) with a color; "transparent" erases.
+    """Fill the selection (or the whole layer) with a color or a pattern; "transparent" erases.
 
     Without layer_id the fill goes on a new layer on top (like draw_shape). Erasing
     needs layer_id: a new layer is empty already. One undo step; the user's colors kept.
     """
-    color = args.get("color")
-    if not isinstance(color, str) or not is_allowed_color(color):
+    color, pattern_name = args.get("color"), args.get("pattern")
+    if (color is None) == (pattern_name is None):
+        raise CommandError(
+            "InvalidArgument",
+            "give either 'color' or 'pattern' (one of them)",
+            'e.g. {"color": "#ff8800"} or {"pattern": "Bricks"}',
+        )
+    pattern = find_pattern(pattern_name) if pattern_name is not None else None
+    if pattern is None and (not isinstance(color, str) or not is_allowed_color(color)):
         raise CommandError(
             "InvalidArgument",
             f"'color' must be a hex color or 'transparent', not {color!r}",
@@ -683,18 +728,22 @@ def handle_fill(args: JsonDict) -> JsonDict:
             "erasing ('transparent') needs a 'layer_id': a new layer is empty already",
             "Give the id of the layer to cut the hole in (see get_image_state).",
         )
+    pattern_info: JsonDict = {}
     with one_undo_step(image):
         if layer is None:
             layer = new_layer(image, name)
-        if color == "transparent":
+        if pattern is not None:
+            pattern_info = fill_with_pattern(layer, pattern)
+        elif color == "transparent":
             if not layer.has_alpha():  # without alpha, clearing paints the background color
                 layer.add_alpha()
             layer.edit_clear()
-        else:
+        elif isinstance(color, str):  # always, after the check above; tells Pyright the type
             with user_context_kept():
                 use_paint_color(color)
                 layer.edit_fill(Gimp.FillType.FOREGROUND)
-    return {**changed_layer(layer), "selection": selection_box(image)}  # None: whole layer
+    # selection None: the whole layer
+    return {**changed_layer(layer), **pattern_info, "selection": selection_box(image)}
 
 
 GRADIENT_SHAPES = {shape.value_nick: shape for shape in Gimp.GradientType}
@@ -996,9 +1045,9 @@ def read_number(args: JsonDict, name: str, low: float, high: float) -> float | N
     return float(value)
 
 
-def read_flag(args: JsonDict, name: str) -> bool:
-    """args[name] as true/false; left out = false."""
-    value = args.get(name, False)
+def read_flag(args: JsonDict, name: str, default: bool = False) -> bool:
+    """args[name] as true/false; left out = `default`."""
+    value = args.get(name, default)
     if not isinstance(value, bool):
         raise CommandError(
             "InvalidArgument", f"'{name}' must be true or false", f'e.g. {{"{name}": true}}'
@@ -1349,14 +1398,9 @@ def describe_setting(spec: GObject.ParamSpec) -> JsonDict:
     return info
 
 
-def read_filter_name(args: JsonDict) -> str:
-    """args["filter"], one of FILTERS."""
-    return require_choice(args.get("filter"), "filter", FILTERS)
-
-
 def handle_describe_filter(args: JsonDict) -> JsonDict:
-    """The settings of one filter, so a model can use apply_filter's real names. Changes nothing."""
-    name = read_filter_name(args)
+    """The settings of one filter or generator, by their real names. Changes nothing."""
+    name = require_choice(args.get("filter"), "filter", FILTERS + GENERATORS)
     return {
         "filter": name,
         "settings": [describe_setting(spec) for spec in filter_settings(name).values()],
@@ -1425,7 +1469,7 @@ def handle_apply_filter(args: JsonDict) -> JsonDict:
     stays seamless; centered filters are refused and the layer must cover the canvas.
     """
     layer = paintable_layer(args.get("layer_id"))
-    name = read_filter_name(args)
+    name = require_choice(args.get("filter"), "filter", FILTERS)
     settings = read_filter_settings(args, name)
     wrap = read_flag(args, "wrap_edges")
     if wrap:
@@ -1488,6 +1532,179 @@ def handle_make_seamless(args: JsonDict) -> JsonDict:
         Gimp.Selection.none(image)  # the whole layer, not just the selected part
         merge_gimp_filter(layer, "gegl:tile-seamless", {})
     return changed_layer(layer)
+
+
+# GEGL's generators that generate_texture offers (names without "gegl:"; the server's
+# Generator list must match, guard in tests/test_texture.py). They paint over the layer.
+GENERATORS = (
+    "noise-solid",
+    "perlin-noise",
+    "simplex-noise",
+    "cell-noise",
+    "plasma",
+    "sinus",
+    "checkerboard",
+    "grid",
+    "maze",
+)
+# How each one repeats without seams (verified, GIMP_API.md "Generators"):
+NATIVE_TILING = {"noise-solid": "tileable", "sinus": "tiling", "maze": "tileable"}  # own setting
+BLENDED_TILING = ("perlin-noise", "simplex-noise", "cell-noise", "plasma")  # Tile Seamless after
+CELL_TILING = {"checkerboard": 2, "grid": 1, "maze": 1}  # repeat if this many cells divide the size
+# Set by the bridge, never by the model: the layer's size (plasma and sinus otherwise render
+# only 1024x768, noise-solid tiles at the wrong size) and the tiling switches (seamless decides).
+AUTOMATIC_SETTINGS = ("width", "height", "tileable", "tiling")
+
+
+def generator_settings(args: JsonDict, name: str, layer: Gimp.Layer, seamless: bool) -> JsonDict:
+    """The model's settings for this generator, plus the ones the bridge sets itself."""
+    automatic = sorted(set(args.get("settings") or {}) & set(AUTOMATIC_SETTINGS))
+    if automatic:
+        raise CommandError(
+            "InvalidArgument",
+            f"{', '.join(map(repr, automatic))} is set automatically",
+            "Leave it out: the size is the layer's, and seamless=true/false decides tiling.",
+        )
+    settings = read_filter_settings(args, name)
+    specs = Gegl.Operation.list_properties(f"gegl:{name}")
+    if any(spec.name == "width" for spec in specs):
+        settings["width"], settings["height"] = layer.get_width(), layer.get_height()
+    if name in NATIVE_TILING:
+        settings[NATIVE_TILING[name]] = seamless
+    return settings
+
+
+def repeats_evenly(layer: Gimp.Layer, name: str, settings: JsonDict, seamless: bool) -> bool:
+    """Whether the generated layer repeats without seams (cell patterns: if the cells fit)."""
+    if name not in CELL_TILING:
+        return seamless
+    specs = filter_settings(name)
+    period_x = settings.get("x", specs["x"].default_value) * CELL_TILING[name]
+    period_y = settings.get("y", specs["y"].default_value) * CELL_TILING[name]
+    fits = layer.get_width() % period_x == 0 and layer.get_height() % period_y == 0
+    return fits and (seamless or name not in NATIVE_TILING)
+
+
+def map_to_colors(layer: Gimp.Layer, colors: list[str]) -> None:
+    """Recolor by brightness: black becomes the first color, white the last.
+
+    GIMP's own Colors > Map > Gradient Map (plug-in-gradmap) with a temporary
+    gradient through the colors; it follows the selection (verified).
+    """
+    procedure = Gimp.get_pdb().lookup_procedure("plug-in-gradmap")
+    with user_context_kept(), temporary_gradient(colors) as gradient:
+        Gimp.context_set_gradient(gradient)
+        config = procedure.create_config()
+        config.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)
+        config.set_property("image", layer.get_image())
+        config.set_core_object_array("drawables", [layer])  # a list needs this setter
+        status = procedure.run(config).index(0)
+    if status != Gimp.PDBStatusType.SUCCESS:
+        raise CommandError("FilterFailed", f"GIMP's Gradient Map failed ({status.value_nick})")
+
+
+def handle_generate_texture(args: JsonDict) -> JsonDict:
+    """Paint a generated texture (noise, cells, plasma, checkerboard...) over a layer.
+
+    seamless (default true) makes it repeat without seams: the generator's own
+    tiling, or GIMP's Tile Seamless after it; the whole layer then changes (the
+    selection is kept), as with make_seamless. seamless=false follows the selection,
+    like GIMP's Filters > Render. colors recolors it by brightness. One undo step.
+    """
+    name = require_choice(args.get("kind"), "kind", GENERATORS)
+    seamless = read_flag(args, "seamless", default=True)
+    colors = read_gradient_colors(args) if args.get("colors") is not None else None
+    image, layer, layer_name = paint_target(args, default_name=name)
+    if layer is not None and seamless:
+        require_canvas_sized(layer)
+    with one_undo_step(image), selection_kept(image):
+        if layer is None:
+            layer = new_layer(image, layer_name)
+        settings = generator_settings(args, name, layer, seamless)
+        if seamless:
+            Gimp.Selection.none(image)  # the whole layer: part of a texture can't tile
+        merge_gimp_filter(layer, f"gegl:{name}", settings)
+        if seamless and name in BLENDED_TILING:
+            merge_gimp_filter(layer, "gegl:tile-seamless", {})
+        if colors is not None:
+            map_to_colors(layer, colors)
+    return {
+        **changed_layer(layer),
+        "kind": name,
+        "settings": args.get("settings") or {},
+        "seamless": seamless,
+        "repeats_evenly": repeats_evenly(layer, name, settings, seamless),
+        "colors": colors,
+        "selection": None if seamless else selection_box(image),  # None: the whole layer
+    }
+
+
+DEFAULT_NORMAL_STRENGTH = 10.0  # gegl:normal-map's own default "scale"
+
+
+def map_layer(source: Gimp.Layer, name: str, above: Gimp.Layer) -> Gimp.Layer:
+    """A hidden copy of `source`, right above `above`, at full strength: one map of a set."""
+    image = source.get_image()
+    copy = source.copy()
+    image.insert_layer(copy, above.get_parent(), image.get_item_position(above))
+    copy.set_name(name)
+    copy.set_visible(False)  # the image keeps looking like the albedo
+    copy.set_opacity(100.0)
+    copy.set_mode(Gimp.LayerMode.NORMAL)
+    return copy
+
+
+def handle_generate_map_set(args: JsonDict) -> JsonDict:
+    """Make height, normal and roughness maps from a color texture (the albedo), as layers.
+
+    height = the albedo's brightness; normal = GIMP's Filters > Generic > Normal Map on
+    it, tileable, OpenGL style (green up, what Blender expects: GEGL's default is
+    DirectX, so flip-y); roughness = the brightness inverted, squeezed to 25-90%
+    (dark cracks rough, bright tops smoother). The maps are hidden layers above the
+    albedo (top to bottom: roughness, normal, height), made from the whole layer
+    (selection kept). One undo step.
+    """
+    albedo = paintable_layer(args.get("layer_id"))
+    require_canvas_sized(albedo)
+    strength = read_number(args, "strength", 0.1, 100)
+    if strength is None:
+        strength = DEFAULT_NORMAL_STRENGTH
+    image = albedo.get_image()
+    base = albedo.get_name()
+    with one_undo_step(image), selection_kept(image):
+        Gimp.Selection.none(image)  # whole maps, so they line up with the albedo
+        height = map_layer(albedo, f"{base} height", above=albedo)
+        merge_gimp_filter(height, "gimp:desaturate", {"mode": Gimp.DesaturateMode.LUMINANCE})
+        normal = map_layer(height, f"{base} normal", above=height)
+        merge_gimp_filter(
+            normal, "gegl:normal-map", {"scale": strength, "flip-y": True, "tileable": True}
+        )
+        roughness = map_layer(height, f"{base} roughness", above=normal)
+        merge_gimp_filter(roughness, "gegl:invert-gamma", {})
+        merge_gimp_filter(
+            roughness,
+            "gimp:levels",
+            {
+                "trc": Gimp.TRCType.NON_LINEAR,  # as the eye sees it
+                "channel": Gimp.HistogramChannel.VALUE,
+                "low-input": 0.0,
+                "high-input": 1.0,
+                "gamma": 1.0,
+                "low-output": 0.25,
+                "high-output": 0.9,
+            },
+        )
+    maps = {"albedo": albedo, "height": height, "normal": normal, "roughness": roughness}
+    return {
+        "image_id": image.get_id(),
+        "width": image.get_width(),
+        "height": image.get_height(),
+        "strength": strength,
+        "maps": {
+            kind: {"layer_id": layer.get_id(), "layer_name": layer.get_name()}
+            for kind, layer in maps.items()
+        },
+    }
 
 
 # ---------------------------------------------------------------- shared helpers
@@ -1582,7 +1799,11 @@ def handle_open_image(args: JsonDict) -> JsonDict:
 
 
 def handle_export_image(args: JsonDict) -> JsonDict:
-    """Save an image to a file; the format follows the extension (visible layers merged)."""
+    """Save an image to a file; the format follows the extension (visible layers merged).
+
+    layer_id saves only that layer, canvas-sized and as painted (even if hidden), through
+    the same temporary one-layer image as a one-layer preview (e.g. one texture map).
+    """
     path = require_path(args.get("path"), "path")
     if path.suffix.lower() not in EXPORT_TYPES:
         raise CommandError(
@@ -1600,18 +1821,34 @@ def handle_export_image(args: JsonDict) -> JsonDict:
             f"{path} already exists",
             "Pick another name, or pass overwrite=true if replacing it is really wanted.",
         )
-    image = find_image(args)
-    if not Gimp.file_save(
-        Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
-    ):
-        raise CommandError("ExportFailed", f"GIMP could not write {path}")
-    return {
+    layer_id = args.get("layer_id")
+    if layer_id is not None and args.get("image_id") is not None:
+        raise CommandError(
+            "InvalidArgument",
+            "give 'image_id' or 'layer_id', not both",
+            "layer_id alone saves that layer; image_id alone saves the whole image.",
+        )
+    layer = find_layer(layer_id) if layer_id is not None else None
+    image = layer.get_image() if layer is not None else find_image(args)
+    saved = image_with_only(layer) if layer is not None else image
+    try:
+        if not Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, saved, Gio.File.new_for_path(str(path)), None
+        ):
+            raise CommandError("ExportFailed", f"GIMP could not write {path}")
+    finally:
+        if saved is not image:
+            saved.delete()  # the temporary one-layer image
+    result: JsonDict = {
         "image_id": image.get_id(),
         "path": str(path),
         "bytes": path.stat().st_size,
         "width": image.get_width(),
         "height": image.get_height(),
     }
+    if layer is not None:
+        result["layer_id"] = layer.get_id()
+    return result
 
 
 # ---------------------------------------------------------------- selection
@@ -1954,6 +2191,8 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "resize_canvas": handle_resize_canvas,
     "add_text": handle_add_text,
     "make_seamless": handle_make_seamless,
+    "generate_texture": handle_generate_texture,
+    "generate_map_set": handle_generate_map_set,
 }
 
 

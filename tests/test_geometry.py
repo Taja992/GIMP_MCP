@@ -2,7 +2,7 @@
 
 import pytest
 
-from gimp_mcp.geometry import smooth_controls
+from gimp_mcp.geometry import is_power_of_two, nearest_power_of_two, smooth_controls
 
 SMILE = [[190, 330], [256, 370], [322, 330]]  # left corner, bottom middle, right corner
 
@@ -45,3 +45,18 @@ def test_closed_curves_wrap_around():
     # The first point's neighbors are the last point (0, 60) and the second (60, 0).
     assert controls[0] == [-10.0, 10.0]
     assert controls[2] == [10.0, -10.0]
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [(1, True), (512, True), (2048, True), (0, False), (600, False), (96, False)],
+)
+def test_power_of_two(size: int, expected: bool):
+    assert is_power_of_two(size) is expected
+
+
+@pytest.mark.parametrize(
+    ("size", "nearest"), [(512, 512), (600, 512), (800, 1024), (768, 1024), (3, 4), (1, 1)]
+)
+def test_nearest_power_of_two(size: int, nearest: int):
+    assert nearest_power_of_two(size) == nearest

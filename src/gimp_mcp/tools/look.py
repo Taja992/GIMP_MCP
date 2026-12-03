@@ -13,8 +13,16 @@ from typing import Annotated
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import MAX_ROUNDS, AppContext, JsonDict, call_bridge, error_result, server
-from gimp_mcp.guidance import auto_preview_text, checklist_text
+from gimp_mcp.app import (
+    MAX_ROUNDS,
+    AppContext,
+    JsonDict,
+    call_bridge,
+    error_result,
+    given_args,
+    server,
+)
+from gimp_mcp.guidance import auto_preview_text, checklist_text, texture_check_text
 from gimp_mcp.imaging import make_preview
 
 DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
@@ -102,37 +110,50 @@ async def render_preview(
 
 
 async def reply_with_picture(
-    ctx: Context[AppContext], reply: JsonDict, image_id: int | None
+    ctx: Context[AppContext],
+    reply: JsonDict,
+    image_id: int | None,
+    *,
+    layer_id: int | None = None,
+    extra_next: str = "",
 ) -> list[Image | str] | JsonDict:
     """Send a successful change back with a small picture of the image, to check it.
 
     Small models often skip get_preview and say "done" without looking; a picture in
     the reply can't be skipped. image_id=None shows the newest image (execute_python
     can't know which one its code changed); the "next" text says which image it is.
+    layer_id shows that layer alone instead (e.g. a hidden normal map); extra_next is
+    added to the "next" text (e.g. the texture tools' seam check).
     """
-    args = {} if image_id is None else {"image_id": image_id}
+    args = given_args(image_id=image_id, layer_id=layer_id)
     try:
         preview = await render_preview(ctx, args, AUTO_PREVIEW_SIZE, grid=False)
     except PreviewError as error:  # nothing to show (e.g. no image open): not an error
         reply["no_preview"] = str(error)
         return reply
     reply["preview"] = preview.info
-    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS, newest=image_id is None)
+    newest = image_id is None and layer_id is None  # a layer names its image
+    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS, newest=newest)
+    if extra_next:
+        reply["next"] += " " + extra_next
     return [Image(data=preview.png, format="png"), json.dumps(reply)]
 
 
 async def run_and_show(
-    ctx: Context[AppContext], command: str, args: JsonDict
+    ctx: Context[AppContext], command: str, args: JsonDict, *, texture: bool = False
 ) -> list[Image | str] | JsonDict:
     """Run a bridge command that changes an image, then reply with a picture of it.
 
     The bridge's result must name the changed image ("image_id"). Errors come back
-    as they are, without a picture.
+    as they are, without a picture. texture=True (texture tools) adds the seam and
+    size check to "next"; the result must then have "width" and "height".
     """
     reply = await call_bridge(ctx, command, args)
     if not reply["ok"]:
         return reply
-    return await reply_with_picture(ctx, reply, image_id=reply["result"]["image_id"])
+    result = reply["result"]
+    extra = texture_check_text(result["width"], result["height"]) if texture else ""
+    return await reply_with_picture(ctx, reply, image_id=result["image_id"], extra_next=extra)
 
 
 @server.tool()

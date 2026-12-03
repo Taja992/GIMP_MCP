@@ -215,6 +215,31 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "selection": None,
     },
     "make_seamless": CHANGED_LAYER,
+    "generate_map_set": {
+        "image_id": 1,
+        "width": 512,
+        "height": 512,
+        "strength": 10.0,
+        "maps": {
+            "albedo": {"layer_id": 2, "layer_name": "stone"},
+            "height": {"layer_id": 11, "layer_name": "stone height"},
+            "normal": {"layer_id": 12, "layer_name": "stone normal"},
+            "roughness": {"layer_id": 13, "layer_name": "stone roughness"},
+        },
+    },
+    "generate_texture": {
+        **CHANGED_LAYER,
+        "x": 0,
+        "y": 0,
+        "width": 512,
+        "height": 512,
+        "kind": "cell-noise",
+        "settings": {},
+        "seamless": True,
+        "repeats_evenly": True,
+        "colors": None,
+        "selection": None,
+    },
 }
 
 

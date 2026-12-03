@@ -40,3 +40,14 @@ def smooth_controls(points: Sequence[Point], *, closed: bool) -> list[list[float
             [round(x + dx, 2), round(y + dy, 2)],
         ]
     return controls
+
+
+def is_power_of_two(size: int) -> bool:
+    """True for 1, 2, 4, ... 512, 1024, 2048: the sizes game engines prefer for textures."""
+    return size > 0 and size & (size - 1) == 0  # one bit set, e.g. 512 = 0b1000000000
+
+
+def nearest_power_of_two(size: int) -> int:
+    """The power of two closest to `size` (the bigger one on a tie): 600 -> 512, 800 -> 1024."""
+    lower = 1 << (size.bit_length() - 1)  # the highest power of two <= size
+    return lower if size - lower < lower * 2 - size else lower * 2

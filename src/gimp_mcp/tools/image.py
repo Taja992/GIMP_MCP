@@ -10,6 +10,7 @@ from gimp_mcp.app import (
     AppContext,
     JsonDict,
     call_bridge,
+    error_result,
     given_args,
     server,
 )
@@ -71,6 +72,10 @@ async def export_image(
     image_id: Annotated[
         int | None, Field(description="Image to export. Leave out for the newest.")
     ] = None,
+    layer_id: Annotated[
+        int | None,
+        Field(description="Save only this layer (e.g. one texture map), instead of image_id."),
+    ] = None,
     overwrite: Annotated[
         bool, Field(description="Replace the file if it exists. Only if the user wants that.")
     ] = False,
@@ -79,11 +84,23 @@ async def export_image(
 
     The visible layers are merged in the file (except .xcf, which keeps layers);
     the image in GIMP is unchanged. Transparency is kept in PNG and WebP. An
-    existing file is never replaced unless overwrite=true. Returns {"ok": true,
-    "result": {"image_id", "path", "bytes", "width", "height"}}.
-    Example: export_image(path="C:/Users/me/Pictures/logo.png").
+    existing file is never replaced unless overwrite=true.
+
+    layer_id saves just that layer, at the canvas size and as it is painted,
+    even if it is hidden: for each map of a texture set (generate_map_set) or
+    one part of a logo. The reply then also has "layer_id".
+
+    Returns {"ok": true, "result": {"image_id", "path", "bytes", "width", "height"}}.
+    Examples: export_image(path="C:/Users/me/Pictures/logo.png")
+        export_image(layer_id=7, path="C:/textures/brick_normal.png")
     """
-    args = given_args(path=path, image_id=image_id, overwrite=overwrite)
+    if image_id is not None and layer_id is not None:
+        return error_result(
+            "InvalidArgument",
+            "give image_id or layer_id, not both",
+            "layer_id alone saves that layer; image_id alone saves the whole image.",
+        )
+    args = given_args(path=path, image_id=image_id, layer_id=layer_id, overwrite=overwrite)
     return await call_bridge(ctx, "export_image", args)
 
 

@@ -3,7 +3,14 @@ from helpers import SNAKE_CASE_WORD
 from mcp import Client
 
 from gimp_mcp.app import MAX_ROUNDS
-from gimp_mcp.guidance import CHECKS, auto_preview_text, checklist_text, instructions_text
+from gimp_mcp.guidance import (
+    CHECKS,
+    auto_preview_text,
+    checklist_text,
+    instructions_text,
+    map_set_text,
+    texture_check_text,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -41,6 +48,8 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
 
     texts = [instructions_text(3), checklist_text(3)]
     texts += [auto_preview_text(1, 3, newest=newest) for newest in (True, False)]
+    texts.append(texture_check_text(600, 300))  # with the size suggestion
+    texts.append(map_set_text({"albedo": 1, "height": 2, "normal": 3, "roughness": 4}))
     for text in texts:
         unknown = set(SNAKE_CASE_WORD.findall(text)) - known
         assert not unknown, f"guidance mentions names no tool has: {sorted(unknown)}"
@@ -56,3 +65,11 @@ def test_picture_text_says_when_the_image_was_guessed():
     assert "newest" not in known
     assert checklist_text(3) in guessed
     assert checklist_text(3) in known
+
+
+def test_texture_check_suggests_a_power_of_two_only_when_needed():
+    assert "tiles=2" in texture_check_text(512, 1024)
+    assert "power of two" not in texture_check_text(512, 1024)
+    odd = texture_check_text(600, 300)
+    assert "power of two" in odd
+    assert "512x256" in odd  # the nearest sizes

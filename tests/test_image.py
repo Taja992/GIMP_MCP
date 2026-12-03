@@ -100,6 +100,22 @@ async def test_export_image_never_overwrites_unless_told(call_tool: ToolCaller):
     assert result.structured_content == {"ok": True, "result": CANNED_RESULTS["export_image"]}
 
 
+async def test_export_image_can_save_one_layer(call_tool: ToolCaller):
+    args = {"path": "C:/out/brick_normal.png", "layer_id": 12}
+    _, requests = await call_tool("export_image", args)
+
+    assert requests[0]["args"] == {**args, "overwrite": False}
+
+
+async def test_export_image_refuses_an_image_and_a_layer_together(call_tool: ToolCaller):
+    args = {"path": "C:/out/a.png", "layer_id": 12, "image_id": 1}
+    result, requests = await call_tool("export_image", args)
+
+    assert result.structured_content is not None
+    assert result.structured_content["ok"] is False
+    assert requests == []
+
+
 async def test_export_errors_are_passed_on(call_tool: ToolCaller):
     error = {"type": "FileExists", "message": "C:/out/logo.png already exists", "hint": "..."}
 
