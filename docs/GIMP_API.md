@@ -195,7 +195,7 @@ Verified on 3.2.6 (used by `get_image_state`):
 
 Verified on 3.2.6 (`verify_gimp_api.py` checks "Files", "Selections", "Transforms", "Text"; used by the protocol 9 tools):
 
-- `Gimp.file_load(RunMode.NONINTERACTIVE, Gio.File.new_for_path(p))` returns **no image and no error** for a missing file: check `Path.is_file()` first. A loaded PNG has one layer and a name like `"[start] (imported)"`.
+- `Gimp.file_load(RunMode.NONINTERACTIVE, Gio.File.new_for_path(p))` returns **no image and no error** for a missing file: check `Path.is_file()` first. A damaged file (garbage bytes in an `.xcf`) also gives `None`, no exception: check the result too (`load_snapshot` does). A loaded PNG has one layer and a name like `"[start] (imported)"`.
 - `Gimp.file_save(RunMode.NONINTERACTIVE, image, file, None)` merges the visible layers into the file (format from the extension) and returns **False**, not an error, for an unknown extension.
 - `image.select_rectangle/select_ellipse(Gimp.ChannelOps.X, x, y, w, h)`, `Gimp.Selection.all/none/invert(image)`. `image.select_color(op, drawable, Gegl.Color)` = every pixel of that color; `image.select_contiguous_color(op, drawable, x, y)` = the connected area. Both read `context_set_sample_threshold_int(0–255)` and `context_set_sample_merged(bool)`.
 - Crop a layer: `Gimp.Layer.resize(layer, w, h, old_x - x, old_y - y)` puts the box's top-left at x, y. **On a text layer `layer.resize` is `TextLayer.resize(w, h)`** (the text box, 2 arguments), so call it through `Gimp.Layer` (guard in `test_gimp_traps.py`).

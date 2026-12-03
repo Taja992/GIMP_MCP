@@ -283,6 +283,7 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
         merged.resize_to_image_size()
         file = Gio.File.new_for_path(str(path))
         if not Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, copy, file, None):
+            path.unlink(missing_ok=True)  # don't leave a half-written PNG in the temp folder
             raise CommandError(
                 "ExportFailed",
                 f"GIMP could not write {path}",
@@ -2388,7 +2389,15 @@ def find_checkpoint(image: Gimp.Image, name: object) -> Checkpoint:
 def load_snapshot(image: Gimp.Image, name: object) -> Gimp.Image:
     """Open the image's checkpoint called `name` as a temporary image (caller deletes it)."""
     checkpoint = find_checkpoint(image, name)
-    return Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(checkpoint.path)))
+    file = Gio.File.new_for_path(str(checkpoint.path))
+    snapshot = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
+    if snapshot is None:  # GIMP returns None (no exception) for a damaged file
+        raise CommandError(
+            "CheckpointMissing",
+            f"the file of checkpoint {name!r} can't be read (damaged)",
+            "Take a new checkpoint before the next risky change.",
+        )
+    return snapshot
 
 
 def check_mode_can_change(image: Gimp.Image, snapshot: Gimp.Image) -> None:
@@ -3672,8 +3681,14 @@ class BridgeServer:
                 client.close()
             self.listener.close()
 
+    # Every socket call below catches OSError: a client that hangs up (the server gave up
+    # waiting, or was killed) must only end its own connection, never the bridge.
+
     def _accept(self) -> None:
-        client, _address = self.listener.accept()
+        try:
+            client, _address = self.listener.accept()
+        except OSError:
+            return  # the client hung up before we got to it
         self.buffers[client] = b""
 
     def _read(self, client: socket.socket) -> None:
@@ -3682,8 +3697,7 @@ class BridgeServer:
         except OSError:
             data = b""  # treat a reset connection like a normal disconnect
         if not data:
-            del self.buffers[client]
-            client.close()
+            self._drop(client)
             return
 
         # TCP delivers a stream of bytes, not messages: a message can arrive in
@@ -3691,9 +3705,29 @@ class BridgeServer:
         buffer = self.buffers[client] + data
         while b"\n" in buffer:
             line, buffer = buffer.split(b"\n", 1)
-            response = self._handle_line(line)
-            client.sendall(json.dumps(response).encode() + b"\n")
+            if not self._send(client, self._handle_line(line)):
+                return
+        if len(buffer) > MAX_REQUEST_BYTES:
+            # No newline in sight: refuse, and hang up, since the rest of this line
+            # would arrive later and look like a new (broken) request.
+            self._send(client, error_response(None, "InvalidRequest", TOO_LONG, REQUEST_FORMAT))
+            self._drop(client)
+            return
         self.buffers[client] = buffer
+
+    def _send(self, client: socket.socket, response: JsonDict) -> bool:
+        """Send one reply; False (and the client dropped) if it has hung up."""
+        try:
+            client.sendall(json.dumps(response).encode() + b"\n")
+        except OSError:
+            self._drop(client)
+            return False
+        return True
+
+    def _drop(self, client: socket.socket) -> None:
+        """Forget a client and close its connection."""
+        self.buffers.pop(client, None)
+        client.close()
 
     def _handle_line(self, line: bytes) -> JsonDict:
         """Turn one request line into one response. Never raises."""
@@ -3725,6 +3759,8 @@ class BridgeServer:
 
 
 REQUEST_FORMAT = 'One JSON object per line: {"id": "a1", "cmd": "ping", "args": {}}.'
+MAX_REQUEST_BYTES = 16 * 1024 * 1024  # one request line; real ones are kilobytes
+TOO_LONG = f"a request line is longer than {MAX_REQUEST_BYTES} bytes (no newline found)"
 UNEXPECTED_ERROR_HINT = (
     "Something unexpected went wrong inside GIMP (maybe a bug in the bridge). "
     "Call get_image_state to see how the image is now before trying again."

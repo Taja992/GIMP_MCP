@@ -82,6 +82,7 @@ Error:
 {"id": "7f3a", "ok": false, "error": {"type": "InvalidArgument", "message": "no image with id 9", "hint": "call get_image_state to list open images"}}
 ```
 
+- A client that hangs up (even mid-command, e.g. after the server's timeout) only ends its own connection; the bridge keeps serving (guard: `test_bridge_socket_calls_survive_a_hang_up`). A request line longer than 16 MiB (`MAX_REQUEST_BYTES`) without a newline gets one `InvalidRequest` reply and the connection is closed.
 - Binary payloads (previews) are **not** sent over the socket. The bridge exports to a temp file and returns its path; the server reads, post-processes and returns `ImageContent`. Same machine, so this is fastest and simplest.
 - Bridge dispatches `cmd` via a handler registry: `HANDLERS = {"ping": handle_ping, ...}`. Unknown cmd → `UnknownCommand` error. Handlers raise `CommandError(type, message, hint)` for expected failures (e.g. `InvalidArgument`; the hint is a required argument); any other exception becomes an error reply (type = exception class name, with a general hint). The bridge never crashes on bad input. Every error reply has a `hint`.
 
@@ -91,7 +92,7 @@ What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`.
 
 | Type | Meaning |
 |---|---|
-| `InvalidRequest` | The bridge got a line that isn't a JSON object, has no `"cmd"` text, or has `"args"` that isn't an object (a client bug, not the model's). |
+| `InvalidRequest` | The bridge got a line that isn't a JSON object, has no `"cmd"` text, has `"args"` that isn't an object, or is longer than 16 MiB (a client bug, not the model's). |
 | `UnknownCommand` | No such bridge command (server and plug-in versions differ?). |
 | `InvalidArgument` | A value the tool can't use: wrong type, out of range, unknown id or name. The hint says what fits. |
 | `NoImage` | No image is open. |
@@ -102,7 +103,7 @@ What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`.
 | `FilterFailed` / `MergeFailed` | A GEGL filter or a layer merge failed inside GIMP. |
 | `ProcedureFailed` | A procedure run by `call_procedure` returned an error; GIMP's message is included. |
 | `UnknownProcedure` | `call_procedure`: no such procedure, or a hidden one. |
-| `CheckpointMissing` | The checkpoint's snapshot file is gone (temp folder cleaned). |
+| `CheckpointMissing` | The checkpoint's snapshot file is gone (temp folder cleaned) or damaged (GIMP can't load it). |
 | `ModeChanged` | `restore`: an indexed checkpoint can't go back into a non-indexed image. |
 | `InvalidColorError` | `execute_python` code used `Gegl.Color.new` with a color name instead of hex. |
 | `PythonDisabled` | `execute_python` is turned off (`GIMP_MCP_ALLOW_PYTHON=0`). |

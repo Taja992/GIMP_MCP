@@ -140,3 +140,4 @@ Order agreed (step 51): checkpoints first (the safety net), then `compare`, then
 - Optional image-generation hand-off (e.g. Qwen-Image / ComfyUI) → open result in GIMP for editing
 - Blender bridge: push textures straight onto a material
 - Eval set: fixed briefs + rubric to compare models/tool designs
+- `fill(pattern=...)`: an unknown pattern name lists names that *contain* the text (bridge `find_pattern`); typos could also list close names with `difflib`, as unknown palette names already do (undecided, ask the owner)

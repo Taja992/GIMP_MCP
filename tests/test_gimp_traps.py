@@ -2,8 +2,8 @@
 
 Each trap was verified on GIMP 3.2.6 (docs/GIMP_API.md). Ruff can't check
 these (they're about which calls go together, or an argument's value), so
-these tests scan our Python source instead. Also one rule for the bridge's
-replies, checked the same way.
+these tests scan our Python source instead. Also rules for the bridge's
+replies and its socket loop, checked the same way.
 """
 
 import ast
@@ -103,6 +103,51 @@ def functions_calling(source: str, name: str) -> set[str]:
         for node in ast.walk(function)
         if isinstance(node, ast.Call) and called_name(node) == name
     }
+
+
+SOCKET_CALLS = {"accept", "recv", "send", "sendall"}
+
+
+def catches_os_error(handler: ast.ExceptHandler) -> bool:
+    """True for `except OSError` and `except (..., OSError, ...)`."""
+    names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return any(isinstance(name, ast.Name) and name.id == "OSError" for name in names)
+
+
+def unprotected_socket_calls(source: str) -> list[str]:
+    """Socket calls in `source` that aren't inside a `try` catching OSError (shown as source)."""
+    tree = ast.parse(source)
+    protected = {
+        id(node)
+        for block in ast.walk(tree)
+        if isinstance(block, ast.Try) and any(map(catches_os_error, block.handlers))
+        for statement in block.body
+        for node in ast.walk(statement)
+    }
+    return [
+        ast.unparse(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and called_name(node) in SOCKET_CALLS
+        if id(node) not in protected
+    ]
+
+
+def test_bridge_socket_calls_survive_a_hang_up():
+    # sendall once sat outside the try: a client that hung up before its reply (the server
+    # timed out during a long filter) raised ConnectionResetError out of serve_forever and
+    # the bridge was gone (shown on the 10009 test GIMP). A hang-up ends one connection only.
+    assert unprotected_socket_calls(BRIDGE_FILE.read_text(encoding="utf-8")) == []
+
+
+def test_socket_call_guard_fires():
+    source = (
+        "def read(client):\n"
+        "    try:\n        data = client.recv(1)\n    except OSError:\n        data = b''\n"
+        "    client.sendall(data)\n"
+        "    try:\n        client.send(data)\n    except ValueError:\n        pass\n"
+    )
+
+    assert unprotected_socket_calls(source) == ["client.sendall(data)", "client.send(data)"]
 
 
 def test_only_image_state_describes_layers_with_plain_id():
