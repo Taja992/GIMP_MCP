@@ -80,11 +80,15 @@ async def export_image(
         bool, Field(description="Replace the file if it exists. Only if the user wants that.")
     ] = False,
 ) -> JsonDict:
-    """Save an image to a file: .png, .jpg/.jpeg, .webp, .tif/.tiff, .bmp or .xcf.
+    """Save an image to a file: .png, .jpg/.jpeg, .webp, .tif/.tiff, .bmp, .xcf or .svg.
+
+    Only call this when the user asks for a file; never save files on your own.
 
     The visible layers are merged in the file (except .xcf, which keeps layers);
     the image in GIMP is unchanged. Transparency is kept in PNG and WebP. An
-    existing file is never replaced unless overwrite=true.
+    existing file is never replaced unless overwrite=true. In .svg, vector
+    shapes (draw_shape vector=true) become real paths with their colors, text
+    stays text, and other layers are embedded as pictures.
 
     layer_id saves just that layer, at the canvas size and as it is painted,
     even if it is hidden: for each map of a texture set (generate_map_set) or

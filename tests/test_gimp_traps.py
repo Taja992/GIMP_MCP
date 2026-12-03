@@ -167,6 +167,33 @@ def test_paint_color_guard_fires():
     assert functions_calling(source, "context_set_foreground") == {"paint"}
 
 
+def stroke_widths_without_refresh(source: str) -> set[str]:
+    """Top-level functions that set a vector layer's outline width but never call refresh()."""
+    return functions_calling(source, "set_stroke_width") - functions_calling(source, "refresh")
+
+
+def test_vector_outline_width_is_followed_by_refresh():
+    # A vector layer doesn't grow for a wider outline until refresh(): a 10 px outline
+    # left the layer 96 px wide instead of 100, cutting off the outline's outer half
+    # (verify script, check "Vector shapes"). Colors redraw by themselves; the size doesn't.
+    offenders = {
+        f"{path.relative_to(ROOT)}: {name}"
+        for path in python_files()
+        for name in stroke_widths_without_refresh(path.read_text(encoding="utf-8"))
+    }
+
+    assert offenders == set()
+
+
+def test_vector_refresh_guard_fires():
+    source = (
+        "def wide(layer):\n    layer.set_stroke_width(10.0)\n"
+        "def wide_ok(layer):\n    layer.set_stroke_width(10.0)\n    layer.refresh()\n"
+    )
+
+    assert stroke_widths_without_refresh(source) == {"wide"}
+
+
 # Commands that may skip one_undo_step: they change nothing in an image (read, export,
 # ping, the model's own Python), or they make a new image with undo off, like File -> New.
 NO_UNDO_STEP_NEEDED = {

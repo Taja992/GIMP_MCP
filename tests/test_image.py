@@ -1,10 +1,12 @@
 """Tools for whole images (gimp_mcp/tools/image.py)."""
 
 import pytest
-from helpers import ToolCaller, json_text_of
+from helpers import ToolCaller, bridge_constant, json_text_of
 from mcp import Client
 from mcp.types import ImageContent
 from mock_bridge import CANNED_RESULTS, JsonDict, MockBridge, create_canvas_result, error_reply
+
+from gimp_mcp.tools.image import export_image
 
 pytestmark = pytest.mark.anyio
 
@@ -98,6 +100,15 @@ async def test_export_image_never_overwrites_unless_told(call_tool: ToolCaller):
     assert requests[0]["args"] == {"path": "C:/out/logo.png", "overwrite": False}
     assert len(requests) == 1  # no picture: exporting doesn't change the image
     assert result.structured_content == {"ok": True, "result": CANNED_RESULTS["export_image"]}
+
+
+def test_export_image_docstring_names_every_file_type_the_bridge_takes():
+    # The model only knows .svg works if the docstring says so; keep the two in step.
+    docstring = export_image.__doc__ or ""
+    exported = bridge_constant("EXPORT_TYPES")
+    assert isinstance(exported, tuple)
+    assert ".svg" in exported
+    assert [ext for ext in exported if ext not in docstring] == []
 
 
 async def test_export_image_can_save_one_layer(call_tool: ToolCaller):

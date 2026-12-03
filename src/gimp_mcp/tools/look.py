@@ -249,7 +249,8 @@ async def get_image_state(
     "layers" is top layer first, like GIMP's Layers panel. Each layer has "id",
     "name", "visible", "opacity" (0-100), "mode" (blend mode), "x", "y" (its
     top-left corner in the image), "width", "height", "has_alpha"; a layer group
-    also has "children", its own layers in the same form. Positions are pixels
+    also has "children", its own layers in the same form; an editable vector
+    shape (draw_shape vector=true) also has "vector": true. Positions are pixels
     from the image's top-left; a layer can stick out past the canvas.
     """
     args = {} if image_id is None else {"image_id": image_id}

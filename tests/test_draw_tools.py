@@ -114,6 +114,20 @@ async def test_straight_shapes_get_no_control_points(call_tool: ToolCaller):
     assert "controls" not in requests[0]["args"]
 
 
+async def test_vector_shapes_are_sent_with_vector_true(call_tool: ToolCaller):
+    _, requests = await call_tool("draw_shape", {**ELLIPSE, "vector": True})
+
+    assert requests[0]["args"] == {**ELLIPSE, "stroke_width": 2, "vector": True}
+
+
+async def test_vector_curves_still_come_with_their_control_points(call_tool: ToolCaller):
+    wave = [[0, 50], [50, 0], [100, 50]]
+    curve = {"shape": "curve", "points": wave, "stroke_color": "#000000", "vector": True}
+    _, requests = await call_tool("draw_shape", curve)
+
+    assert requests[0]["args"]["controls"] == smooth_controls(wave, closed=False)
+
+
 # --- add_text ---
 
 

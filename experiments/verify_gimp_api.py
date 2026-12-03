@@ -1202,6 +1202,155 @@ def color_hex(color: Gegl.Color) -> str:
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
 
 
+def image_pixel(layer: Gimp.Layer, x: int, y: int) -> str:
+    """The layer's pixel at image point x, y as 'rrggbbaa'; '00000000' outside the layer."""
+    _, left, top = layer.get_offsets()
+    if not (0 <= x - left < layer.get_width() and 0 <= y - top < layer.get_height()):
+        return "00000000"
+    return color_hex(layer.get_pixel(x - left, y - top))
+
+
+def soft_pixels(layer: Gimp.Layer, y: int, width: int) -> int:
+    """How many pixels along row y are partly see-through (an edge's blur)."""
+    return sum(0x08 < int(image_pixel(layer, x, y)[6:], 16) < 0xF8 for x in range(width))
+
+
+def box_path(image: Gimp.Image, shape: str, box: tuple[float, float, float, float]) -> Gimp.Path:
+    """A closed path around x, y, w, h: a rectangle, or the ellipse inside it."""
+    x, y, w, h = box
+    path = Gimp.Path.new(image, shape)
+    image.insert_path(path, None, 0)
+    if shape == "ellipse":
+        path.bezier_stroke_new_ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0.0)
+    else:
+        corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        flat = [value for corner in corners for _ in range(3) for value in corner]
+        path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, flat, True)
+    return path
+
+
+def check_vector_shapes() -> str:
+    """What draw_shape(vector=true) relies on (GIMP 3.2 vector layers).
+
+    - Gimp.VectorLayer.new(image, path) + fill/stroke setters; nothing is redrawn
+      until refresh() (trap).
+    - A see-through color comes out solid (alpha ignored, like paint).
+    - Outline inside a box: the path moved in by half the width keeps the shape
+      within x, y, w, h.
+    - Scaling the image redraws the shape sharp; pixels get blurry.
+    - Painting (edit_fill, edit_stroke_item) turns it into pixels; restore() undoes that.
+    """
+    image, _ = new_rgba_image(200, 200)
+    try:
+        width = 10
+        half = width / 2
+        path = box_path(image, "rectangle", (40 + half, 40 + half, 100 - width, 60 - width))
+        layer = Gimp.VectorLayer.new(image, path)
+        image.insert_layer(layer, None, 0)
+        layer.set_enable_fill(True)
+        layer.set_fill_color(Gegl.Color.new("#ff000080"))
+        layer.set_enable_stroke(True)
+        layer.set_stroke_color(Gegl.Color.new("#0000ff"))
+        layer.set_stroke_width(float(width))
+        # Without refresh(): colors redraw, but does a wider outline grow the layer?
+        unrefreshed = image_pixel(layer, 90, 70), image_pixel(layer, 40, 70), layer.get_width()
+        layer.refresh()
+        inside, edge = image_pixel(layer, 90, 70), image_pixel(layer, 40, 70)
+        refreshed_width = layer.get_width()
+        outside = (
+            image_pixel(layer, 38, 70),
+            image_pixel(layer, 90, 38),
+            image_pixel(layer, 141, 70),
+        )
+        if inside != "ff0000ff" or edge != "0000ffff" or any(p[6:] != "00" for p in outside):
+            raise RuntimeError(f"inside {inside}, edge {edge}, outside {outside}")
+        if path.get_name() != layer.get_name() or image.get_paths()[0].get_id() != path.get_id():
+            raise RuntimeError("the layer isn't named after its path, or the path is gone")
+
+        circle = Gimp.VectorLayer.new(image, box_path(image, "ellipse", (20, 20, 40, 40)))
+        image.insert_layer(circle, None, 0)
+        circle.set_enable_stroke(False)
+        circle.set_fill_color(Gegl.Color.new("#00aa00"))
+        circle.refresh()
+        pixels = Gimp.Layer.new(
+            image, "pixels", 200, 200, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(pixels, None, 0)
+        image.select_ellipse(Gimp.ChannelOps.REPLACE, 20, 20, 40, 40)
+        pixels.edit_fill(Gimp.FillType.FOREGROUND)
+        Gimp.Selection.none(image)
+        image.scale(800, 800)
+        row = 4 * 26  # where the circle's edge runs slanted
+        sharp, blurry = soft_pixels(circle, row, 800), soft_pixels(pixels, row, 800)
+        if circle.is_rasterized() or not sharp * 2 < blurry:
+            raise RuntimeError(f"after scaling: soft pixels vector {sharp}, pixels {blurry}")
+
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 150, 150, 20, 20)  # inside the circle
+        circle.edit_fill(Gimp.FillType.FOREGROUND)
+        Gimp.Selection.none(image)
+        filled = circle.is_rasterized()
+        circle.restore()
+        stroke_path = box_path(image, "rectangle", (100, 100, 50, 50))
+        circle.edit_stroke_item(stroke_path)
+        stroked = circle.is_rasterized()
+        if not (filled and stroked):
+            raise RuntimeError(f"pixels after fill {filled}, after stroke {stroked}")
+    finally:
+        image.delete()
+    return (
+        f"before refresh() (inside, outline edge, width) {unrefreshed}, after "
+        f"({inside}, {edge}, {refreshed_width}); #ff000080 -> solid; outline inside the box; "
+        f"x4 scale soft pixels vector {sharp} vs pixels {blurry}; fill/stroke -> pixels"
+    )
+
+
+def check_svg_export() -> str:
+    """What export_image(.svg) relies on: GIMP 3.2's own SVG export.
+
+    - Gimp.file_save with a .svg name: vector layers become <path> with their colors,
+      text layers <text>, pixel layers embedded <image>.
+    - A one-layer image with a vector layer gives just the path.
+    - No stray images are left behind.
+    """
+    image, layer = new_rgba_image(100, 100)
+    try:
+        layer.fill(Gimp.FillType.WHITE)
+        vector = Gimp.VectorLayer.new(image, box_path(image, "ellipse", (10, 10, 60, 60)))
+        image.insert_layer(vector, None, 0)
+        vector.set_fill_color(Gegl.Color.new("#ff6600"))
+        vector.set_stroke_color(Gegl.Color.new("#222222"))
+        vector.refresh()
+        font = Gimp.Font.get_by_name("Sans-serif")
+        text = Gimp.TextLayer.new(image, "Hi", font, 20.0, Gimp.Unit.pixel())
+        image.insert_layer(text, None, 0)
+        OUT_DIR.mkdir(exist_ok=True)
+        open_before = len(Gimp.get_images())
+        path = OUT_DIR / "verify_logo.svg"
+        if not Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
+        ):
+            raise RuntimeError("file_save .svg returned False")
+        svg = path.read_text(encoding="utf-8").lower()
+        found = {tag: svg.count(tag) for tag in ("<path", "<text", "<image")}
+        if found != {"<path": 1, "<text": 1, "<image": 1} or 'fill="#ff6600"' not in svg:
+            raise RuntimeError(f"svg holds {found}; orange fill {'#ff6600' in svg}")
+
+        alone = Gimp.Image.new(100, 100, Gimp.ImageBaseType.RGB)
+        alone.insert_layer(Gimp.Layer.new_from_drawable(vector, alone), None, 0)
+        one = OUT_DIR / "verify_one_vector.svg"
+        Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, alone, Gio.File.new_for_path(str(one)), None)
+        alone.delete()
+        single = one.read_text(encoding="utf-8").lower()
+        if single.count("<path") != 1 or "<image" in single:
+            raise RuntimeError("the one-layer svg isn't just the path")
+        stray = len(Gimp.get_images()) - open_before
+        if stray:
+            raise RuntimeError(f"{stray} stray image(s) left open by the svg export")
+    finally:
+        image.delete()
+    return f"svg tags {found}, colors kept; one vector layer = one path; no stray images"
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -1258,6 +1407,8 @@ def main() -> None:
         ("Generators", check_generators),
         ("Pattern fill", check_pattern_fill),
         ("Map set", check_map_set),
+        ("Vector shapes", check_vector_shapes),
+        ("SVG export", check_svg_export),
     ]
     results = [run_check(name, check) for name, check in checks]
 

@@ -130,6 +130,7 @@ DRAW_SHAPE_RESULT: JsonDict = {
     "layer_name": "face",
     "shape": "ellipse",
     "box": {"x": 156, "y": 156, "width": 200, "height": 200},
+    "vector": False,
 }
 
 

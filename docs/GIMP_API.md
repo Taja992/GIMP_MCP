@@ -173,7 +173,7 @@ Gimp.context_pop()
 - Lines through points: `path = Gimp.Path.new(image, name)`, `image.insert_path(path, None, 0)`, `path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, control_points, closed)`, `layer.edit_stroke_item(path)`, `image.remove_path(path)`. BEZIER takes **3 control points per anchor** (handle, anchor, handle) as one flat list; repeating the anchor three times gives straight segments. `BEZIER` is the only `PathStrokeType`.
 - **Curves:** the control point order per anchor is **(handle before, anchor, handle after)** (verified: anchors (10, 90) and (190, 90) with the inner handles at y = 10 put the curve's middle at y = 30, as the cubic formula says; the other order draws something else). No PDB procedure draws a smooth curve *through* points: `bezier_stroke_cubicto`/`conicto`/`stroke_new_from_points` all take handle positions, which a person drags in the Paths tool. We compute them (`geometry.smooth_controls`, Catmull-Rom).
 - A path becomes a selection with `image.select_item(Gimp.ChannelOps.REPLACE, path)` (it closes itself); `draw_shape` fills polygons and closed curves this way.
-- GIMP 3.2 also has **vector layers** (`gimp-vector-layer-new` + setters for fill/stroke color, width, cap/join, dashes): shapes that stay editable. Not used yet (PLAN, logo tools).
+- GIMP 3.2 also has **vector layers**: shapes that stay editable (see "Vector layers and SVG export" below; used by `draw_shape(vector=true)`).
 - Clear the selection before `edit_stroke_item`: strokes and fills are clipped to an existing selection.
 - Keep the user's selection: `saved = Gimp.Selection.save(image)` (a new channel; skip if `Gimp.Selection.is_empty(image)`), afterwards `image.select_item(Gimp.ChannelOps.REPLACE, saved)` and `image.remove_channel(saved)`, or `Gimp.Selection.none(image)` if there was none.
 - A new RGBA layer starts fully transparent (`00000000`); no fill needed.
@@ -268,6 +268,42 @@ Verified on 3.2.6 (`verify_gimp_api.py` checks "Generators", "Pattern fill", "Ma
 - Patterns: `Gimp.Pattern.get_by_name(name)` (None if unknown), `Gimp.patterns_get_list(filter)`, `pattern.get_info()` -> (ok, width, height, bpp). 58 built in, mostly 45-160 px (20 are powers of two). `Gimp.context_set_pattern(p)` + `layer.edit_fill(Gimp.FillType.PATTERN)`: the pattern starts at the **layer's** top-left corner (not the image's) and keeps its grid inside a selection. Most patterns tile by themselves (Bricks, Wood ~1.2-1.7); Pine doesn't (4).
 - `gegl:normal-map` (Filters > Generic > Normal Map): settings scale (default 10), x/y-component, flip-x, flip-y, full-z, tileable. Its default is **DirectX style** (a bump's top edge dark green, y 87); `flip-y: true` gives OpenGL style (top edge light green), which Blender expects. `tileable: true` keeps a seamless height seamless (seam 0.7).
 - One hidden layer saves fine through a temporary image (`Gimp.Layer.new_from_drawable` + `set_visible(True)` + `Gimp.file_save`), as the one-layer preview does.
+
+## Vector layers and SVG export
+
+Verified on 3.2.6 (`verify_gimp_api.py` checks "Vector shapes" and "SVG export", probes for step 48, and end to end through the bridge; used by `draw_shape(vector=true)` and `export_image(.svg)`).
+
+```python
+path = Gimp.Path.new(image, "sun")
+image.insert_path(path, None, 0)
+path.bezier_stroke_new_ellipse(cx, cy, rx, ry, 0.0)  # or stroke_new_from_points(...)
+layer = Gimp.VectorLayer.new(image, path)  # named after the path
+image.insert_layer(layer, None, 0)
+layer.set_enable_fill(True)
+layer.set_fill_color(Gegl.Color.new("#ff6600"))
+layer.set_enable_stroke(True)
+layer.set_stroke_color(Gegl.Color.new("#222222"))
+layer.set_stroke_width(12.0)  # pixels by default
+layer.refresh()  # REQUIRED after a width change (see below)
+```
+
+- Also: `set_stroke_dash_pattern([4.0, 2.0])`, cap/join style, miter limit. A new layer starts with a white fill and a 6 px black outline. The path stays in the image's Paths (the layer's `get_path()`); moving it updates the layer.
+- **Trap: the layer doesn't grow for a wider outline until `refresh()`**: a 10 px outline left it 96 px wide instead of 100, so the outline's outer half was cut off. Colors redraw by themselves. Guard: `test_vector_outline_width_is_followed_by_refresh`.
+- The layer is only as big as the shape plus its outline, not the canvas. Outlines are centered on the path: move the path in by half the width to keep a box shape inside its box.
+- **A see-through color comes out solid** (alpha ignored, like paint); fade with layer opacity instead (`set_opacity` keeps it a vector layer).
+- **Scaling keeps it sharp**: `image.scale` x4 redraws the shape (2 soft pixels across an edge, against 24 for the same circle in pixels); `layer.scale` too. **The outline width is not scaled**: after a 2x image scale a 12 px outline is still 12 px (matters for size variants).
+- **Painting turns it into pixels** without asking: `edit_fill`, `edit_stroke_item` and `merge_filter` set `is_rasterized()` True (paint outside the layer changes nothing and doesn't). `restore()` makes it a vector again; `rasterize()` does it on purpose. Python type: `isinstance(layer, Gimp.VectorLayer)` (also from `Gimp.Layer.get_by_id`).
+- Saved as a vector layer in .xcf and loaded back as one; `Gimp.Layer.new_from_drawable` copies it as a vector layer (one-layer preview and export work).
+- **SVG export** (`file-svg-export`, new in 3.2; `Gimp.file_save` with a `.svg` name uses it): vector layers become `<path>` with fill, stroke, width, dashes; text layers become `<text>` (the font name is swapped: "Sans-serif" came out as Verdana); pixel layers are embedded as base64 PNG `<image>`s. A rasterized vector layer is embedded as a picture. No stray images left behind. Options: `title`, `raster-export-format` (default png).
+- The older `gimp-image-export-path-to-file` / `-to-string` (image, file, path or None = all) save only the path outlines: black, 1 px, no fill colors.
+- `.ico` export works through `Gimp.file_save`, but it left a palette named "ICO" behind (step 49 will check several sizes in one file).
+
+## Palettes
+
+Probed on 3.2.6 (for the palette step):
+
+- `Gimp.Palette.new(name)` saves a `.gpl` file at once in the user's `palettes` folder (name with dashes, e.g. `probe-brand-2.gpl`) and it shows in GIMP's Palettes panel; `delete()` removes the file. `add_entry(name, Gegl.Color)` returns `(True, index)`; `get_colors()`, `get_entry_name(i)`, `set_entry_color`, `get_by_name`, `is_editable()`. No `get_file`.
+- `Gimp.context_set_palette(p)`; `gimp-palette-export-css` / `-text` / `-python` exist; `plug-in-palettemap` maps colors through the palette by brightness; an RGB image has no palette (`image.get_palette()` is None; only indexed images do).
 
 ## Cleanup
 

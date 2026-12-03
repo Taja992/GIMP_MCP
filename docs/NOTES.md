@@ -18,6 +18,7 @@ How each feature works, in plain words. One heading per feature.
 - [Describes an image](#describes-an-image)
 - [Makes a new image](#makes-a-new-image)
 - [Draws shapes](#draws-shapes)
+- [Vector shapes (logos)](#vector-shapes-logos)
 - [Fills areas](#fills-areas)
 - [Paints gradients](#paints-gradients)
 - [Manages layers](#manages-layers)
@@ -175,6 +176,15 @@ How each feature works, in plain words. One heading per feature.
 - Curves pass through every point given; our code places the handles you'd drag in GIMP's Paths tool.
 - The reply has a small picture of the image it drew on.
 
+## Vector shapes (logos)
+
+- `draw_shape(vector=true)` makes a GIMP 3.2 vector layer: a path plus fill and outline settings.
+- It stays editable in GIMP and redraws sharp when the image is scaled; pixels would blur.
+- Always a new layer, solid colors only; fade it with layer opacity instead.
+- Filling, painting or filtering it turns it into pixels; the reply then carries a note.
+- `get_image_state` marks editable vector layers with `"vector": true`.
+- Scaling the image scales the shape, not the outline width: a 12 px outline stays 12 px.
+
 ## Fills areas
 
 - `fill` paints one color into the selection, or the whole layer when nothing is selected.
@@ -210,7 +220,9 @@ How each feature works, in plain words. One heading per feature.
 ## Opens and exports files
 
 - `open_image` opens any file GIMP can read and shows it in a window.
-- `export_image` saves the visible layers to PNG, JPG, WebP, TIFF, BMP or XCF, picked by the extension.
+- `export_image` saves the visible layers to PNG, JPG, WebP, TIFF, BMP, XCF or SVG, picked by the extension.
+- Only when the user asks for a file; its description tells the model never to save on its own.
+- SVG uses GIMP's own export: vector shapes become real paths, text stays text, other layers are embedded pictures.
 - It never overwrites a file unless the model says `overwrite=true`.
 - Exporting doesn't change the image, so no picture comes back.
 - `layer_id` saves just one layer, even a hidden one: how texture maps are saved.

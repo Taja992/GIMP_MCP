@@ -45,7 +45,7 @@ Decisions made (details in DECISIONS.md):
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
 - [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
 - [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
-- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, `generate_texture`, `fill(pattern=...)`, `generate_map_set`, `export_image(layer_id=...)`): its own step, ask the owner first
+- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, `generate_texture`, `fill(pattern=...)`, `generate_map_set`, `export_image(layer_id=...)`; `draw_shape(vector=true)` it already sees, but its instructions don't mention it): its own step, ask the owner first
 - [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
 
 Steps:
@@ -106,11 +106,11 @@ Textures (Blender):
 - [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the 3x3 tile trick (`gegl:tile` cut to 3 x 3 copies, shadow buffer) makes a filter wrap (corrected in step 44b: the endless version changed nothing); `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md)
 - [x] Power-of-two sizes **suggested, not enforced** (Blender takes any size; texture replies name the nearest); map export = `export_image(layer_id=...)` (step 47, saves one layer even if hidden), the reply gives the `name_albedo.png`, `name_normal.png`… convention
 
-Logo/brand:
-- [ ] Paths: create from points, stroke/fill, export paths to SVG
-- [ ] Consider GIMP 3.2 **vector layers** (`gimp-vector-layer-new`, fill/stroke color, width, dashes): shapes that stay editable in GIMP afterwards; decide when building the logo tools
-- [ ] `export_variants` (sizes list, transparent bg, favicon sizes); build on `export_image` (incl. its `layer_id`, step 47) rather than a second export path
-- [ ] Palette tools: set/apply named brand palette
+Logo/brand (order agreed: vector + SVG, then variants, then palette; exporting only when the user asks):
+- [x] Paths: making, filling and outlining paths was already `draw_shape` (steps 36-37); what was left is `export_image` saving `.svg` (step 48, protocol 18: GIMP 3.2's own SVG export; vector layers become real paths with colors, text stays text, pixel layers embedded). GIMP's older path-only export (outlines, no colors) not used
+- [x] GIMP 3.2 **vector layers**, decided and built (step 48): `draw_shape(vector=true)`, off by default (drawings, textures, gimp-agent unchanged); always a new layer, solid colors only (fade with layer opacity); outline inside the box; tools that paint, fill or filter a vector layer turn it into pixels and say so in a `"note"`; `get_image_state` marks `"vector": true`. Export tools say to save files only when the user asks
+- [ ] `export_variants` (step 49, only when the user asks: sizes list, transparent bg, favicon .ico); build on `export_image` (incl. its `layer_id`, step 47) rather than a second export path. Vector layers scale sharp, but GIMP keeps their **outline width** when scaling (a 12 px outline stays 12 px on a 16 px favicon): decide whether variants scale outlines too. Check multi-size `.ico` (GIMP uses one layer per size) and the stray "ICO" palette the export leaves
+- [ ] Palette tools (step 50, likely split in three): save and read a named brand palette (a GIMP palette, hex in and out), pick the main colors from an image into a palette, snap an image to a palette (GIMP's indexed mode with a custom palette); also **recolor vector shapes afterwards** (e.g. `update_layer` fill/outline color for vector layers), which is what makes `vector=true` editable for the model
 
 ## Phase 4 — Discovery, safety, robustness
 - [ ] `search_procedures(query)`, `describe_procedure(name)`, `call_procedure(name, args)`
@@ -122,7 +122,7 @@ Logo/brand:
 - [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
 
 ## Phase 5 — Knowledge & multi-client
-- [ ] MCP resources: GIMP 3 Python cheatsheet, texture workflow guide (tiled preview, `make_seamless`, `wrap_edges`, generators, map set), logo workflow guide; each guide has a short "which filter for what" part. No separate filter catalog: `describe_filter` already lists every filter's settings live (owner's choice)
+- [ ] MCP resources: GIMP 3 Python cheatsheet, texture workflow guide (tiled preview, `make_seamless`, `wrap_edges`, generators, map set), logo workflow guide (vector shapes vs pixels, SVG, variants, palette); each guide has a short "which filter for what" part. No separate filter catalog: `describe_filter` already lists every filter's settings live (owner's choice)
 - ~~Prompts: `make_texture`, `edit_photo`, `design_logo`~~ dropped: MCP prompts only run when the user picks them (why `create_and_refine` was removed in Step A); task-specific checks go into the tools' `"next"` replies instead (textures: with the generators step; photo/logo: with their tools)
 - [ ] "Lite" tool profile for local models (fewer tools, smaller previews via Phase 4's preview-size setting) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)

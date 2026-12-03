@@ -60,6 +60,10 @@ async def draw_shape(
     image_id: Annotated[
         int | None, Field(description="Image for the new layer. Leave out for the newest.")
     ] = None,
+    vector: Annotated[
+        bool,
+        Field(description="Make an editable vector shape (for logos) instead of pixels."),
+    ] = False,
 ) -> list[Image | str] | JsonDict:
     """Draw a rectangle, ellipse, line, polygon or smooth curve, filled and/or outlined.
 
@@ -78,6 +82,12 @@ async def draw_shape(
     a curve through its left corner, lowest middle point and right corner; give
     more points (e.g. 5) for a rounder curve, since it runs straight near the ends.
 
+    vector=true (for logos): the shape becomes a GIMP vector layer, which stays
+    editable in GIMP, stays sharp when the image is scaled, and is a real path
+    in an .svg export. Always a new layer (not with layer_id); solid colors
+    only (fade it with update_layer opacity). Filling, painting or filtering a
+    vector layer later turns it into pixels; the reply then has a "note".
+
     Example (a yellow circle of 200 px with a black outline, centered on 512 x 512):
         draw_shape(shape="ellipse", x=156, y=156, width=200, height=200,
                    fill_color="#ffcc00", stroke_color="#000000", stroke_width=4,
@@ -88,7 +98,7 @@ async def draw_shape(
 
     Replies with a small picture of the image plus JSON text: {"ok": true,
     "result": {"image_id", "layer_id", "layer_name", "shape", "box" ({"x", "y",
-    "width", "height"})}, "preview", "next"}. Errors return {"ok": false, ...}.
+    "width", "height"}), "vector"}, "preview", "next"}. Errors return {"ok": false, ...}.
     """
     # Only what the model gave: the bridge checks which arguments fit which shape.
     args = given_args(
@@ -105,6 +115,8 @@ async def draw_shape(
         layer_id=layer_id,
         image_id=image_id,
     )
+    if vector:  # only sent when asked for, so plain shapes send what they always did
+        args["vector"] = True
     if shape in ("curve", "closed_curve") and points is not None:
         # GIMP draws curves from control points; work out the smooth handles here.
         args["controls"] = smooth_controls(points, closed=shape == "closed_curve")

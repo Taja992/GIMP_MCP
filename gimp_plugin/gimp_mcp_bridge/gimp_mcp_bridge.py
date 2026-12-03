@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 17  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 18  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -587,6 +587,37 @@ def draw_box_shape(
             paint(layer, stroke, stroke=True)
 
 
+def add_path(image: Gimp.Image, name: str, controls: list[list[float]], closed: bool) -> Gimp.Path:
+    """A new path in the image through Bezier control points, 3 per point.
+
+    Each three are (handle before, the point, handle after); straight segments
+    repeat the point as its own handles.
+    """
+    path = Gimp.Path.new(image, name)
+    image.insert_path(path, None, 0)
+    flat = [value for point in controls for value in point]  # GIMP wants x1, y1, x2, ...
+    try:
+        path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, flat, closed)
+    except Exception:
+        image.remove_path(path)  # don't leave an empty path behind
+        raise
+    return path
+
+
+def box_path(
+    image: Gimp.Image, name: str, shape: str, box: tuple[float, float, float, float]
+) -> Gimp.Path:
+    """A closed path around the box x, y, w, h: a rectangle, or the ellipse inside it."""
+    x, y, w, h = box
+    if shape == "ellipse":
+        path = Gimp.Path.new(image, name)
+        image.insert_path(path, None, 0)
+        path.bezier_stroke_new_ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0.0)  # center, radii
+        return path
+    corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+    return add_path(image, name, [corner for corner in corners for _ in range(3)], closed=True)
+
+
 def draw_point_shape(
     layer: Gimp.Layer,
     shape: str,
@@ -600,12 +631,8 @@ def draw_point_shape(
     point, handle after). Closed shapes are filled by turning the path into a selection.
     """
     image = layer.get_image()
-    path = Gimp.Path.new(image, shape)
-    image.insert_path(path, None, 0)
+    path = add_path(image, shape, controls, closed=shape not in OPEN_SHAPES)
     try:
-        flat = [value for point in controls for value in point]  # GIMP wants x1, y1, x2, ...
-        closed = shape not in OPEN_SHAPES
-        path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, flat, closed)
         if fill is not None:  # closed shapes only (read_shape_args refuses the others)
             image.select_item(Gimp.ChannelOps.REPLACE, path)
             paint(layer, fill, stroke=False)
@@ -617,12 +644,80 @@ def draw_point_shape(
         image.remove_path(path)
 
 
+def is_see_through(color: str) -> bool:
+    """True for a hex color with a see-through part ('#rrggbbaa' with aa below ff)."""
+    return len(color) == 9 and color[7:].lower() != "ff"
+
+
+def read_vector(args: JsonDict, fill: str | None, stroke: str | None) -> bool:
+    """args["vector"], after checking that the other arguments fit a vector shape."""
+    vector = read_flag(args, "vector")
+    if not vector:
+        return False
+    if args.get("layer_id") is not None:
+        raise CommandError(
+            "InvalidArgument",
+            "a vector shape is always a new layer, so 'vector' can't be used with 'layer_id'",
+            "Leave out layer_id (give 'name' to name the new layer), or leave out vector.",
+        )
+    see_through = [c for c in (fill, stroke) if c is not None and is_see_through(c)]
+    if see_through:
+        raise CommandError(
+            "InvalidArgument",
+            f"vector shapes take solid colors, not {see_through[0]}: GIMP ignores the "
+            "see-through part there",
+            "Use the solid color (#rrggbb), then update_layer(layer_id=..., opacity=50) "
+            "to fade the whole shape.",
+        )
+    return True
+
+
+def draw_vector_shape(
+    image: Gimp.Image,
+    name: str,
+    shape: str,
+    box: tuple[int, int, int, int],
+    controls: list[list[float]],
+    fill: str | None,
+    stroke: str | None,
+    width: int,
+) -> Gimp.Layer:
+    """The shape as a GIMP vector layer on top: it stays editable and sharp when scaled.
+
+    Box shapes are placed by `box`, the others by `controls`. The layer is named after
+    its path, which stays in the image's Paths (GIMP's way). Box outlines stay inside
+    the box, as in draw_box_shape.
+    """
+    if shape in BOX_SHAPES:
+        x, y, w, h = box
+        if stroke is not None and width * 2 >= min(w, h):  # the outline covers the shape
+            fill, stroke, inset = stroke, None, 0.0
+        else:  # the outline is centered on the path: move the path in by half its width
+            inset = width / 2 if stroke is not None else 0.0
+        path = box_path(image, name, shape, (x + inset, y + inset, w - 2 * inset, h - 2 * inset))
+    else:
+        path = add_path(image, name, controls, closed=shape not in OPEN_SHAPES)
+    layer = Gimp.VectorLayer.new(image, path)
+    image.insert_layer(layer, None, 0)
+    layer.set_enable_fill(fill is not None)
+    if fill is not None:
+        layer.set_fill_color(Gegl.Color.new(fill))
+    layer.set_enable_stroke(stroke is not None)
+    if stroke is not None:
+        layer.set_stroke_color(Gegl.Color.new(stroke))
+        layer.set_stroke_width(float(width))
+    layer.refresh()  # a wider outline only grows the layer after refresh() (verified)
+    return layer
+
+
 def handle_draw_shape(args: JsonDict) -> JsonDict:
     """Draw a rectangle, ellipse, line, polygon or curve on a new layer (or on layer_id).
 
-    One undo step. The user's colors, line settings and selection are kept.
+    vector=true makes a GIMP vector layer instead of pixels. One undo step. The
+    user's colors, line settings and selection are kept.
     """
     shape, fill, stroke, width = read_shape_args(args)
+    vector = read_vector(args, fill, stroke)
     if shape in BOX_SHAPES:
         x, y = (require_int(args.get(k), k, example=10) for k in ("x", "y"))
         box = (
@@ -643,23 +738,28 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
     image, layer, name = paint_target(args, default_name=shape)
 
     with one_undo_step(image):
-        if layer is None:
-            layer = new_layer(image, name)
-        with user_context_kept(), selection_kept(image):
-            Gimp.context_set_antialias(True)  # smooth edges (selections read it when made)
-            Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
-            Gimp.context_set_line_width(float(width))
-            Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)
-            if shape in BOX_SHAPES:
-                draw_box_shape(layer, shape, box, fill, stroke, width)
-            else:
-                draw_point_shape(layer, shape, controls, fill, stroke)
+        if vector:
+            layer = draw_vector_shape(image, name, shape, box, controls, fill, stroke, width)
+        else:
+            if layer is None:
+                layer = new_layer(image, name)
+            with user_context_kept(), selection_kept(image):
+                Gimp.context_set_antialias(True)  # smooth edges (selections read it when made)
+                Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
+                Gimp.context_set_line_width(float(width))
+                Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)
+                if shape in BOX_SHAPES:
+                    draw_box_shape(layer, shape, box, fill, stroke, width)
+                else:
+                    draw_point_shape(layer, shape, controls, fill, stroke)
     return {
         "image_id": image.get_id(),
         "layer_id": layer.get_id(),
         "layer_name": layer.get_name(),  # GIMP adds " #1" to a repeated name
         "shape": shape,
         "box": dict(zip(BOX_KEYS, box, strict=True)),
+        "vector": vector,
+        **became_pixels(layer),  # drawing on a vector layer with layer_id makes it pixels
     }
 
 
@@ -1771,7 +1871,9 @@ def one_undo_step(image: Gimp.Image) -> Generator[None]:
 
 # ---------------------------------------------------------------- files
 
-EXPORT_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".xcf")
+# .svg = GIMP 3.2's own SVG export: vector layers become paths, text stays text,
+# pixel layers are embedded as PNG pictures (verified).
+EXPORT_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".xcf", ".svg")
 
 
 def handle_open_image(args: JsonDict) -> JsonDict:
@@ -2129,7 +2231,28 @@ def changed_layer(layer: Gimp.Layer) -> JsonDict:
         "y": y,
         "width": layer.get_width(),
         "height": layer.get_height(),
+        **became_pixels(layer),
     }
+
+
+def is_vector_shape(layer: Gimp.Layer) -> bool:
+    """True for a GIMP vector layer whose shape can still be edited (not turned into pixels)."""
+    return isinstance(layer, Gimp.VectorLayer) and not layer.is_rasterized()
+
+
+def became_pixels(layer: Gimp.Layer) -> JsonDict:
+    """A note for the model when a vector layer has been turned into pixels.
+
+    GIMP does that, without asking, when a vector layer is painted on, filled or
+    filtered (verified); the shape is then no longer editable.
+    """
+    if isinstance(layer, Gimp.VectorLayer) and layer.is_rasterized():
+        return {
+            "note": "This vector layer is now pixels (painting, filling or a filter does "
+            "that), so its shape and colors can't be edited as a vector any more. "
+            "Ctrl+Z in GIMP brings the vector shape back."
+        }
+    return {}
 
 
 def describe_layer(layer: Gimp.Layer) -> JsonDict:
@@ -2147,6 +2270,8 @@ def describe_layer(layer: Gimp.Layer) -> JsonDict:
         "height": layer.get_height(),
         "has_alpha": layer.has_alpha(),
     }
+    if is_vector_shape(layer):  # only on vector layers, like "children" only on groups
+        info["vector"] = True
     if layer.is_group():
         info["children"] = [describe_layer(child) for child in layer.get_children()]
     return info
