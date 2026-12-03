@@ -322,7 +322,7 @@ Verified (verify script "Variants", step 49):
 - Square icon: `Gimp.Image.resize(image, size, size, 0, top)` centers it (an image's resize takes offsets), then `merge_visible_layers(CLIP_TO_IMAGE)` (None when nothing is visible), `add_alpha()` if needed, `resize_to_image_size()`.
 - `.ico`: one image with one layer per size (16, 32, 48) saves as one file holding every size (header count = 3). With alpha, no stray "ICO" palette is left behind (without alpha GIMP makes one).
 
-## Procedure database (search_procedures; call_procedure planned)
+## Procedure database (search_procedures, call_procedure)
 
 Probed headless on 3.2.6 before step 51:
 
@@ -340,6 +340,18 @@ Found while building `search_procedures` (step 53):
 - Menu paths look like `<Image>/Filters/Light and Shadow/[Shadow]`: `[Shadow]` is a section inside the menu, not a submenu; the item's own label is `get_menu_label()` (with `_` mnemonics and `...`).
 - Deprecated procedures say so only in their blurb/help text ("deprecated").
 - File export procedures take a `GimpExportOptions` argument (leave it at its default).
+
+Found while building `call_procedure` (step 54):
+
+- **Out-of-range numbers are ignored**: `config.set_property("opacity", 500.0)` only prints a GLib warning and leaves the default (0.0). Check ranges (`spec.minimum`/`maximum`) before setting.
+- Run-mode arguments default to NONINTERACTIVE (1): no dialogs even when it's left out.
+- **Number lists in**: `holder = GObject.Value(Gimp.DoubleArray); Gimp.value_set_double_array(holder, [..]); config.set_property(name, holder.get_boxed())` (a plain list or the GValue itself raises TypeError). Same with `Int32Array` / `value_set_int32_array`.
+- **Number lists out**: `result.index(i)` gives a `Gimp.DoubleArray` whose `.get_values()` raises TypeError; read it with `Gimp.value_get_double_array(GObject.Value(Gimp.DoubleArray, array))`.
+- **Object lists out** (`GimpCoreObjectArray`, e.g. `gimp-image-get-layers`): `result.index(i)` raises AttributeError; use `result.get_core_object_array(i)`.
+- A failed call returns status CALLING_ERROR / EXECUTION_ERROR with GIMP's message at `index(1)` (e.g. "called with value ... for argument 'image' ... out of range").
+- **File exports replace existing files silently** (`file-png-export`).
+- Units: `Gimp.Unit.pixel()/inch()/mm()/point()/pica()/percent()`, names "pixels", "inches", "millimeters", "points", "picas", "percent".
+- Pyright sees `Gimp.*` classes as Unknown: `isinstance(value, Gimp.Image)` doesn't narrow an `object`.
 
 ## Undo: none a plug-in can call
 

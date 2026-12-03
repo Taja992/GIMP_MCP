@@ -1764,6 +1764,66 @@ def check_procedure_search() -> str:
     )
 
 
+def check_call_procedure() -> str:
+    """What call_procedure relies on: GIMP's silent cases and the array conversions."""
+    pdb = Gimp.get_pdb()
+    image = Gimp.Image.new(64, 64, Gimp.ImageBaseType.RGB)
+    layer = Gimp.Layer.new(
+        image, "bg", 64, 64, Gimp.ImageType.RGBA_IMAGE, 100, Gimp.LayerMode.NORMAL
+    )
+    image.insert_layer(layer, None, 0)
+    target = OUT_DIR / "call_procedure_overwrite.png"
+    try:
+        # An out-of-range number is ignored with only a warning (trap: we check ranges)
+        opacity = pdb.lookup_procedure("gimp-context-set-opacity").create_config()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # GLib's "out of range" warning
+            opacity.set_property("opacity", 500.0)
+        if opacity.get_property("opacity") == 500.0:
+            raise RuntimeError("GIMP now takes 500 opacity: range check may be unneeded")
+        # Run mode defaults to non-interactive (no dialogs)
+        crop = pdb.lookup_procedure("plug-in-zealouscrop")
+        if crop.get_arguments()[0].default_value != Gimp.RunMode.NONINTERACTIVE:
+            raise RuntimeError("run-mode default is no longer non-interactive")
+        # A number list goes in as the boxed array (a GObject.Value is refused)
+        paint = pdb.lookup_procedure("gimp-paintbrush-default")
+        config = paint.create_config()
+        config.set_property("drawable", layer)
+        holder = GObject.Value(Gimp.DoubleArray)
+        Gimp.value_set_double_array(holder, [5.0, 5.0, 60.0, 60.0])
+        config.set_property("strokes", holder.get_boxed())
+        if paint.run(config).index(0) != Gimp.PDBStatusType.SUCCESS:
+            raise RuntimeError("paintbrush with a boxed stroke list failed")
+        if layer.get_pixel(30, 30).get_rgba()[3] == 0:
+            raise RuntimeError("the stroke painted nothing")
+        # Object lists come back through get_core_object_array, number lists via get_values
+        layers = pdb.lookup_procedure("gimp-image-get-layers")
+        config = layers.create_config()
+        config.set_property("image", image)
+        found = layers.run(config).get_core_object_array(1)
+        if [item.get_id() for item in found] != [layer.get_id()]:
+            raise RuntimeError(f"layer list {found}")
+        dash = pdb.lookup_procedure("gimp-context-get-line-dash-pattern")
+        dashes = dash.run(dash.create_config()).index(1)  # .get_values() raises TypeError
+        values = Gimp.value_get_double_array(GObject.Value(Gimp.DoubleArray, dashes))
+        # A file export replaces an existing file without asking (trap: we ask)
+        target.write_bytes(b"old")
+        export = pdb.lookup_procedure("file-png-export").create_config()
+        export.set_property("image", image)
+        export.set_property("file", Gio.File.new_for_path(str(target)))
+        pdb.lookup_procedure("file-png-export").run(export)
+        if target.read_bytes() == b"old":
+            raise RuntimeError("PNG export no longer replaces files: overwrite check unneeded")
+    finally:
+        image.delete()
+        target.unlink(missing_ok=True)
+    return (
+        "out-of-range number ignored (trap); run-mode defaults non-interactive; "
+        f"boxed number list paints; layer list + number list ({list(values)}) read back; "
+        "PNG export replaces files silently (trap)"
+    )
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -1826,6 +1886,7 @@ def main() -> None:
         ("Palette snap", check_palette_snap),
         ("Checkpoints", check_checkpoints),
         ("Procedure search", check_procedure_search),
+        ("Call procedure", check_call_procedure),
     ]
     results = [run_check(name, check) for name, check in checks]
 

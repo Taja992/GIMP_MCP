@@ -25,7 +25,7 @@ import tempfile
 import time
 import traceback
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -47,7 +47,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 23  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 24  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -3104,12 +3104,15 @@ def color_to_hex(color: Gegl.Color) -> str:
 
 # ---------------------------------------------------------------- procedures
 # GIMP's procedure database (PDB): every script function GIMP and its plug-ins offer.
-# Some are never shown (and call_procedure will refuse them): code runners, consoles
-# and servers would get around GIMP_MCP_ALLOW_PYTHON; gimp-quit ends GIMP; the rest
-# only open a window, a dialog or a browser, or reach outside GIMP (screen, scanner, mail).
+# Some are never shown (and call_procedure refuses them): code runners, consoles
+# and servers would get around GIMP_MCP_ALLOW_PYTHON; gimp-quit ends GIMP; deleting an
+# image or its window throws away unsaved work with no undo; the rest only open a
+# window, a dialog or a browser, or reach outside GIMP (screen, scanner, mail).
 
 HIDDEN_PROCEDURES = (
     "gimp-quit",
+    "gimp-image-delete",
+    "gimp-display-delete",
     "python-fu-eval",
     "python-fu-console",
     "plug-in-script-fu-eval",
@@ -3147,6 +3150,8 @@ OBJECT_KINDS = {
     "GimpChannel": "channel",
     "GimpItem": "item",
     "GimpPath": "path",
+    "GimpLayerMask": "layer mask",
+    "GimpRasterizable": "layer",  # text and vector layers
     "GimpCoreObjectArray": "drawables",  # a list, e.g. the layers a plug-in works on
     "GFile": "file",
     "GimpExportOptions": "export options",  # file exports: leave out for the defaults
@@ -3292,6 +3297,296 @@ def handle_search_procedures(args: JsonDict) -> JsonDict:
     return result
 
 
+# Kinds call_procedure takes by id, and where to look the id up.
+ITEM_KINDS = ("layer", "drawable", "channel", "item", "path", "layer mask")
+# Resources are given by name; the procedure lists every name (for the hint).
+RESOURCE_KINDS = {
+    "brush": (Gimp.Brush, "gimp-brushes-get-list"),
+    "font": (Gimp.Font, "gimp-fonts-get-list"),
+    "pattern": (Gimp.Pattern, "gimp-patterns-get-list"),
+    "gradient": (Gimp.Gradient, "gimp-gradients-get-list"),
+    "palette": (Gimp.Palette, "gimp-palettes-get-list"),
+}
+UNITS = {
+    "pixels": Gimp.Unit.pixel,
+    "inches": Gimp.Unit.inch,
+    "millimeters": Gimp.Unit.mm,
+    "points": Gimp.Unit.point,
+    "picas": Gimp.Unit.pica,
+    "percent": Gimp.Unit.percent,
+}
+# A procedure whose name has one of these words writes the files it is given; GIMP
+# replaces an existing file without asking (verified), so call_procedure asks first.
+WRITING_WORDS = ("export", "save")
+
+
+def writes_files(name: str) -> bool:
+    """True for procedures that save their file arguments (file-png-export, gimp-file-save)."""
+    return any(word in name.split("-") for word in WRITING_WORDS)
+
+
+def wrong_value(spec: GObject.ParamSpec, wanted: str, example: str) -> CommandError:
+    """The error for a value of the wrong kind, naming the argument and an example."""
+    return CommandError(
+        "InvalidArgument",
+        f"'{spec.name}' must be {wanted}",
+        f'e.g. "{spec.name}": {example}. search_procedures with the exact name lists the arguments.',
+    )
+
+
+def find_item(spec: GObject.ParamSpec, value: object, wanted: GObject.GType) -> Gimp.Item:
+    """The layer, channel or path with this id, if it is a `wanted` (else InvalidArgument).
+
+    `wanted` is the argument's type, or for a list argument the type of its items.
+    """
+    what = OBJECT_KINDS.get(wanted.name, "item")
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise wrong_value(spec, f"a {what} id", "4")
+    item = Gimp.Item.get_by_id(value)
+    if item is None or not item.is_valid() or not GObject.type_is_a(item.__gtype__, wanted):
+        raise CommandError(
+            "InvalidArgument",
+            f"'{spec.name}': no {what} with id {value}",
+            "get_image_state lists the ids of layers (and groups) in an image.",
+        )
+    return item
+
+
+def find_image_by_id(spec: GObject.ParamSpec, value: object) -> Gimp.Image:
+    """The open image with this id (else InvalidArgument)."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise wrong_value(spec, "an image id", "1")
+    return find_image({"image_id": value})
+
+
+def checked_number(spec: GObject.ParamSpec, value: object, kind: str) -> float:
+    """A number within the argument's range: GIMP silently ignores one outside it."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise wrong_value(spec, f"a {kind}", "1")
+    if kind == "integer" and not isinstance(value, int):
+        raise wrong_value(spec, "a whole number", "1")
+    if not spec.minimum <= value <= spec.maximum:
+        raise CommandError(
+            "InvalidArgument",
+            f"'{spec.name}' must be from {spec.minimum:g} to {spec.maximum:g}, not {value}",
+            "GIMP would ignore a value outside the range and keep the old one.",
+        )
+    return value
+
+
+def checked_choice(spec: GObject.ParamSpec, value: object) -> str:
+    """One of the argument's choice names (enums or text choices); GIMP takes the name."""
+    if spec.value_type.is_a(GObject.TYPE_ENUM):
+        choices = choice_names(spec)
+    else:
+        choices = list(Gimp.param_spec_choice_get_choice(spec).list_nicks())
+    if value not in choices:
+        raise CommandError(
+            "InvalidArgument",
+            f"'{spec.name}' must be one of: {', '.join(choices)}",
+            f'Give the name, e.g. "{spec.name}": "{choices[0]}".',
+        )
+    return str(value)
+
+
+def gimp_array(array_type: type, setter: Callable[..., None], values: list) -> object:
+    """A GIMP number list (Gimp.DoubleArray, Gimp.Int32Array) for a procedure argument."""
+    holder = GObject.Value(array_type)
+    setter(holder, values)
+    return holder.get_boxed()  # the array itself: a GObject.Value is refused (verified)
+
+
+def number_list(spec: GObject.ParamSpec, value: object, kind: str) -> object:
+    """A list of numbers (or whole numbers) as GIMP's array type."""
+    whole = kind == "integers"
+    if (
+        not isinstance(value, list)
+        or not all(isinstance(v, int) if whole else isinstance(v, int | float) for v in value)
+        or any(isinstance(v, bool) for v in value)
+    ):
+        raise wrong_value(spec, f"a list of {'whole ' if whole else ''}numbers", "[10, 10, 50, 50]")
+    if whole:
+        return gimp_array(Gimp.Int32Array, Gimp.value_set_int32_array, value)
+    return gimp_array(Gimp.DoubleArray, Gimp.value_set_double_array, [float(v) for v in value])
+
+
+def object_list(spec: GObject.ParamSpec, value: object) -> list[GObject.Object]:
+    """A list of layer (or image) ids as the objects a list argument takes."""
+    if not isinstance(value, list) or not value:
+        raise wrong_value(spec, "a list of layer ids", "[4]")
+    object_type = Gimp.param_spec_core_object_array_get_object_type(spec)
+    if object_type.is_a(Gimp.Image.__gtype__):
+        return [find_image_by_id(spec, v) for v in value]
+    if not object_type.is_a(Gimp.Item.__gtype__):
+        raise CommandError(
+            "InvalidArgument",
+            f"'{spec.name}' takes a list call_procedure can't build",
+            "Use execute_python for this procedure.",
+        )
+    return [find_item(spec, v, object_type) for v in value]
+
+
+def procedure_value(
+    spec: GObject.ParamSpec, value: object, *, writes: bool, overwrite: bool
+) -> object:
+    """A model's JSON value for one argument, checked and turned into what GIMP takes."""
+    kind = argument_kind(spec)
+    if kind in ("number", "integer"):
+        return checked_number(spec, value, kind)
+    if kind == "boolean":
+        if not isinstance(value, bool):
+            raise wrong_value(spec, "true or false", "true")
+        return value
+    if kind == "choice":
+        return checked_choice(spec, value)
+    if kind == "text":
+        if not isinstance(value, str):
+            raise wrong_value(spec, "text", '"hello"')
+        return value
+    if kind == "texts":
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise wrong_value(spec, "a list of texts", '["a", "b"]')
+        return value
+    if kind == "color":
+        if not is_allowed_color(value):
+            raise wrong_value(spec, "a hex color", '"#ff6600"')
+        return ORIGINAL_COLOR_NEW(value)
+    if kind == "image":
+        return find_image_by_id(spec, value)
+    if kind in ITEM_KINDS:
+        return find_item(spec, value, spec.value_type)
+    if kind == "drawables":
+        return object_list(spec, value)
+    if kind in ("numbers", "integers"):
+        return number_list(spec, value, kind)
+    if kind == "file":
+        path = require_path(value, spec.name)
+        if writes and path.exists() and not overwrite:
+            raise CommandError(
+                "FileExists",
+                f"{path} already exists",
+                "Pick another name, or pass overwrite=true if replacing it is really wanted.",
+            )
+        return Gio.File.new_for_path(str(path))
+    if kind in RESOURCE_KINDS:
+        resource_class, list_procedure = RESOURCE_KINDS[kind]
+        resource = resource_class.get_by_name(value) if isinstance(value, str) else None
+        if resource is None:
+            raise CommandError(
+                "InvalidArgument",
+                f"'{spec.name}': no {kind} named {value!r}",
+                f"call_procedure {list_procedure} lists the names.",
+            )
+        return resource
+    if kind == "unit":
+        if not isinstance(value, str) or value not in UNITS:
+            raise wrong_value(spec, f"one of {', '.join(UNITS)}", '"pixels"')
+        return UNITS[value]()
+    raise CommandError(  # export options, displays, parasites, raw bytes, ...
+        "InvalidArgument",
+        f"call_procedure can't set '{spec.name}' ({kind})",
+        "Leave it out for its default, or use execute_python for this procedure.",
+    )
+
+
+def reply_value(value: Any) -> object:  # noqa: ANN401  (GIMP classes are untyped stubs)
+    """A procedure's return value as JSON: ids for images and layers, names for the rest."""
+    if isinstance(value, Gimp.Image | Gimp.Item):
+        return value.get_id()
+    if isinstance(value, Gimp.Resource | Gimp.Unit):
+        return value.get_name()
+    if isinstance(value, Gio.File):
+        return value.get_path()
+    if isinstance(value, Gegl.Color):
+        return color_to_hex(value)
+    if isinstance(value, Gimp.DoubleArray):  # read through a GValue (get_values fails)
+        return list(Gimp.value_get_double_array(GObject.Value(Gimp.DoubleArray, value)))
+    if isinstance(value, Gimp.Int32Array):
+        return list(Gimp.value_get_int32_array(GObject.Value(Gimp.Int32Array, value)))
+    if isinstance(value, GObject.GEnum):
+        return value.value_nick
+    if isinstance(value, list | tuple):
+        return [reply_value(v) for v in value]
+    return to_json_value(value)
+
+
+def touched_image(values: Iterable[Any]) -> Gimp.Image | None:
+    """The first image among these values, or the image of the first layer (or path)."""
+    for value in values:
+        for one in value if isinstance(value, list) else [value]:
+            if isinstance(one, Gimp.Image):
+                return one
+            if isinstance(one, Gimp.Item):
+                return one.get_image()
+    return None
+
+
+def handle_call_procedure(args: JsonDict) -> JsonDict:
+    """Run one PDB procedure with checked arguments, as one undo step of its image."""
+    name = args.get("name")
+    if (
+        not isinstance(name, str)
+        or is_hidden(name)
+        or Gimp.get_pdb().lookup_procedure(name) is None
+    ):
+        raise CommandError(
+            "UnknownProcedure",
+            f"no procedure named {name!r} can be called",
+            'Find one with search_procedures (words, e.g. "drop shadow").',
+        )
+    given = args.get("args", {})
+    if not isinstance(given, dict):
+        raise CommandError("InvalidArgument", "'args' must be an object", 'e.g. {"image": 1}')
+    procedure = Gimp.get_pdb().lookup_procedure(name)
+    specs = {spec.name: spec for spec in procedure.get_arguments()}
+    unknown = [key for key in given if key not in specs or key == "run-mode"]
+    if unknown:
+        names = ", ".join(key for key in specs if key != "run-mode") or "none"
+        raise CommandError(
+            "InvalidArgument",
+            f"{name} has no argument {', '.join(map(repr, unknown))}",
+            f"Its arguments: {names}. run-mode is always non-interactive.",
+        )
+    writes, overwrite = writes_files(name), read_flag(args, "overwrite")
+    values = {
+        key: procedure_value(specs[key], value, writes=writes, overwrite=overwrite)
+        for key, value in given.items()
+    }
+    config = procedure.create_config()
+    if "run-mode" in specs:
+        config.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)  # never a dialog
+    for key, value in values.items():
+        if isinstance(value, list) and argument_kind(specs[key]) == "drawables":
+            config.set_core_object_array(key, value)
+        else:
+            config.set_property(key, value)
+
+    image = touched_image(values.values())
+    with one_undo_step(image) if image is not None else contextlib.nullcontext():
+        result = procedure.run(config)
+    status = result.index(0)
+    if status != Gimp.PDBStatusType.SUCCESS:
+        message = result.index(1) if result.length() > 1 else None
+        raise CommandError(
+            "ProcedureFailed",
+            f"{name} failed ({status.value_nick})"
+            + (f": {message}" if isinstance(message, str) else ""),
+            "search_procedures with the exact name shows its arguments and their ranges.",
+        )
+    returned = {
+        spec.name: result.get_core_object_array(index)  # index() can't read these (verified)
+        if argument_kind(spec) == "drawables"
+        else result.index(index)
+        for index, spec in enumerate(procedure.get_return_values(), start=1)
+    }
+    if image is None:  # a procedure that made an image (e.g. a file loader): show that
+        image = touched_image(returned.values())
+    reply: JsonDict = {"name": name, "returned": {k: reply_value(v) for k, v in returned.items()}}
+    if image is not None and image.is_valid():
+        reply["image_id"] = image.get_id()
+    return reply
+
+
 HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "ping": handle_ping,
     "execute_python": handle_execute_python,
@@ -3326,6 +3621,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "checkpoint": handle_checkpoint,
     "restore": handle_restore,
     "search_procedures": handle_search_procedures,
+    "call_procedure": handle_call_procedure,
 }
 
 

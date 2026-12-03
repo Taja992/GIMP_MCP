@@ -281,6 +281,7 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "layers": [{"layer_id": 14, "layer_name": "logo"}, {"layer_id": 15, "layer_name": "bg"}],
         "selection": None,
     },
+    "call_procedure": {"name": "gimp-image-flip", "returned": {}, "image_id": 1},
     "search_procedures": {
         "query": "drop shadow",
         "total": 1,

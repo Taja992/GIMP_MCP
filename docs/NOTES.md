@@ -34,7 +34,7 @@ How each feature works, in plain words. One heading per feature.
 - [Generates textures](#generates-textures)
 - [Makes texture map sets](#makes-texture-map-sets)
 - [Goes back to a checkpoint](#goes-back-to-a-checkpoint)
-- [Finds GIMP procedures](#finds-gimp-procedures)
+- [Finds and runs GIMP procedures](#finds-and-runs-gimp-procedures)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -320,13 +320,15 @@ How each feature works, in plain words. One heading per feature.
 - Snapshots are temp files, deleted when the bridge stops or starts again.
 - `get_preview(compare="name")` shows the checkpoint and now in one labelled picture, plus a `changed_box`.
 
-## Finds GIMP procedures
+## Finds and runs GIMP procedures
 
-- `search_procedures` finds GIMP's ~1,000 script functions by words in name, description or menu.
-- Every word must match; dashes count as spaces; names that match come first; at most 15.
+- `search_procedures` finds GIMP's ~1,000 script functions by words; every word must match, at most 15.
 - An exact name gives the full description: arguments with kinds, defaults, ranges, choices.
-- Risky ones (code runners, quit, servers) and window-only ones are hidden.
-- GEGL filters aren't procedures: `apply_filter` covers those.
+- `call_procedure` runs one: ids for images and layers, paths, hex colors, names for choices.
+- The bridge checks ranges and choices itself: GIMP silently ignores bad values.
+- Save/export procedures refuse existing files unless `overwrite=true`; changes are one undo step.
+- A picture comes back only if the image may have changed (not get/is/has/export/save).
+- Code runners, quit, deleting images and window-only procedures are hidden and refused.
 - Enums come from GIMP's type library; building them by hand crashed the plug-in.
 
 ## Checks its own work
