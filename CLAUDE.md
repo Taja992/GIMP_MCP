@@ -72,7 +72,11 @@ The owner is **learning** while building this. Understanding matters as much as 
 - Server: `render_preview` returns `RenderedPreview` or raises `PreviewError` (same replies for the model).
 - New guards: `tests/test_config.py`, `tests/test_gimp_client.py`, Ruff `TID251` bans importing `conftest`. 190 tests.
 
-**Next:** Phase 3 core toolset (better drawing tools probably help more than a stricter judge). See [docs/PLAN.md](docs/PLAN.md). Small open item: a Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP).
+**Phase 3 started, step 1 (tools split) done (2026-12-03):** no behavior change. `server.py` is only the entry point; the shared parts moved to `app.py`, the tools to `tools/core.py` and `tools/look.py` (every moved function checked identical to the old file). Why `app.py`: Claude Desktop runs `server.py` as a file (`__main__`), so a tool file importing `gimp_mcp.server` would load a second copy and register its tools there. Guards in `test_server.py`: every `tools/*.py` is in `server.TOOL_MODULES`; nothing in the package imports `gimp_mcp.server`. Verified: started as a file and with `-m`, the server lists all 4 tools. 196 tests.
+
+Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/ellipse/line/polygon) → `draw_shape` arcs/curves (GIMP paths, verify first) → `fill`/selections → `add_text` → layers → `open_image`/`export_image` → transform/adjust/filters → textures and logo extras; giving gimp-agent the new tools is its own step after the curves. Ask about dropping `list_images` (covered by `get_image_state`) and `set_active_image` when we get there.
+
+**Next:** Phase 3 step 2, `create_canvas` (first tool that changes the image: undo group, returned ids, window or not). See [docs/PLAN.md](docs/PLAN.md). Small open item: a Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP).
 
 ## Links
 
@@ -147,7 +151,9 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 Server, `src/gimp_mcp/` (no PydanticAI, no `.env`):
 - `config.py`: every `GIMP_MCP_*` setting and its default; the **only** server file that reads the environment.
 - `bridge_client.py`: TCP to the bridge, `PROTOCOL_VERSION`, typed `BridgeError`s. Gets its port passed in.
-- `server.py`: the tools, the lifespan (reads settings per connection), `call_bridge`, `render_preview`.
+- `app.py`: what every tool shares: the `server` object, the lifespan (reads settings per connection), `AppContext`, `call_bridge`, `error_result`, `MAX_ROUNDS`.
+- `tools/<area>.py`: the tools, one file per area: `core.py` (`ping_gimp`, `execute_python`), `look.py` (`get_preview`, `get_image_state`, `render_preview`). Import shared parts from `app`, **never** from `gimp_mcp.server` (guard in `test_server.py`).
+- `server.py`: the entry point only: imports every tool file (`TOOL_MODULES`, guard checks none is missing) and runs the server.
 - `imaging.py` (Pillow: shrink, checkerboard, grid), `guidance.py` (the checks and texts only), `activity.py` (the log middleware, `new_event`, `append_event`).
 
 Agent, `src/gimp_agent/` (the `agent` extra; the server never imports it):

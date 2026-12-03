@@ -13,8 +13,9 @@ from mock_bridge import (
     write_temp_png,
 )
 
+from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.guidance import auto_preview_text
-from gimp_mcp.server import AUTO_PREVIEW_SIZE, MAX_ROUNDS
+from gimp_mcp.tools.look import AUTO_PREVIEW_SIZE
 
 pytestmark = pytest.mark.anyio
 

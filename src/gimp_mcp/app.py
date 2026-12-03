@@ -1,0 +1,100 @@
+"""The parts every tool shares: the `server` object, its lifespan, and call_bridge.
+
+Tools live in gimp_mcp/tools/<area>.py and register themselves on `server` with
+@server.tool() when their file is imported; server.py imports them all and runs it.
+
+These parts live here, not in server.py, because server.py is also run as a file
+(the Claude Desktop extension starts it that way). Python then names it `__main__`,
+and a tool file importing gimp_mcp.server would load it a second time: a second
+`server` object that the tools register on, and the running one would have no tools.
+tests/test_server.py fails if anything in the package imports gimp_mcp.server.
+"""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+
+from gimp_mcp.activity import ActivityLog, log_tool_calls
+from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, BridgeClient, BridgeError
+from gimp_mcp.config import (
+    allow_python_from_env,
+    log_path_from_env,
+    max_rounds_from_env,
+    port_from_env,
+)
+from gimp_mcp.guidance import instructions_text
+
+JsonDict = dict[str, Any]
+
+# Read once at startup: the server instructions are fixed when `server` is created below.
+MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py
+
+
+@dataclass
+class AppContext:
+    """Things every tool shares, created once when the server starts."""
+
+    bridge: BridgeClient
+    allow_python: bool  # may execute_python run code in GIMP?
+    activity: ActivityLog | None  # where tool calls are recorded; None = log turned off
+
+
+@asynccontextmanager
+async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
+    """Set up shared things at startup; code after `yield` would run at shutdown.
+
+    Settings come from config.py: the port, allow-python and the activity log are read
+    here, each time a client connects (tests rely on that); the round count is read
+    once at import into MAX_ROUNDS, because the instructions need it.
+    """
+    # Settings first: a bad value stops the server before it opens the log file.
+    port, allow_python = port_from_env(), allow_python_from_env()
+    log_path = log_path_from_env()
+    activity = ActivityLog(log_path) if log_path else None
+    try:
+        yield AppContext(
+            bridge=BridgeClient(port=port),
+            allow_python=allow_python,
+            activity=activity,
+        )
+    finally:  # server shutting down: close the log file
+        if activity:
+            activity.close()
+
+
+server = MCPServer(
+    "GIMP",
+    instructions=instructions_text(MAX_ROUNDS),  # the change-look-fix routine (guidance.py)
+    lifespan=lifespan,
+    middleware=[log_tool_calls],  # every request passes through these first (activity.py)
+)
+
+
+def error_result(error_type: str, message: str, hint: str) -> JsonDict:
+    """Build the standard error result the model sees."""
+    return {"ok": False, "error": {"type": error_type, "message": message, "hint": hint}}
+
+
+async def call_bridge(
+    ctx: Context[AppContext],
+    command: str,
+    args: JsonDict | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> JsonDict:
+    """Run a bridge command; turn connection problems into the standard error shape.
+
+    Always returns {"ok": true, "result": ...} or
+    {"ok": false, "error": {"type", "message", "hint"}}, never raises,
+    so the model can read what went wrong and fix it.
+    """
+    bridge = ctx.request_context.lifespan_context.bridge
+    try:
+        reply = await bridge.send(command, args, timeout)
+    except BridgeError as error:
+        return error_result(type(error).__name__, error.message, error.hint)
+    reply.pop("id", None)  # the request id is plumbing; the model doesn't need it
+    return reply

@@ -21,7 +21,11 @@ gimp_plugin/gimp_mcp_bridge/gimp_mcp_bridge.py   # bridge (stdlib + gi only)
 src/gimp_mcp/          # the MCP server (no PydanticAI, never reads .env)
   config.py            # every GIMP_MCP_* setting: names, defaults, readers (the only env reader)
   bridge_client.py     # TCP client, framing, timeouts, PROTOCOL_VERSION, typed BridgeErrors
-  server.py            # MCPServer app (mcp 2.x; FastMCP's new name), lifespan, tools
+  app.py               # shared by every tool: the MCPServer (mcp 2.x; FastMCP's new name), lifespan, call_bridge
+  tools/               # the tools, one file per area; each registers on app.server when imported
+    core.py            #   ping_gimp, execute_python
+    look.py            #   get_preview, get_image_state, render_preview (changes nothing)
+  server.py            # entry point only: imports every tool file (TOOL_MODULES), runs over stdio
   imaging.py           # shrink, checkerboard, grid overlay (Pillow)
   guidance.py          # change-look-fix routine: CHECKS and the instructions/checklist texts
   activity.py          # activity-log middleware, new_event / append_event
@@ -40,7 +44,9 @@ experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eva
 docs/
 ```
 
-Planned, not built yet: `src/gimp_mcp/tools/` (split tools by area once server.py grows) and `resources/` (markdown knowledge as MCP resources).
+Why `app.py` and not `server.py` holds the shared parts: `server.py` is also run as a file (the Claude Desktop extension's `entry_point`), where Python names it `__main__`. A tool file importing `gimp_mcp.server` would then load it a second time, with a second `server` object, and register its tools there instead of on the running one. `tests/test_server.py` fails if anything in the package imports `gimp_mcp.server`, or if a `tools/*.py` file is missing from `TOOL_MODULES`.
+
+Planned, not built yet: `resources/` (markdown knowledge as MCP resources).
 
 ## Settings
 

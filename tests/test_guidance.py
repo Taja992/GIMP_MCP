@@ -3,7 +3,7 @@ import re
 import pytest
 from mcp import Client
 
-from gimp_mcp import server as server_module
+from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.guidance import CHECKS, auto_preview_text, checklist_text, instructions_text
 
 pytestmark = pytest.mark.anyio
@@ -26,7 +26,7 @@ def test_texts_name_every_check_and_the_round_limit(text_for):
 
 
 async def test_server_sends_the_routine_as_instructions(mcp_client: Client):
-    assert mcp_client.instructions == instructions_text(server_module.MAX_ROUNDS)
+    assert mcp_client.instructions == instructions_text(MAX_ROUNDS)
 
 
 async def test_no_menu_prompts_are_needed(mcp_client: Client):

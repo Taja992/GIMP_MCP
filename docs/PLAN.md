@@ -75,6 +75,8 @@ No new features; same behavior, same test names (compared before and after each 
 - [ ] Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP, has no stubs)
 
 ## Phase 3 — Core toolset
+- [x] Tools split into `src/gimp_mcp/tools/<area>.py`, shared parts in `app.py`, `server.py` = entry point (guards: every tool file registered, nothing imports `gimp_mcp.server`)
+
 Shared:
 - [ ] `create_canvas`, `open_image`, `export_image`, `list_images`, `set_active_image`
 - [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`

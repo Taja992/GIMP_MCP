@@ -1,0 +1,179 @@
+"""Tools that look at an image without changing it: get_preview and get_image_state.
+
+Also render_preview, the export-read-shrink helper that execute_python (core.py) uses
+for its automatic picture.
+"""
+
+import asyncio
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+from mcp.server.mcpserver import Context, Image
+from pydantic import Field
+
+from gimp_mcp.app import MAX_ROUNDS, AppContext, JsonDict, call_bridge, error_result, server
+from gimp_mcp.guidance import checklist_text
+from gimp_mcp.imaging import make_preview
+
+DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
+AUTO_PREVIEW_SIZE = 512  # px; the picture execute_python adds after every run, kept small
+
+
+class PreviewError(Exception):
+    """No preview could be made. Carries the standard error result for the model.
+
+    Our own exception, not the SDK's ToolError: that one would change the reply the
+    model sees, and execute_python treats a missing preview as a note, not a failure.
+    """
+
+    def __init__(self, reply: JsonDict) -> None:
+        super().__init__(reply["error"]["message"])
+        self.reply = reply  # {"ok": false, "error": {"type", "message", "hint"}}
+
+
+@dataclass(frozen=True)
+class RenderedPreview:
+    """A preview ready to send: the PNG and its info (sizes, scale, ...)."""
+
+    png: bytes
+    info: JsonDict
+
+
+async def render_preview(
+    ctx: Context[AppContext], args: JsonDict, max_size: int, grid: bool
+) -> RenderedPreview:
+    """Export a preview through the bridge and shrink it (used by get_preview and execute_python).
+
+    Raises:
+        PreviewError: GIMP couldn't export it (e.g. no image open) or the file was bad.
+    """
+    reply = await call_bridge(ctx, "export_preview", args)
+    if not reply["ok"]:
+        raise PreviewError(reply)
+
+    exported = reply["result"]
+    path = Path(exported["path"])
+    try:
+        png = path.read_bytes()
+    except OSError as error:
+        raise PreviewError(
+            error_result(
+                "PreviewFailed",
+                f"could not read the preview file GIMP saved: {error}",
+                "Try again; if it keeps failing, restart the bridge in GIMP.",
+            )
+        ) from error
+    finally:
+        path.unlink(missing_ok=True)  # the temp file is ours to clean up
+
+    try:
+        # Resizing a big image takes a moment of CPU time; a worker thread keeps the
+        # server responsive meanwhile (like Task.Run in C#).
+        preview = await asyncio.to_thread(make_preview, png, max_size, grid)
+    except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
+        raise PreviewError(
+            error_result(
+                "PreviewFailed",
+                f"the preview file could not be read as an image: {error}",
+                "Try again; if it keeps failing, restart the bridge in GIMP.",
+            )
+        ) from error
+
+    result: JsonDict = {
+        "image_id": exported["image_id"],
+        "width": exported["width"],
+        "height": exported["height"],
+        "preview_width": preview.width,
+        "preview_height": preview.height,
+        "scale": round(exported["width"] / preview.width, 4),
+    }
+    if "layer_id" in exported:
+        result["layer_id"] = exported["layer_id"]
+    if preview.grid_step is not None:
+        result["grid_step"] = preview.grid_step
+    return RenderedPreview(preview.png, result)
+
+
+@server.tool()
+async def get_preview(
+    ctx: Context[AppContext],
+    image_id: Annotated[
+        int | None, Field(description="Image to show. Leave out for the newest open image.")
+    ] = None,
+    max_size: Annotated[
+        int, Field(ge=64, le=2048, description="Longest side of the preview, in pixels.")
+    ] = DEFAULT_PREVIEW_SIZE,
+    grid: Annotated[
+        bool, Field(description="Draw lines labeled in real image pixels, to read positions.")
+    ] = False,
+    layer_id: Annotated[
+        int | None,
+        Field(description="Show only this layer (ids from get_image_state). Leave out for all."),
+    ] = None,
+) -> list[Image | str] | JsonDict:
+    """See what an image looks like now: returns a picture plus a JSON info text.
+
+    Shows all visible layers combined, like GIMP's window. Transparent areas
+    appear as a grey-and-white checkerboard. The image itself is not changed.
+
+    layer_id shows one layer alone, at its real position on a canvas the size
+    of its image (image_id is then not needed). It shows what is painted on
+    that layer at full strength, even if the layer is hidden or faded; a group
+    shows all its layers. The info then also has "layer_id".
+
+    The info text is {"ok": true, "result": {"image_id", "width", "height",
+    "preview_width", "preview_height", "scale"}, "next": how to check the
+    picture after a change}. width/height are the real
+    image size. Coordinates are pixels from the top-left; multiply a position
+    in the preview by "scale" to get the real image position (scale 2.0:
+    preview point 100,50 is image point 200,100). Ask for a bigger max_size
+    to check fine detail.
+
+    grid=True draws magenta lines whose numbers are real image pixels (x along
+    the top, y down the left), so positions can be read off directly; the info
+    then also has "grid_step", the image pixels between lines. Leave the grid
+    off when judging colors or fine detail.
+
+    Errors return {"ok": false, "error": {...}} with a "hint" instead of a picture.
+    """
+    args: JsonDict = {}
+    if image_id is not None:
+        args["image_id"] = image_id
+    if layer_id is not None:
+        args["layer_id"] = layer_id
+    try:
+        preview = await render_preview(ctx, args, max_size, grid)
+    except PreviewError as error:
+        return error.reply
+    # "next" carries the checklist: every app shows tool replies to the model,
+    # unlike the server instructions, which some apps never pass on.
+    info = {"ok": True, "result": preview.info, "next": checklist_text(MAX_ROUNDS)}
+    return [Image(data=preview.png, format="png"), json.dumps(info)]
+
+
+@server.tool()
+async def get_image_state(
+    ctx: Context[AppContext],
+    image_id: Annotated[
+        int | None, Field(description="Image to describe. Leave out for the newest open image.")
+    ] = None,
+) -> JsonDict:
+    """Describe an image as JSON: size, layers, selection and colors. Changes nothing.
+
+    Use it to learn layer ids and names before editing, and with get_preview to
+    check what you see. Returns {"ok": true, "result": {"image_id", "name",
+    "file" (null if never saved), "width", "height", "mode", "unsaved_changes",
+    "selection" ({"x", "y", "width", "height"} or null), "foreground" and
+    "background" (current colors as hex), "selected_layer_ids", "layers",
+    "open_images" (id, name, size of every open image)}}.
+
+    "layers" is top layer first, like GIMP's Layers panel. Each layer has "id",
+    "name", "visible", "opacity" (0-100), "mode" (blend mode), "x", "y" (its
+    top-left corner in the image), "width", "height", "has_alpha"; a layer group
+    also has "children", its own layers in the same form. Positions are pixels
+    from the image's top-left; a layer can stick out past the canvas.
+    """
+    args = {} if image_id is None else {"image_id": image_id}
+    return await call_bridge(ctx, "get_image_state", args)

@@ -18,6 +18,7 @@ from mock_bridge import (
 )
 from PIL import Image
 
+from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.guidance import checklist_text
 from gimp_mcp.imaging import (
     CHECKER_DARK,
@@ -26,7 +27,7 @@ from gimp_mcp.imaging import (
     grid_step,
     make_preview,
 )
-from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, MAX_ROUNDS
+from gimp_mcp.tools.look import DEFAULT_PREVIEW_SIZE
 
 pytestmark = pytest.mark.anyio
 

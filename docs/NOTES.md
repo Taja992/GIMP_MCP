@@ -95,7 +95,7 @@ How each feature works, in plain words. One heading per feature.
 
 - `uv run gimp-mcp` starts it; the LLM client launches this and talks MCP over stdin/stdout.
 - Built on the `mcp` library's `MCPServer` (called FastMCP in older versions and tutorials).
-- `@server.tool()` turns an async function into a tool; its docstring is what the model reads.
+- Tools live one file per area in `tools/`; `@server.tool()` registers each when server.py imports its file.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.

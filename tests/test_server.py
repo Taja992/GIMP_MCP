@@ -1,10 +1,14 @@
+import ast
+from pathlib import Path
+from types import ModuleType
+
 import pytest
 from helpers import ToolCaller, json_text_of, point_server_at
 from mcp import Client
 from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port, ok_reply
 
 from gimp_mcp.config import ALLOW_PYTHON_SETTING
-from gimp_mcp.server import server
+from gimp_mcp.server import TOOL_MODULES, server
 
 pytestmark = pytest.mark.anyio  # run every async test in this file with anyio
 
@@ -104,3 +108,70 @@ async def test_ping_gimp_notes_when_only_version_differs(call_tool: ToolCaller):
 
     assert "0.0.9" in reply["note"]
     assert "warning" not in reply
+
+
+# --- guards: how the tools get registered ---
+
+PACKAGE = Path(__file__).parent.parent / "src" / "gimp_mcp"
+
+
+def unlisted_tool_files(tools_folder: Path, listed: tuple[ModuleType, ...]) -> list[str]:
+    """Names of the tool files in `tools_folder` that aren't in `listed`."""
+    listed_names = {module.__name__.rsplit(".", 1)[-1] for module in listed}
+    files = {path.stem for path in tools_folder.glob("*.py") if path.stem != "__init__"}
+    return sorted(files - listed_names)
+
+
+def test_every_tool_file_is_registered():
+    # A tool only exists once its file is imported (@server.tool() runs at import).
+    # A new tools/<area>.py missing from TOOL_MODULES would quietly have no tools.
+    assert unlisted_tool_files(PACKAGE / "tools", TOOL_MODULES) == []
+
+
+def test_the_registration_guard_catches_a_forgotten_file(tmp_path: Path):
+    for name in ("__init__", "core", "look", "forgotten"):
+        (tmp_path / f"{name}.py").write_text("", encoding="utf-8")
+
+    assert unlisted_tool_files(tmp_path, TOOL_MODULES) == ["forgotten"]
+
+
+def imports_the_entry_point(tree: ast.AST) -> bool:
+    """True if the code imports gimp_mcp.server (in any of the usual spellings)."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            alias.name == "gimp_mcp.server" for alias in node.names
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom):
+            names = {alias.name for alias in node.names}
+            if node.module == "gimp_mcp.server" or (
+                node.module == "gimp_mcp" and "server" in names
+            ):
+                return True
+    return False
+
+
+def test_nothing_in_the_package_imports_the_entry_point():
+    # server.py also runs as a file (Claude Desktop), where Python names it __main__.
+    # Importing gimp_mcp.server from inside the package would load it a second time,
+    # with a second `server` object: tools would register there, not on the running one.
+    # Shared parts belong in app.py.
+    offenders = [
+        str(path.relative_to(PACKAGE))
+        for path in PACKAGE.rglob("*.py")
+        if imports_the_entry_point(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    assert offenders == [], f"import from gimp_mcp.app instead: {offenders}"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from gimp_mcp.server import server",
+        "from gimp_mcp import server",
+        "import gimp_mcp.server",
+    ],
+)
+def test_the_entry_point_guard_catches_each_spelling(code: str):
+    assert imports_the_entry_point(ast.parse(code))
+    assert not imports_the_entry_point(ast.parse("from gimp_mcp.app import server"))

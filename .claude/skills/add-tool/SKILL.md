@@ -13,7 +13,9 @@ description: Add a new MCP tool end-to-end (bridge handler, server tool, mock-br
    - Mutating → undo group + `Gimp.displays_flush()`.
    - stdlib + `gi` only.
    - New command or changed arguments → bump `PROTOCOL_VERSION` in the bridge **and** `src/gimp_mcp/bridge_client.py` (`tests/test_versions.py` checks they match).
-4. **Server tool** in `src/gimp_mcp/server.py` (a `tools/<area>.py` split is planned once it grows; ask the owner before starting it):
+4. **Server tool** in `src/gimp_mcp/tools/<area>.py` (the area's file, e.g. `look.py` for tools that change nothing):
+   - Import shared parts (`server`, `AppContext`, `JsonDict`, `call_bridge`, `error_result`, `MAX_ROUNDS`) from `gimp_mcp.app`, never from `gimp_mcp.server` (a guard test fails).
+   - A new area file must be added to `TOOL_MODULES` in `server.py`, or its tools aren't registered (a guard test fails). Ask the owner before starting a new area.
    - verb_noun name, typed params with defaults, `image_id: int | None = None`.
    - Talk to GIMP with `call_bridge(ctx, cmd, args)`; it already turns connection problems into the standard error shape.
    - A helper that can fail raises a specific exception that the tool catches once (like `render_preview` → `PreviewError`); never return "a value or an error dict".
