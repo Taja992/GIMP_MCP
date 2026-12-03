@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 12  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 13  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -1393,6 +1393,35 @@ def handle_apply_filter(args: JsonDict) -> JsonDict:
     }
 
 
+# ---------------------------------------------------------------- textures
+
+
+def handle_make_seamless(args: JsonDict) -> JsonDict:
+    """Blend a layer's edges so it repeats without seams (GIMP's Filters > Map > Tile Seamless).
+
+    The whole layer, whatever is selected: blending only part of a texture's edges
+    leaves a seam (verified). The user's selection comes back afterwards. The layer
+    must cover the canvas exactly, because an exported texture repeats at the canvas
+    edges. One undo step.
+    """
+    layer = paintable_layer(args.get("layer_id"))
+    image = layer.get_image()
+    _, x, y = layer.get_offsets()
+    size = (layer.get_width(), layer.get_height())
+    if (x, y) != (0, 0) or size != (image.get_width(), image.get_height()):
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer.get_id()} is {size[0]}x{size[1]} at {x},{y}, but the canvas is "
+            f"{image.get_width()}x{image.get_height()}: a texture repeats at the canvas edges",
+            "Make the layer cover the canvas first: transform_layer (scale or crop) and "
+            "update_layer x=0, y=0.",
+        )
+    with one_undo_step(image), selection_kept(image):
+        Gimp.Selection.none(image)  # the whole layer, not just the selected part
+        merge_gimp_filter(layer, "gegl:tile-seamless", {})
+    return changed_layer(layer)
+
+
 # ---------------------------------------------------------------- shared helpers
 
 
@@ -1856,6 +1885,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "transform_layer": handle_transform_layer,
     "resize_canvas": handle_resize_canvas,
     "add_text": handle_add_text,
+    "make_seamless": handle_make_seamless,
 }
 
 

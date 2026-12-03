@@ -27,17 +27,27 @@ class Preview:
     grid_step: int | None = None  # in image pixels; None when no grid was drawn
 
 
-def make_preview(png: bytes, max_size: int, grid: bool = False) -> Preview:
+def make_preview(png: bytes, max_size: int, grid: bool = False, tiles: int = 1) -> Preview:
     """Shrink a PNG so its longest side is at most `max_size`, showing transparency.
 
     Never enlarges a small image. Transparent areas are painted over a light
     checkerboard, because many vision models show transparent pixels as black.
     With `grid`, lines labeled in *original* image pixels are drawn on top.
+    With `tiles` 2 or 3, the picture shows tiles x tiles copies side by side (a
+    repeating texture's seams show where they meet); the whole grid of copies
+    fits in `max_size`. Grid labels would mean nothing on copies, so not both.
     """
+    if grid and tiles > 1:
+        raise ValueError("a grid can't be drawn on a tiled preview")
     with Image.open(io.BytesIO(png)) as opened:
         image = opened.convert("RGBA")  # one known format, whatever GIMP saved
     original_width, original_height = image.size
-    image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)  # keeps the aspect ratio
+    # Shrink one copy first: tiling a big texture before shrinking would need a
+    # huge picture in memory (3 x 3 copies of 4096 px = 12288 px per side).
+    copy_size = max_size // tiles
+    image.thumbnail((copy_size, copy_size), Image.Resampling.LANCZOS)  # keeps the aspect ratio
+    if tiles > 1:
+        image = tiled(image, tiles)
 
     fully_opaque = image.getchannel("A").getextrema() == (255, 255)  # (lowest, highest) alpha
     if not fully_opaque:  # some pixels are (partly) transparent
@@ -55,6 +65,16 @@ def make_preview(png: bytes, max_size: int, grid: bool = False) -> Preview:
     output = io.BytesIO()
     image.save(output, format="PNG")
     return Preview(png=output.getvalue(), width=image.width, height=image.height, grid_step=step)
+
+
+def tiled(image: Image.Image, tiles: int) -> Image.Image:
+    """`tiles` x `tiles` copies of the image side by side, like a repeating texture."""
+    width, height = image.size
+    sheet = Image.new("RGBA", (width * tiles, height * tiles))
+    for row in range(tiles):
+        for column in range(tiles):
+            sheet.paste(image, (column * width, row * height))
+    return sheet
 
 
 def grid_step(image_side: int, preview_side: int) -> int:

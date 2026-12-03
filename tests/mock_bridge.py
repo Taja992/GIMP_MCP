@@ -213,6 +213,7 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "settings": {"std-dev-x": 4},
         "selection": None,
     },
+    "make_seamless": CHANGED_LAYER,
 }
 
 

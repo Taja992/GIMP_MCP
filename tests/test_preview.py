@@ -124,6 +124,36 @@ def test_grid_is_in_image_pixels_not_preview_pixels():
     assert image.getpixel((75, 125)) == WHITE
 
 
+def test_tiles_repeat_the_image_and_the_sheet_fits_max_size():
+    picture = Image.new("RGBA", (400, 200), (255, 0, 0, 255))  # left half red...
+    picture.paste((0, 0, 255, 255), (200, 0, 400, 200))  # ...right half blue
+    output = io.BytesIO()
+    picture.save(output, format="PNG")
+
+    preview = make_preview(output.getvalue(), max_size=400, tiles=2)
+    sheet = open_png(preview.png)
+
+    assert (preview.width, preview.height) == (400, 200)  # 2x2 copies of 200x100
+    assert sheet.getpixel((10, 10)) == (255, 0, 0)  # first copy, left half
+    assert sheet.getpixel((150, 10)) == (0, 0, 255)  # first copy, right half
+    assert sheet.getpixel((210, 10)) == (255, 0, 0)  # second copy starts again with red
+    assert sheet.getpixel((10, 110)) == (255, 0, 0)  # copy below
+
+
+def test_tiled_transparency_gets_one_unbroken_checkerboard():
+    # Copies are 100 px wide, not a multiple of the 8 px squares. Preview x=104 is in
+    # square 13 (dark); a checkerboard per copy would restart there with a light one.
+    preview = make_preview(png_of((150, 150), (0, 0, 0, 0)), max_size=300, tiles=3)
+
+    assert 104 // CHECKER_SQUARE % 2 == 1
+    assert open_png(preview.png).getpixel((104, 0)) == CHECKER_DARK
+
+
+def test_grid_and_tiles_together_are_refused():
+    with pytest.raises(ValueError, match="grid"):
+        make_preview(png_of((10, 10), (*WHITE, 255)), max_size=100, grid=True, tiles=2)
+
+
 # ---------------------------------------------------------------- get_preview tool
 
 
@@ -237,5 +267,28 @@ async def test_file_that_is_not_an_image_is_a_clear_error(call_tool: ToolCaller,
 
 async def test_out_of_range_max_size_is_rejected(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"max_size": 10_000})
+
+    assert result.is_error
+
+
+async def test_tiles_report_scale_for_one_copy(mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {"tiles": 2})
+
+    info = json_text_of(result)["result"]
+    # 400x200 image, 2x2 sheet in 768 px: each copy is 384x192.
+    assert (info["preview_width"], info["preview_height"]) == (768, 384)
+    assert info["scale"] == round(400 / 384, 4)
+    assert info["tiles"] == 2
+
+
+async def test_grid_with_tiles_is_refused_before_gimp(bridge: MockBridge, mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {"grid": True, "tiles": 3})
+
+    assert json_text_of(result)["error"]["type"] == "InvalidArgument"
+    assert bridge.requests == []  # nothing was exported
+
+
+async def test_out_of_range_tiles_are_rejected(mcp_client: Client):
+    result = await mcp_client.call_tool("get_preview", {"tiles": 4})
 
     assert result.is_error

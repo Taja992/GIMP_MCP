@@ -42,9 +42,11 @@ class RenderedPreview:
 
 
 async def render_preview(
-    ctx: Context[AppContext], args: JsonDict, max_size: int, grid: bool
+    ctx: Context[AppContext], args: JsonDict, max_size: int, grid: bool, tiles: int = 1
 ) -> RenderedPreview:
     """Export a preview through the bridge and shrink it (used by get_preview and execute_python).
+
+    tiles 2 or 3 shows that many copies across and down (see imaging.make_preview).
 
     Raises:
         PreviewError: GIMP couldn't export it (e.g. no image open) or the file was bad.
@@ -71,7 +73,7 @@ async def render_preview(
     try:
         # Resizing a big image takes a moment of CPU time; a worker thread keeps the
         # server responsive meanwhile (like Task.Run in C#).
-        preview = await asyncio.to_thread(make_preview, png, max_size, grid)
+        preview = await asyncio.to_thread(make_preview, png, max_size, grid, tiles)
     except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
         raise PreviewError(
             error_result(
@@ -87,8 +89,11 @@ async def render_preview(
         "height": exported["height"],
         "preview_width": preview.width,
         "preview_height": preview.height,
-        "scale": round(exported["width"] / preview.width, 4),
+        # Image pixels per preview pixel, measured on one copy when tiled.
+        "scale": round(exported["width"] * tiles / preview.width, 4),
     }
+    if tiles > 1:
+        result["tiles"] = tiles
     if "layer_id" in exported:
         result["layer_id"] = exported["layer_id"]
     if preview.grid_step is not None:
@@ -146,6 +151,12 @@ async def get_preview(
         int | None,
         Field(description="Show only this layer (ids from get_image_state). Leave out for all."),
     ] = None,
+    tiles: Annotated[
+        int,
+        Field(
+            ge=1, le=3, description="2 or 3: copies across and down, to check a texture's seams."
+        ),
+    ] = 1,
 ) -> list[Image | str] | JsonDict:
     """See what an image looks like now: returns a picture plus a JSON info text.
 
@@ -170,15 +181,26 @@ async def get_preview(
     then also has "grid_step", the image pixels between lines. Leave the grid
     off when judging colors or fine detail.
 
+    tiles=2 or 3 shows the image repeated 2x2 or 3x3, as a repeating texture
+    looks in a 3D program: a seam shows as a line where copies meet, and an
+    eye-catching spot repeats. The whole sheet fits in max_size; "scale" is
+    then for one copy and the info also has "tiles". Not together with grid.
+
     Errors return {"ok": false, "error": {...}} with a "hint" instead of a picture.
     """
+    if grid and tiles > 1:
+        return error_result(
+            "InvalidArgument",
+            "grid and tiles can't be used together: grid numbers mean nothing on copies",
+            "Use tiles to check seams, and a separate get_preview with grid to read positions.",
+        )
     args: JsonDict = {}
     if image_id is not None:
         args["image_id"] = image_id
     if layer_id is not None:
         args["layer_id"] = layer_id
     try:
-        preview = await render_preview(ctx, args, max_size, grid)
+        preview = await render_preview(ctx, args, max_size, grid, tiles)
     except PreviewError as error:
         return error.reply
     # "next" carries the checklist: every app shows tool replies to the model,

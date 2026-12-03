@@ -942,6 +942,34 @@ def check_edges() -> str:
     )
 
 
+def check_make_seamless() -> str:
+    """What make_seamless does: tile-seamless on the whole layer, the selection kept.
+
+    GIMP's Tile Seamless only changes the selected part, which leaves a seam; so
+    the bridge clears the selection, runs it, and puts the user's selection back.
+    """
+    image, layer = new_rgba_image(EDGE_SIZE, EDGE_SIZE)
+    try:
+        run_filter(layer, "gegl:perlin-noise", {})
+        before = seam_ratio(layer)
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, 20, 30)  # the user's selection
+        saved = Gimp.Selection.save(image)
+        Gimp.Selection.none(image)
+        run_filter(layer, "gegl:tile-seamless", {})
+        image.select_item(Gimp.ChannelOps.REPLACE, saved)
+        image.remove_channel(saved)
+        after = seam_ratio(layer)
+        if not after < before / 2:
+            raise RuntimeError(f"seam ratio {before} -> {after}: not seamless")
+        if selection_bounds(image) != (0, 0, 20, 30):
+            raise RuntimeError(f"selection not restored: {selection_bounds(image)}")
+        if image.get_channels():
+            raise RuntimeError("the saved selection channel was left behind")
+    finally:
+        image.delete()
+    return f"whole layer {before} -> {after}; selection restored, no channel left"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -999,6 +1027,7 @@ def main() -> None:
         ("Adjustments", check_adjustments),
         ("Filters", check_filters),
         ("Edges", check_edges),
+        ("Make seamless", check_make_seamless),
     ]
     results = [run_check(name, check) for name, check in checks]
 

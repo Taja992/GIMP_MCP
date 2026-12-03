@@ -246,7 +246,8 @@ How each feature works, in plain words. One heading per feature.
 - Most GEGL filters don't: blur treats the outside as empty or repeats the edge, leaving a seam.
 - The tile trick fixes any filter: repeat the layer endlessly, filter, crop back to the layer.
 - Some generators can tile themselves (solid noise, given the layer's size); perlin, simplex, cells and plasma can't.
-- `tile-seamless` blends a texture's edges together afterwards; it helps a lot but isn't perfect.
+- `get_preview(tiles=2 or 3)` shows copies side by side, so seams and repeats become visible.
+- `make_seamless` runs GIMP's Tile Seamless on a whole canvas-sized layer: great on busy textures, mixes up big shapes.
 - The verify script measures seams: the jump across the wrap edge compared with normal neighbour jumps.
 
 ## Checks its own work
