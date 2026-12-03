@@ -18,18 +18,36 @@ GIMP plug-ins run on GIMP's bundled interpreter with GIMP's lifecycle and no pip
 
 ```
 gimp_plugin/gimp_mcp_bridge/gimp_mcp_bridge.py   # bridge (stdlib + gi only)
-src/gimp_mcp/
-  server.py          # MCPServer app (mcp 2.x; FastMCP's new name), lifespan, tools/resources/prompts
-  bridge_client.py   # TCP client, framing, timeouts, reconnect
-  config.py          # env-var config
-  imaging.py         # downscale, grid overlay, tiling, side-by-side (Pillow)
-  tools/             # canvas, layers, selection, drawing, text, transform, adjust,
-                     # filters, texture, logo, review, pdb, history
-  resources/         # markdown knowledge files exposed as MCP resources
-  guidance.py        # change-look-fix routine: checks, round setting, instructions/checklist texts
-tests/               # mock_bridge.py + per-module tests
+src/gimp_mcp/          # the MCP server (no PydanticAI, never reads .env)
+  config.py            # every GIMP_MCP_* setting: names, defaults, readers (the only env reader)
+  bridge_client.py     # TCP client, framing, timeouts, PROTOCOL_VERSION, typed BridgeErrors
+  server.py            # MCPServer app (mcp 2.x; FastMCP's new name), lifespan, tools
+  imaging.py           # shrink, checkerboard, grid overlay (Pillow)
+  guidance.py          # change-look-fix routine: CHECKS and the instructions/checklist texts
+  activity.py          # activity-log middleware, new_event / append_event
+src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
+  settings.py          # every GIMP_AGENT_* setting, the .env file, the child server's environment
+  cli.py               # the gimp-agent command (starts without the extra)
+  model_check.py       # is the Ollama model there and able? (+ shared Report type)
+  setup.py             # --setup: download, make the <model>-16k copy
+  ollama.py            # the PydanticAI Ollama model
+  gimp_client.py       # the agent's only door to GIMP: starts our server, ping/preview/images/window
+  draw.py              # one drawing attempt (the model calls execute_python / get_image_state)
+  judge.py             # picture -> Verdict (PASS/FAIL per check)
+  loop.py              # the rounds, agent_round log lines, summary, drive()
+tests/                 # see "Tests" below
+experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval
 docs/
 ```
+
+Planned, not built yet: `src/gimp_mcp/tools/` (split tools by area once server.py grows) and `resources/` (markdown knowledge as MCP resources).
+
+## Settings
+
+- Server settings are environment variables set by the client app (`manifest.json`, `examples/mcp_config.json`). Only `config.py` reads them; `tests/test_config.py` fails if any other file reads the environment or spells a setting name or the port 10008.
+- The lifespan reads port, allow-python and the log path **each time a client connects**; `GIMP_MCP_MAX_ROUNDS` is read once at import, because the server instructions are fixed when `server` is created.
+- Bad values: an empty port means 10008; a non-port, or an on/off word outside `1/true/yes/on` and `0/false/no/off`, raises `ValueError` with a clear message (a quiet fallback could do the opposite of what was meant). A bad rounds value falls back to 3 with a warning (harmless).
+- gimp-agent reads `.env` (python-dotenv, imported lazily) into the environment, then the same readers; a terminal value wins. Its child server gets a copy of the environment with `GIMP_MCP_ALLOW_PYTHON=1`.
 
 ## Wire protocol v1
 
@@ -79,14 +97,34 @@ Error:
 
 ## Review loop support
 - `get_preview(image_id=None, max_size=768)`: bridge `export_preview` → server reads and deletes the PNG → `imaging.make_preview` (Pillow, in a worker thread) paints transparency over a checkerboard and shrinks to `max_size` (never enlarges) → returns `[ImageContent, info text]`. Info: `{"ok": true, "result": {image_id, width, height, preview_width, preview_height, scale}, "next": <checklist>}`; preview position × `scale` = image position. Errors come back as the usual JSON, as text (a tool returning images has no structured output). `grid=True`: `imaging.draw_grid` overlays see-through magenta lines every `grid_step` image pixels (a round number from 10, 20, 25, 50 × 10ⁿ giving ≤ 8 lines, fewer on small previews so lines stay ≥ 40 preview px apart), labelled in *original* image pixels along the top and left edges, inside the picture (size and `scale` unchanged); the info gains `grid_step`. `layer_id=N` passes through to the bridge for a one-layer export; everything after (shrink, checkerboard, scale, grid) is the same, and the info gains `layer_id`.
-- **The loop on every request (no menu)** (`guidance.py`): `MCPServer(instructions=instructions_text(MAX_ROUNDS))` sends the routine when an app connects (get_image_state → change with execute_python → get_preview, grid only for positions → PASS/FAIL per check → fix only fails → stop at all PASS or after `MAX_ROUNDS`); some apps put it in the model's background rules, some ignore it. So every `get_preview` info also has `"next": checklist_text(MAX_ROUNDS)`, since every app shows tool replies. And `execute_python` forces the looking: after a successful run the server calls `render_preview(ctx, {}, AUTO_PREVIEW_SIZE=512)` (the same helper as `get_preview`) for the newest open image and returns `[ImageContent, info text]`, the info adding `"preview"` (get_preview's result fields) and `"next"` (`auto_preview_text`: "the picture shows image N…" + the checklist). If the export fails (no image open, nothing visible) the reply has `"no_preview"` with the reason and no picture; failed code skips the export. So `execute_python` is unstructured now too: all its replies, errors included, are JSON text. `CHECKS` (brief, layout, colors, edges, fit) is data, for reuse by the Phase 2b agent. `MAX_ROUNDS` = `GIMP_MCP_MAX_ROUNDS` (default 3, 1–10, `"5.0"` accepted, bad value → 3 + a `logging` warning on stderr), read once at import because the instructions are fixed when `server` is created. No MCP prompts: they only run when the user picks one. `tests/test_guidance.py` fails if the texts name a tool or parameter the server doesn't have.
+- **The loop on every request (no menu)** (`guidance.py`): `MCPServer(instructions=instructions_text(MAX_ROUNDS))` sends the routine when an app connects (get_image_state → change with execute_python → get_preview, grid only for positions → PASS/FAIL per check → fix only fails → stop at all PASS or after `MAX_ROUNDS`); some apps put it in the model's background rules, some ignore it. So every `get_preview` info also has `"next": checklist_text(MAX_ROUNDS)`, since every app shows tool replies. And `execute_python` forces the looking: after a successful run the server calls `render_preview(ctx, {}, AUTO_PREVIEW_SIZE=512)` (the same helper as `get_preview`) for the newest open image and returns `[ImageContent, info text]`, the info adding `"preview"` (get_preview's result fields) and `"next"` (`auto_preview_text`: "the picture shows image N…" + the checklist). `render_preview` returns a `RenderedPreview(png, info)` or raises `PreviewError`, which carries the standard error dict: `get_preview` returns that dict as is, `execute_python` turns it into a note. If the export fails (no image open, nothing visible) the reply has `"no_preview"` with the reason and no picture; failed code skips the export. So `execute_python` is unstructured now too: all its replies, errors included, are JSON text. `CHECKS` (brief, layout, colors, edges, fit) is data, for reuse by the Phase 2b agent. `MAX_ROUNDS` = `config.max_rounds_from_env()` (`GIMP_MCP_MAX_ROUNDS`, default 3, 1–10, `"5.0"` accepted, bad value → 3 + a `logging` warning on stderr), read once at import because the instructions are fixed when `server` is created. No MCP prompts: they only run when the user picks one. `tests/test_guidance.py` fails if the texts name a tool or parameter the server doesn't have.
 - `get_tiled_preview`: tile N×N to expose seams in textures.
 - `compare`: two renders side-by-side with labels.
 - `get_image_state(image_id=None)`: the bridge's `get_image_state` reply, passed through as structured JSON; the numbers behind the picture (layer ids for later tools, positions, colors as hex).
+
+## gimp-agent (Ollama)
+
+```
+cli.main ──► loop.drive ──► model_check (Ollama ready?) ──► gimp_client.gimp_server()  (our server as a child process, stdio MCP)
+                 │                                                   ▲
+                 └─ run_loop: draw.draw ──(model's tool calls via PydanticAI)───┤
+                              gimp_client.take_preview ─────────────────────────┤
+                              judge.judge_picture  (no GIMP: picture in, Verdict out)
+```
+
+- Python runs the rounds; the models only draw and judge. The drawing model sees `execute_python` + `get_image_state`, without the `"next"` checklist (`gimp_client.without_checklist`).
+- The code's own calls (ping, preview, open images, open a window) are in `gimp_client.py` only; `tests/test_gimp_client.py` fails if another agent module calls `.client.call_tool(...)`.
+- Each round is an `agent_round` line in the server's activity log (same envelope, `activity.new_event`).
+
+## Tests
+
+- No GIMP, no Ollama: `tests/mock_bridge.py` is a real TCP fake bridge (`replying_to(cmd, reply)` swaps one command's answer; `ok_reply`/`error_reply` build replies); `fake_ollama.py` fakes Ollama's HTTP API; PydanticAI's `FunctionModel` plus `fake_models.fake_verdict` fake the models.
+- `conftest.py` holds fixtures only: `bridge`, `client`, `mcp_client` (in-memory `Client(server)`), `call_tool` (fresh bridge with custom replies per call), `agent_server` (the real server as a child process), and an autouse temp activity log. Plain helpers live in `helpers.py`; Ruff bans importing `conftest`.
+- One `test_<module>.py` per module, plus guard tests that scan the source: `test_config` (settings in one place), `test_gimp_client` (one door to GIMP), `test_gimp_traps` (known GIMP API traps), `test_versions`, `test_manifest`, `test_settings`.
 
 ## Multi-client notes
 - Claude Desktop (current versions): an extension defined by `manifest.json` at the repo root (MCP Bundle 0.4, `uv` server type), installed with "Install unpacked extension"; it runs `uv run --directory ${__dirname} gimp-mcp` and maps its "Allow Python in GIMP" setting to `GIMP_MCP_ALLOW_PYTHON` and "Review rounds" to `GIMP_MCP_MAX_ROUNDS`. Older versions: `claude_desktop_config.json`, same shape as `examples/mcp_config.json`.
 - The server itself is client-agnostic; each client only needs its own small registration (manifest, config snippet). Network clients (Open WebUI, ChatGPT) will need an HTTP transport (see PLAN Phase 5).
 - LM Studio: has an MCP host (`mcp.json`, same shape). Needs a model with tool calling + vision.
-- Ollama: not an MCP client itself; use an MCP-capable front end or a small agent loop script.
+- Ollama: not an MCP client itself; use our `gimp-agent` (above) or an MCP-capable front end.
 - Qwen-Image is an image *generator*, not a tool-calling vision chat model. For the reviewing/driving model use a VLM with tool calling (e.g. Qwen-VL family). Qwen-Image may fit later as an asset-generation tool.

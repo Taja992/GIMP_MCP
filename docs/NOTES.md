@@ -30,7 +30,7 @@ How each feature works, in plain words. One heading per feature.
 - Rules live in `pyproject.toml`; each rule group has a comment saying why it's on.
 - The `check` skill runs everything and explains the results.
 - VS Code warns if the clashing mypy or autopep8 extensions are enabled.
-- A fixed mistake gets an automatic check (lint rule or guard test), so it can't sneak back.
+- A fixed mistake gets an automatic check (lint rule, banned import, or guard test), so it can't sneak back.
 
 ## GIMP plug-in
 
@@ -74,10 +74,8 @@ How each feature works, in plain words. One heading per feature.
 ## Runs Python inside GIMP
 
 - `execute_python` runs code sent by the model inside GIMP, with `Gimp`, `Gegl`, `GLib` ready to use.
-- Whatever the code prints comes back as `output`; a variable named `result` comes back as JSON.
-- Things JSON can't hold, like a layer object, come back as text instead of failing.
-- Errors say which line failed and what was printed before it, so the model can fix itself.
-- Calling `exit()` just reports an error; the bridge keeps running.
+- Printed text comes back as `output`; a variable named `result` comes back as JSON, or as text if JSON can't hold it.
+- Errors say which line failed and what was printed before it; even `exit()` just reports an error.
 - Colors must be hex like `"#ffa500"`; names raise a clear error, since GEGL silently turns most into cyan.
 - Each call starts with fresh variables; nothing carries over between calls.
 - A successful run also returns a small picture of the newest open image; none if no image is open.
@@ -101,7 +99,7 @@ How each feature works, in plain words. One heading per feature.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
-- Settings are environment variables: `GIMP_MCP_PORT` (default 10008), `GIMP_MCP_ALLOW_PYTHON` (default on), `GIMP_MCP_MAX_ROUNDS` (default 3).
+- Settings are environment variables, all read in `config.py`; a typo stops the server with a clear message.
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
 
 ## Connect an LLM app
@@ -149,18 +147,17 @@ How each feature works, in plain words. One heading per feature.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
 - After `execute_python` runs, its reply includes a small (512 px) picture, so the model always sees its work.
 - That picture and every preview reply carry the checklist, since every app shows tool replies.
-- Checks: brief, layout, colors, edges, fit; the model writes PASS or FAIL for each.
-- It fixes only what failed, and stops when all pass or the round limit is reached.
+- Checks: brief, layout, colors, edges, fit, PASS or FAIL each; fix only fails, stop at all PASS or the limit.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.
-- The looking is forced; the fixing and stopping are up to the model. Our Ollama agent will force those.
+- In chat apps the looking is forced; fixing and stopping are up to the model. gimp-agent forces all three.
 - A test fails if the texts name a tool or setting the server doesn't have.
 
 ## Ollama agent
 
 - `uv run --extra agent gimp-agent "request"`: Python forces draw → picture → judge → fix, up to `GIMP_MCP_MAX_ROUNDS` rounds.
-- Settings live in `.env` (copied from `.env.example` by `--setup`); every line required, the terminal can override.
-- `--setup` makes a 16k-context copy of the drawing and judging models (`<model>-16k`); `--check` confirms they're ready.
+- `--setup` makes `.env` and 16k-context copies of the models; `--check` confirms they're ready; the terminal overrides `.env`.
 - It starts our MCP server like a chat app; the drawer gets `execute_python` and `get_image_state`, minus the checklist text.
+- All of the agent's own calls to GIMP go through one file (`gimp_client.py`), like a gateway class.
 - The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
 - Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.
 - At the end the final image opens in a GIMP window, if this run made it; long answers are cut off, not crashes.
@@ -178,11 +175,11 @@ How each feature works, in plain words. One heading per feature.
 
 ## Tests without GIMP
 
-- `tests/mock_bridge.py` is a fake bridge: a real TCP server on a free port with canned replies.
-- Each test can swap in its own reply function: slow, hang up, wrong id.
-- `conftest.py` holds shared fixtures, like xUnit fixtures, injected by parameter name.
+- `tests/mock_bridge.py` is a fake bridge: a real TCP server on a free port; tests can swap its replies.
+- `conftest.py` holds shared fixtures, like xUnit fixtures, injected by parameter name; it's never imported.
+- Plain helpers and fakes (fake judge answers, fake Ollama) live in their own small modules, one copy each.
 - Async tests run with anyio's pytest plugin; each test file opts in with `pytestmark = pytest.mark.anyio`.
 - Server tests use the SDK's in-memory `Client(server)`: real MCP calls, no subprocess.
 - Tests send the activity log to a temp file, never the real log folder.
-- `test_gimp_traps.py` scans our code for GIMP mistakes we already made once, like color names.
+- Guard tests scan our code: known GIMP traps, settings only in their module, one door to GIMP.
 - Run with `uv run pytest`; two tests take ~2 s because Windows is slow to refuse localhost connections.

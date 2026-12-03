@@ -61,11 +61,18 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 **Step 26 (separate judging model) done (2026-12-02), Phase 2b done:** `GIMP_AGENT_JUDGE_MODEL` (`judge_model_from_env`, default the drawing model); `check_model`/`setup_model` take `needs` (`NEEDED_CAPABILITIES` to draw, `JUDGE_NEEDS` = vision only); `models_from_env()` = drawer + judge if different, used by `--setup`, `--check` and `drive`; `run_loop(judge_model=...)`; `judge_eval.py` scores the judge model. Eval: gemma3:12b 4/6 (passed both wrong smileys, ~10 s/picture) vs qwen3-vl:8b-instruct 5/6 (~4 s): kept one model. gemma3:12b is still installed (~8 GB, owner may `ollama rm`). 144 tests.
 
-**Step 27 (gimp-agent `.env`) done (2026-12-03):** `src/gimp_agent/settings.py`: `SETTINGS` (7 names), `load_settings(env_file=None, environ=None) -> problem | None` (python-dotenv `dotenv_values`; `.env` required, every line required, a line without `=` counts as missing, empty value allowed; `setdefault` so a terminal value wins), `make_env_file()` (copies `.env.example`, never overwrites). `ENV_FILE` = repo root via `__file__`. `cli.main` loads settings after the extras check (lazy import: python-dotenv is in the `agent` extra); `--setup` makes `.env` first. `judge_eval.py` loads them too. `gimp_server()` forces `GIMP_MCP_ALLOW_PYTHON=1` (the agent draws with execute_python). `.env` git-ignored; `.env.example` committed. Guards (`tests/test_settings.py`): example names == `SETTINGS`, example values == code defaults, every `GIMP_AGENT_*`/`GIMP_MCP_*` in `src` is in `SETTINGS` (except ALLOW_PYTHON). CLI tests use a temp `.env` fixture. Owner's choices: only gimp-agent reads it; terminal overrides; file + every line required. 156 tests.
+**Step 27 (gimp-agent `.env`) done (2026-12-03):** `src/gimp_agent/settings.py`: `SETTINGS` (7 names), `load_settings(env_file=None, environ=None) -> problem | None` (python-dotenv `dotenv_values`; `.env` required, every line required, a line without `=` counts as missing, empty value allowed; `setdefault` so a terminal value wins), `make_env_file()` (copies `.env.example`, never overwrites). `ENV_FILE` = repo root via `__file__`. `cli.main` loads settings after the extras check (lazy import: python-dotenv is in the `agent` extra); `--setup` makes `.env` first. `judge_eval.py` loads them too. The agent's server always gets `GIMP_MCP_ALLOW_PYTHON=1` (`settings.server_environment()`; the agent draws with execute_python). `.env` git-ignored; `.env.example` committed. Guards (`tests/test_settings.py`): example names == `SETTINGS`, example values == code defaults, every `GIMP_AGENT_*`/`GIMP_MCP_*` in `src` is in `SETTINGS` (except ALLOW_PYTHON). CLI tests use a temp `.env` fixture. Owner's choices: only gimp-agent reads it; terminal overrides; file + every line required. 156 tests.
 
-**Next, in order:**
-1. Code quality cleanup (started 2026-12-03, owner approved all four parts): step 1 (small fixes + empty-port bug) and step A (settings in `gimp_mcp/config.py` + `gimp_agent/settings.py`, guards in `tests/test_config.py`, 188 tests) done; step D (test cleanup: shared fixtures `mcp_client`/`call_tool`/`agent_server` in `conftest.py`, helpers in `tests/helpers.py` + `tests/fake_models.py`, `MockBridge` is `async with`, CLI tests in `tests/test_cli.py`; same 188 tests, ~200 lines fewer) done; step B (`gimp_agent/gimp_client.py` = the agent's only door to GIMP: `gimp_server`, `call_json`, `ping_problem`, `take_preview`, `open_image_ids`, `show_result`; `loop.py` = only the loop, `draw.py` = only drawing; `Report` type in `model_check.py`; guard in `tests/test_gimp_client.py`; 190 tests) done; step C (`render_preview` returns a `RenderedPreview` or raises `PreviewError`, which carries the same error dict the model saw before) done. **Cleanup finished.**
-2. Phase 3 core toolset (better drawing tools probably help more than a stricter judge). See [docs/PLAN.md](docs/PLAN.md).
+**Code quality cleanup done (2026-12-03):** no new features, same behavior; owner approved each part.
+- Bug: an empty `GIMP_MCP_PORT=` crashed the server; empty now means 10008, a bad port stops with a clear error.
+- Settings read in one module per package: `gimp_mcp/config.py` and `gimp_agent/settings.py`; a typo'd on/off word stops with a clear error (`settings_problem()` in the CLI).
+- `BridgeClient(port=...)` is keyword-only and required; `activity.new_event()` builds every log line.
+- Tests: shared fixtures (`mcp_client`, `call_tool`, `agent_server`), helpers in `tests/helpers.py` / `fake_models.py`, `MockBridge` is `async with`, one test file per module (`test_cli.py`, `test_gimp_client.py`).
+- Agent: `gimp_agent/gimp_client.py` is its only door to GIMP; `loop.py` only loops, `draw.py` only draws.
+- Server: `render_preview` returns `RenderedPreview` or raises `PreviewError` (same replies for the model).
+- New guards: `tests/test_config.py`, `tests/test_gimp_client.py`, Ruff `TID251` bans importing `conftest`. 190 tests.
+
+**Next:** Phase 3 core toolset (better drawing tools probably help more than a stricter judge). See [docs/PLAN.md](docs/PLAN.md). Small open item: a Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP).
 
 ## Links
 
@@ -88,7 +95,7 @@ LLM client ──stdio MCP──► src/gimp_mcp (MCPServer, mcp 2.x, normal Pyt
 ```
 
 - **Bridge** (`gimp_plugin/`): thin. Receives a command, runs it against the Gimp/PDB API on the main loop, returns JSON. No business logic, no MCP imports — it runs on GIMP's interpreter which has no third-party packages.
-- **Server** (`src/gimp_mcp/`): all tool definitions, validation, image downscaling/grid overlays, prompts, resources. Must work with no GIMP running (returns a clear "bridge not connected" error).
+- **Server** (`src/gimp_mcp/`): all tool definitions, validation, image downscaling/grid overlays, the review-loop texts (MCP resources planned). Must work with no GIMP running (returns a clear "bridge not connected" error).
 
 ## Environment
 
@@ -105,6 +112,7 @@ uv sync                                  # install deps
 uv run gimp-mcp                          # run MCP server (stdio); bridge port: GIMP_MCP_PORT (default 10008)
 uv run --extra agent gimp-agent --check  # Ollama agent: check the model (GIMP_AGENT_MODEL)
 uv run pytest                            # tests (use mock bridge; no GIMP needed)
+uv run pytest --collect-only -q          # list test names (compare before/after a refactor)
 uv run ruff format .                     # auto-format (like CSharpier)
 uv run ruff check --fix .                # lint + auto-fix (rules + reasons in pyproject.toml)
 uv run pyright                           # type check (same engine as VS Code Pylance)
@@ -133,6 +141,48 @@ uv run mcp dev src/gimp_mcp/server.py    # MCP Inspector for manual tool testing
 - Model-agnostic, local first: no vendor-specific behavior. Must work well with LM Studio / Ollama-backed clients using tool-calling VLMs (short tool lists, plain JSON, small previews by default).
 - New tool = bridge handler + server tool + mock-bridge test + PLAN.md checkbox. Use the `add-tool` skill.
 - New or changed bridge command → bump `PROTOCOL_VERSION` in **both** the bridge and `bridge_client.py`. Release → bump `BRIDGE_VERSION` with `pyproject.toml`'s version. `tests/test_versions.py` enforces both.
+
+## Code map (who does what)
+
+Server, `src/gimp_mcp/` (no PydanticAI, no `.env`):
+- `config.py`: every `GIMP_MCP_*` setting and its default; the **only** server file that reads the environment.
+- `bridge_client.py`: TCP to the bridge, `PROTOCOL_VERSION`, typed `BridgeError`s. Gets its port passed in.
+- `server.py`: the tools, the lifespan (reads settings per connection), `call_bridge`, `render_preview`.
+- `imaging.py` (Pillow: shrink, checkerboard, grid), `guidance.py` (the checks and texts only), `activity.py` (the log middleware, `new_event`, `append_event`).
+
+Agent, `src/gimp_agent/` (the `agent` extra; the server never imports it):
+- `settings.py`: every `GIMP_AGENT_*` setting, the `.env` file, the child server's environment.
+- `cli.py`: the command; must start without the extra (imports `loop` lazily; guard in `test_cli.py`).
+- `model_check.py` / `setup.py` / `ollama.py`: Ollama checks, `--setup`, the PydanticAI model.
+- `gimp_client.py`: the **only** agent file that calls server tools itself (start the server, ping, preview, list images, open a window).
+- `draw.py` (one drawing attempt), `judge.py` (picture → `Verdict`), `loop.py` (rounds, log lines, summary, `drive`).
+
+Tests, `tests/`:
+- `conftest.py`: fixtures only (`bridge`, `client`, `mcp_client`, `call_tool`, `agent_server`, autouse temp activity log). Never imported.
+- Plain helper modules, imported by name: `mock_bridge.py` (fake bridge + `ok_reply`/`error_reply`/`replying_to`), `helpers.py`, `fake_models.py`, `fake_ollama.py`.
+- One `test_<module>.py` per source module, plus guard tests (`test_config`, `test_gimp_traps`, `test_versions`, `test_manifest`, `test_settings`).
+
+## Coding practices (follow these in every change)
+
+Design:
+- **One job per module.** If a file starts doing a second job (reading settings, talking to GIMP, parsing replies), move that job to the module that owns it (see Code map) instead of copying it.
+- **Settings:** a new setting's name, default and reader go in `config.py` (server) or `settings.py` (agent), and nowhere else; add it to `.env.example` / `manifest.json` / `examples/mcp_config.json` as fits. A bad value that could quietly do the wrong thing (port, on/off) raises `ValueError` with a clear message; only harmless ones fall back with a warning (rounds).
+- **Outside systems behind one door:** the bridge behind `bridge_client.py`, GIMP-from-the-agent behind `gimp_client.py`, Ollama behind `model_check.py`/`setup.py`. Logic code never parses wire replies itself.
+- **Errors:** the model always gets `{"ok": false, "error": {...}}`. Inside our own code, a function that can fail raises a specific exception (like `PreviewError`) that the tool catches once; don't return "a value or an error dict". Don't use the SDK's `ToolError` for things the model should read as our normal error shape.
+- **Explicit over hidden:** required dependencies are required arguments (keyword-only, `*`) rather than silent defaults that read the environment; named results (a frozen `@dataclass`) over tuples.
+- **Optional packages** (PydanticAI, python-dotenv) are imported inside the function that needs them when a module must load without the `agent` extra.
+- **No dead code:** remove unused functions, fields, constants and imports when you find them (check with Grep that nothing uses them, tests included).
+- **DRY, but plainly:** a second copy of the same logic becomes one shared function; don't build abstractions for one caller, and drop a planned helper if it saves only a line or two (say so).
+
+Tests:
+- Use the shared fixtures and helpers; never copy a fixture or a fake into a test file. Something with setup/teardown → fixture in `conftest.py`; a plain value or function → a helper module.
+- Fakes: `MockBridge` (with `replying_to(cmd, reply)` for one custom command), `fake_verdict(...)`, `FakeOllama` / `unreachable()`. Settings in tests use the constants from `config.py`/`settings.py`, never the literal names.
+- A refactor keeps behavior and test names: save `uv run pytest --collect-only -q` names before, compare after, and explain every difference.
+- **Fixed a mistake → add a check** (Ruff rule, `banned-api`, or a guard test that scans the source with `ast`), plus a test that the guard really fires on the bad pattern.
+
+Process:
+- Big changes (new module, moving code between files, changing a public function) → describe the plan, which files change and why, then ask before building. Split a cleanup into small steps the owner approves one by one.
+- Every change: `check` skill passes (format, lint, Pyright, tests); docs updated (Current status, PLAN.md, DECISIONS.md for non-obvious choices, NOTES.md bullets that became untrue, ARCHITECTURE.md if structure changed).
 
 ## Security
 

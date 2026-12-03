@@ -4,7 +4,7 @@ Let an LLM drive GIMP 3.2 and review its own work visually: prompt → create in
 
 Focus areas: seamless textures for Blender, editing existing images, logo/brand design. Works with Claude Desktop and with local models (LM Studio / Ollama front ends) that support tool calling and vision.
 
-**Status:** early development (Phase 1: connectivity). See [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** early development. Chat apps can draw in GIMP and see previews of their work, and the Ollama agent (`gimp-agent`) draws, checks and fixes on its own. More drawing tools come next. See [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Install
 
@@ -51,8 +51,8 @@ If the app says it can't find `uv`, replace `"uv"` in the config with the full p
 
 The `"env"` part of that config holds the settings:
 
-- **GIMP_MCP_ALLOW_PYTHON**: `1` lets the LLM run Python code inside GIMP; `0` turns that off. See Security below.
-- **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default. Leave it alone for now: the GIMP side always uses 10008.
+- **GIMP_MCP_ALLOW_PYTHON**: `1` lets the LLM run Python code inside GIMP; `0` turns that off. See Security below. `true`/`false`, `yes`/`no` and `on`/`off` work too; anything else stops the server with an error saying what's wrong, so a typo can't leave Python on by accident.
+- **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default (also when left empty). Leave it alone for now: the GIMP side always uses 10008. A value that isn't a port stops the server with an error.
 - **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
 
 ### Ollama (gimp-agent)
@@ -95,7 +95,7 @@ Settings live in the `.env` file in the repo folder. `--setup` makes it the firs
 - **GIMP_AGENT_MODEL**: the Ollama model that draws, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
 - **GIMP_AGENT_JUDGE_MODEL**: the Ollama model that judges the pictures, the same model by default. It only needs to see pictures; run `--setup` after changing it. Two different models may not both fit in video memory, so Ollama swaps them each round (a few seconds).
 - **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
-- **GIMP_AGENT_THINKING**: `1` lets the models think before drawing and judging. `0` by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
+- **GIMP_AGENT_THINKING**: `1` lets the models think before drawing and judging (on/off words as for `GIMP_MCP_ALLOW_PYTHON`; a typo stops gimp-agent with a `Problem:` line). `0` by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
 - **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10).
 - **GIMP_MCP_PORT**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above.
 

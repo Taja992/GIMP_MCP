@@ -13,10 +13,13 @@ description: Add a new MCP tool end-to-end (bridge handler, server tool, mock-br
    - Mutating → undo group + `Gimp.displays_flush()`.
    - stdlib + `gi` only.
    - New command or changed arguments → bump `PROTOCOL_VERSION` in the bridge **and** `src/gimp_mcp/bridge_client.py` (`tests/test_versions.py` checks they match).
-4. **Server tool** in the matching `src/gimp_mcp/tools/<area>.py`:
+4. **Server tool** in `src/gimp_mcp/server.py` (a `tools/<area>.py` split is planned once it grows; ask the owner before starting it):
    - verb_noun name, typed params with defaults, `image_id: int | None = None`.
+   - Talk to GIMP with `call_bridge(ctx, cmd, args)`; it already turns connection problems into the standard error shape.
+   - A helper that can fail raises a specific exception that the tool catches once (like `render_preview` → `PreviewError`); never return "a value or an error dict".
+   - A new setting goes in `src/gimp_mcp/config.py` (name, default, reader) and nowhere else; add it to `manifest.json` / `examples/mcp_config.json` if users should see it.
    - Docstring for the LLM: one-line purpose, units/coordinates, ranges, a short example. Keep it tight — it costs tokens on every request.
    - Return compact JSON; images via the shared `imaging` helpers.
-5. **Test** in `tests/` using the mock bridge: success path + one error path. `uv run pytest`.
-6. **Docs:** tick/add the item in `docs/PLAN.md`; if behavior is surprising, add a line to `docs/DECISIONS.md`.
+5. **Test** in `tests/test_<area>.py` with the shared fixtures, never a copied one: `mcp_client` for standard replies, `call_tool(tool, args, reply=...)` for custom ones, with `replying_to(cmd, reply)` / `ok_reply` / `error_reply` from `mock_bridge.py`. Success path + one error path. Add a standard reply for the new command to `mock_bridge.standard_reply`. `uv run pytest`.
+6. **Docs:** tick/add the item in `docs/PLAN.md`; the command's wire format in `docs/ARCHITECTURE.md`; if behavior is surprising, add a line to `docs/DECISIONS.md`; a NOTES.md bullet if it's a new feature.
 7. **Manual check** (if GIMP available): restart the bridge (`uv run python experiments/ping_bridge.py stop`, then Filters → Development → MCP → Start Bridge; GIMP rereads the plug-in file each run — only new procedures/menu items need a GIMP restart), exercise via `uv run mcp dev src/gimp_mcp/server.py`.

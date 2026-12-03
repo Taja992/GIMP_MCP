@@ -65,6 +65,15 @@ Steps:
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
 - [ ] Later: compare models (a bigger one, or separate drawing and judging models) with fixed test requests (see "Eval set" under Later / ideas)
 
+## Code quality cleanup (2026-12-03) ✅
+No new features; same behavior, same test names (compared before and after each step).
+- [x] Step 1 — small fixes: empty `GIMP_MCP_PORT` crashed the server (now 10008; a bad port stops with a clear error), unused code removed, `activity.new_event()` for every log line, mutually exclusive CLI modes
+- [x] Step A — settings in one module per package (`gimp_mcp/config.py`, `gimp_agent/settings.py`); on/off typos stop with a clear error; guard `tests/test_config.py`
+- [x] Step D — tests: shared fixtures (`mcp_client`, `call_tool`, `agent_server`), one helper per job, `MockBridge` as `async with`, `test_cli.py`; Ruff bans importing `conftest`
+- [x] Step B — `gimp_agent/gimp_client.py`, the agent's only door to GIMP; guard `tests/test_gimp_client.py`
+- [x] Step C — `render_preview` raises `PreviewError` instead of returning a tuple or an error dict
+- [ ] Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP, has no stubs)
+
 ## Phase 3 — Core toolset
 Shared:
 - [ ] `create_canvas`, `open_image`, `export_image`, `list_images`, `set_active_image`
@@ -94,7 +103,7 @@ Logo/brand:
 - [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
 - [ ] `undo(steps)` / `redo(steps)`
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
-- [ ] Config (env vars): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
+- [ ] Config (env vars, all in `config.py`): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 - [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
 

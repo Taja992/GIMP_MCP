@@ -20,8 +20,8 @@ Before writing anything, tell the owner in a few lines:
 If there's a real choice, ask it with the **AskUserQuestion menu** in plain, everyday words (recommended option first). Never use a text list of lettered or numbered questions. **Wait for a go-ahead before building.**
 
 ## 3. Build it
-- Follow the rules in `CLAUDE.md`, especially the GIMP 3 API rules. Verify any GIMP API you're not sure of instead of guessing.
-- Write the test in the same step as the behavior (mock bridge for server code).
+- Follow the rules in `CLAUDE.md`, especially the GIMP 3 API rules and **Coding practices** (one job per module, settings only in `config.py`/`settings.py`, outside systems behind one door, exceptions not "value or error dict", no dead code, shared test fixtures and fakes). Check the **Code map** for where new code belongs. Verify any GIMP API you're not sure of instead of guessing.
+- Write the test in the same step as the behavior, using the shared fixtures in `conftest.py` and the helper modules (mock bridge for server code).
 - Keep it to what this piece needs. Don't add anything for "later".
 
 ## 4. Check it
@@ -36,7 +36,8 @@ In plain words, walk through each new or changed file:
 Link files as clickable paths. Keep it brief: a short list per file, not an essay.
 
 ## 6. Update the docs
-- Update **Current status** in `CLAUDE.md` and tick items in `docs/PLAN.md`.
+- Update **Current status** in `CLAUDE.md` (and the **Code map** if a module was added or changed its job), and tick items in `docs/PLAN.md`.
+- Update `docs/ARCHITECTURE.md` if the structure, wire protocol or settings changed.
 - Add any decision to `docs/DECISIONS.md`.
 - Update `docs/NOTES.md` (the owner's reference, sorted by feature, with a table of contents at the top):
   - Keep it simple: short plain feature names ("Talks to GIMP", "Takes a preview"), **3 to 8 bullets each**, max 20 words a bullet, saying how it works. No lists of file names, no history, no tiny details.
