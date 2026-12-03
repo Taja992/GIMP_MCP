@@ -194,9 +194,48 @@ def test_vector_refresh_guard_fires():
     assert stroke_widths_without_refresh(source) == {"wide"}
 
 
+def mentions_xcf(function: ast.FunctionDef) -> bool:
+    """True if a text in the function (an f-string part too) contains ".xcf"."""
+    return any(
+        isinstance(node, ast.Constant) and isinstance(node.value, str) and ".xcf" in node.value
+        for node in ast.walk(function)
+    )
+
+
+def xcf_saved_directly(source: str) -> set[str]:
+    """Top-level functions that build an .xcf path and save with save_file/file_save themselves."""
+    savers = functions_calling(source, "save_file") | functions_calling(source, "file_save")
+    return {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef) and mentions_xcf(function)
+    } & savers
+
+
+def test_checkpoints_save_a_copy_of_the_image():
+    # Saving the user's image itself as XCF marks it as saved and renames it to the
+    # snapshot file (probe before step 51): GIMP would then let the user close real
+    # unsaved work without asking. So checkpoint code saves through save_snapshot,
+    # which saves a duplicate and deletes it again.
+    source = BRIDGE_FILE.read_text(encoding="utf-8")
+
+    assert xcf_saved_directly(source) == set()
+    assert "save_snapshot" in functions_calling(source, "duplicate")
+    assert "save_snapshot" in functions_calling(source, "delete")
+
+
+def test_xcf_save_guard_fires():
+    source = (
+        'def handle_checkpoint(args):\n    save_file(image, folder / f"{n}.xcf")\n'
+        'def handle_checkpoint_ok(args):\n    save_snapshot(image, folder / f"{n}.xcf")\n'
+    )
+
+    assert xcf_saved_directly(source) == {"handle_checkpoint"}
+
+
 # Commands that may skip one_undo_step: they change nothing in an image (read, export,
-# ping, the model's own Python, palette files), or they make a new image with undo off,
-# like File -> New.
+# ping, the model's own Python, palette files, checkpoint snapshots), or they make a new
+# image with undo off, like File -> New.
 NO_UNDO_STEP_NEEDED = {
     "handle_ping",
     "handle_execute_python",
@@ -209,6 +248,7 @@ NO_UNDO_STEP_NEEDED = {
     "handle_open_image",
     "handle_save_palette",
     "handle_get_palette",
+    "handle_checkpoint",
 }
 
 

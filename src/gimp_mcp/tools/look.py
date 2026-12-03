@@ -244,7 +244,9 @@ async def get_image_state(
     "file" (null if never saved), "width", "height", "mode", "unsaved_changes",
     "selection" ({"x", "y", "width", "height"} or null), "foreground" and
     "background" (current colors as hex), "selected_layer_ids", "layers",
-    "open_images" (id, name, size of every open image)}}.
+    "checkpoints" (this image's, oldest first: name, time, bytes; see
+    checkpoint and restore), "open_images" (id, name, size of every open
+    image)}}.
 
     "layers" is top layer first, like GIMP's Layers panel. Each layer has "id",
     "name", "visible", "opacity" (0-100), "mode" (blend mode), "x", "y" (its

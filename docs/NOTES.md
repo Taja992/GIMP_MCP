@@ -33,6 +33,7 @@ How each feature works, in plain words. One heading per feature.
 - [Tileable edges (textures)](#tileable-edges-textures)
 - [Generates textures](#generates-textures)
 - [Makes texture map sets](#makes-texture-map-sets)
+- [Goes back to a checkpoint](#goes-back-to-a-checkpoint)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -156,6 +157,7 @@ How each feature works, in plain words. One heading per feature.
 - Every layer: id, name, position, size, opacity, blend mode, visible; top layer first.
 - Groups list their own layers under `children`, like folders in GIMP's Layers panel.
 - Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
+- The image's checkpoints (name, time, size), oldest first.
 - Layer ids from here pick a layer, e.g. `get_preview(layer_id=4)` to see it alone.
 
 ## Makes a new image
@@ -305,6 +307,16 @@ How each feature works, in plain words. One heading per feature.
 - Roughness is the brightness inverted and squeezed, a starting point to adjust.
 - Maps are hidden layers above the texture, so the image still looks the same.
 - Each map is saved with `export_image(layer_id=...)`, named like `brick_normal.png`.
+
+## Goes back to a checkpoint
+
+- GIMP gives plug-ins no undo, so `checkpoint` saves a snapshot and `restore` returns to it.
+- A snapshot is an XCF file of a copy; saving the image itself would mark it "saved".
+- Name optional (default 1, 2, 3); the same name replaces; 10 per image, oldest dropped.
+- Restore rebuilds the same image: size, mode, layers, paths, selection. Same id and window.
+- Layers come back as copies, so they get new ids; the reply lists them.
+- A restore is one undo step: Ctrl+Z in GIMP takes it back.
+- Snapshots are temp files, deleted when the bridge stops or starts again.
 
 ## Checks its own work
 

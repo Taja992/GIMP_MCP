@@ -108,6 +108,7 @@ IMAGE_STATE_RESULT: JsonDict = {
             "has_alpha": False,
         },
     ],
+    "checkpoints": [{"name": "1", "time": "14:03:22", "bytes": 5820}],
     "open_images": [{"image_id": 1, "name": "[Untitled]", "width": 300, "height": 200}],
 }
 
@@ -263,6 +264,21 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "palette": "Sunny",
         "kind": "vector",
         "colors": {"fill_color": "#ff6600"},
+        "selection": None,
+    },
+    "checkpoint": {
+        "image_id": 1,
+        "name": "before shadow",
+        "replaced": False,
+        "bytes": 5820,
+        "checkpoints": [{"name": "before shadow", "time": "14:03:22", "bytes": 5820}],
+    },
+    "restore": {
+        "image_id": 1,
+        "name": "before shadow",
+        "width": 512,
+        "height": 512,
+        "layers": [{"layer_id": 14, "layer_name": "logo"}, {"layer_id": 15, "layer_name": "bg"}],
         "selection": None,
     },
 }

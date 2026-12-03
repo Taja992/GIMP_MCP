@@ -1548,6 +1548,178 @@ def check_palette_snap() -> str:
     )
 
 
+def checkpoint_test_image() -> Gimp.Image:
+    """An RGB image with a text layer in a hidden group, a vector shape, a path and a selection."""
+    image, background = new_rgba_image(100, 80)
+    background.fill(Gimp.FillType.WHITE)
+    group = Gimp.GroupLayer.new(image, "group")
+    image.insert_layer(group, None, 0)
+    text = Gimp.TextLayer.new(
+        image, "Hi", Gimp.Font.get_by_name("Sans-serif"), 20, Gimp.Unit.pixel()
+    )
+    image.insert_layer(text, group, 0)
+    text.set_opacity(55.0)
+    group.set_visible(False)
+    path = Gimp.Path.new(image, "triangle")
+    stroke = path.bezier_stroke_new_moveto(10, 10)
+    path.bezier_stroke_lineto(stroke, 60, 10)
+    path.bezier_stroke_lineto(stroke, 60, 60)
+    path.stroke_close(stroke)
+    image.insert_path(path, None, 0)
+    image.insert_layer(Gimp.VectorLayer.new(image, path), None, 0)
+    loose = Gimp.Path.new(image, "loose")  # a path no vector layer uses
+    loose.bezier_stroke_lineto(loose.bezier_stroke_new_moveto(5, 5), 90, 70)
+    image.insert_path(loose, None, 0)
+    image.select_ellipse(Gimp.ChannelOps.REPLACE, 20, 10, 40, 30)  # soft (antialiased) edges
+    Gimp.context_push()
+    Gimp.context_set_foreground(Gegl.Color.new("#ff6600"))
+    background.edit_fill(Gimp.FillType.FOREGROUND)  # soft-edged pixels to compare
+    Gimp.context_pop()
+    image.set_selected_layers([background])
+    return image
+
+
+def layer_tree(layers: list[Gimp.Layer]) -> list[tuple[object, ...]]:
+    """Kind, name, visibility, opacity and children of each layer, top first."""
+    return [
+        (
+            type(layer).__name__,
+            layer.get_name(),
+            layer.get_visible(),
+            round(layer.get_opacity()),
+            layer_tree(layer.get_children()) if layer.is_group() else [],
+        )
+        for layer in layers
+    ]
+
+
+def selection_mask(image: Gimp.Image) -> bytes:
+    """The selection's pixels (0-255), soft edges included."""
+    rect = Gegl.Rectangle.new(0, 0, image.get_width(), image.get_height())
+    return bytes(image.get_selection().get_buffer().get(rect, 1.0, "Y u8", Gegl.AbyssPolicy.NONE))
+
+
+def check_checkpoints() -> str:
+    """What checkpoint/restore rely on: save a copy, then copy everything back in place."""
+    image = checkpoint_test_image()
+    OUT_DIR.mkdir(exist_ok=True)
+    direct, snapshot_file = OUT_DIR / "verify_direct.xcf", OUT_DIR / "verify_checkpoint.xcf"
+    try:
+        # The trap: saving the image itself marks it saved and renames it.
+        trap = image.duplicate()
+        trap.get_layers()[-1].fill(Gimp.FillType.WHITE)  # an unsaved change
+        if not trap.is_dirty():
+            raise RuntimeError("the test copy should have unsaved changes")
+        Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, trap, Gio.File.new_for_path(str(direct)), None)
+        if trap.is_dirty() or trap.get_file() is None:
+            raise RuntimeError("saving an image as XCF no longer marks it saved (trap gone?)")
+        trap.delete()
+
+        # The way around it: save a duplicate, which is the newest image until deleted.
+        was_dirty = image.is_dirty()
+        copy = image.duplicate()
+        if Gimp.get_images()[0].get_id() != copy.get_id():
+            raise RuntimeError("a duplicate isn't the newest open image")
+        copy_vector_path = copy.get_layers()[0].get_path()
+        if copy_vector_path.get_name() != "triangle copy":
+            raise RuntimeError(f"duplicate named the vector path {copy_vector_path.get_name()!r}")
+        copy_vector_path.set_name("triangle")  # as save_snapshot does
+        Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, copy, Gio.File.new_for_path(str(snapshot_file)), None
+        )
+        copy.delete()
+        if image.get_file() is not None or image.is_dirty() != was_dirty:
+            raise RuntimeError("saving a duplicate changed the original's file or unsaved mark")
+        before_tree, before_mask = layer_tree(image.get_layers()), selection_mask(image)
+        before_pixels = layer_bytes(image.get_layers()[-1], 0, 0, 100, 80)
+
+        # Changes after the checkpoint: other mode, size, layers, no selection, no paths.
+        image.convert_grayscale()
+        image.resize(150, 150, 0, 0)
+        image.insert_layer(
+            Gimp.Layer.new(
+                image, "after", 150, 150, Gimp.ImageType.GRAYA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+            ),
+            None,
+            0,
+        )
+        Gimp.Selection.none(image)
+
+        # Restore in place, as the bridge's restore_from does.
+        snapshot = Gimp.file_load(
+            Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(snapshot_file))
+        )
+        image_id = image.get_id()
+        try:
+            if selection_mask(snapshot) == before_mask:
+                raise RuntimeError(
+                    "an XCF no longer reloads the selection relabelled Y' u8: GIMP fixed it?"
+                    " The raw copy still works; update GIMP_API.md"
+                )
+            image.undo_group_start()
+            for layer in image.get_layers():
+                image.remove_layer(layer)
+            for path in image.get_paths():
+                image.remove_path(path)
+            image.convert_rgb()
+            if image.get_precision() != snapshot.get_precision():
+                image.convert_precision(snapshot.get_precision())
+            image.resize(snapshot.get_width(), snapshot.get_height(), 0, 0)
+            names = []
+            for position, layer in enumerate(snapshot.get_layers()):
+                copy = Gimp.Layer.new_from_drawable(layer, image)
+                image.insert_layer(copy, None, position)
+                names.append(copy.get_name())
+                copy.set_name(layer.get_name())
+            # The vector layer's copy brought its path; import only the loose one.
+            brought = [path.get_name() for path in image.get_paths()]
+            if brought != ["triangle copy"]:
+                raise RuntimeError(f"copying the vector layer brought paths {brought}")
+            image.get_paths()[0].set_name("triangle")  # as restore_from does
+            svg = snapshot.export_path_to_string(snapshot.get_path_by_name("loose"))
+            image.import_paths_from_string(svg, len(svg.encode()), False, False)
+            # The selection's bytes as they are, each side keeping its format name.
+            rect = Gegl.Rectangle.new(0, 0, 100, 80)
+            source, target = snapshot.get_selection(), image.get_selection()
+            data = source.get_buffer().get(
+                rect, 1.0, Babl.get_name(source.get_format()), Gegl.AbyssPolicy.NONE
+            )
+            shadow = target.get_shadow_buffer()
+            shadow.set(rect, Babl.get_name(target.get_format()), data)
+            shadow.flush()
+            target.merge_shadow(True)
+            image.undo_group_end()
+            path_names = [path.get_name() for path in image.get_paths()]
+        finally:
+            snapshot.delete()
+
+        if any(not name.endswith(" copy") for name in names):
+            raise RuntimeError(f"copied layers no longer get ' copy' names: {names}")
+        if image.get_id() != image_id or image.get_base_type() != Gimp.ImageBaseType.RGB:
+            raise RuntimeError("restore changed the image id or left it gray")
+        if (image.get_width(), image.get_height()) != (100, 80):
+            raise RuntimeError(f"size after restore {image.get_width()}x{image.get_height()}")
+        if layer_tree(image.get_layers()) != before_tree:
+            raise RuntimeError(f"layers {layer_tree(image.get_layers())} != {before_tree}")
+        if selection_mask(image) != before_mask:
+            raise RuntimeError("the selection didn't come back pixel for pixel")
+        if layer_bytes(image.get_layers()[-1], 0, 0, 100, 80) != before_pixels:
+            raise RuntimeError("the soft-edged background pixels changed")
+        if sorted(path_names) != ["loose", "triangle"]:
+            raise RuntimeError(f"paths after restore: {path_names}")
+        if len(Gimp.get_images()) != 2:  # the main test image and this one
+            raise RuntimeError(f"{len(Gimp.get_images())} images open: a copy was left behind")
+    finally:
+        image.delete()
+        direct.unlink(missing_ok=True)
+        snapshot_file.unlink(missing_ok=True)
+    return (
+        "direct XCF save marks the image saved (trap); a saved duplicate doesn't; restore in "
+        "place keeps the id, size, mode, text/vector/group layers, pixels, path names; "
+        "duplicate renames vector paths, the soft selection needs a byte copy (Y' u8 label)"
+    )
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -1608,6 +1780,7 @@ def main() -> None:
         ("SVG export", check_svg_export),
         ("Variants", check_variants),
         ("Palette snap", check_palette_snap),
+        ("Checkpoints", check_checkpoints),
     ]
     results = [run_check(name, check) for name, check in checks]
 

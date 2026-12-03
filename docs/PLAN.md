@@ -113,10 +113,11 @@ Logo/brand (order agreed: vector + SVG, then variants, then palette; exporting o
 - [x] Palette tools (step 50, protocol 20, built in one step at the owner's request): `save_palette` (named hex colors, or the most common colors of an image/layer like GIMP's Import from image, with shares; replaced only with `overwrite`), `get_palette` (one palette or all names), `snap_to_palette` (vector shapes and text recolored and kept editable; pixels through GIMP's Indexed conversion with soft edges kept, inside the selection; "nearest" = GIMP's choice); `update_layer` `fill_color`/`stroke_color`/`stroke_width` recolor vector shapes. **Phase 3 done.** Tool count is now 30 (over the ~25 aim): the Phase 5 "Lite" profile is the answer
 
 ## Phase 4 — Discovery, safety, robustness
-- [ ] `search_procedures(query)`, `describe_procedure(name)`, `call_procedure(name, args)`
-- [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
-- [ ] `undo(steps)` / `redo(steps)`
-- [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
+Order agreed (step 51): checkpoints first (the safety net), then `compare`, then discovery (search/describe first, `call_procedure` its own step), then the small robustness items.
+- [ ] `search_procedures(query)`, `describe_procedure(name)`, `call_procedure(name, args)`. Probed in step 51 (GIMP_API.md "Procedure database"): 1,031 procedures, GEGL filters aren't among them (`apply_filter` covers those); argument kinds include drawable lists (`set_core_object_array`), files, colors, resources; an out-of-range enum number is silently ignored, so values must be checked by us
+- [x] Checkpoints (step 51, protocol 21): `checkpoint(name?, image_id?)` saves an XCF of a *copy* in a temp folder per port (name optional, default 1, 2, 3; same name replaces; 10 per image, oldest dropped); `restore(name, image_id?)` rebuilds the same image in place as one undo step (size, mode, layers with names, paths, selection; layers get new ids, listed in the reply, plus a picture); `get_image_state` lists them (no `list_checkpoints` tool). They last until the bridge stops
+- ~~`undo(steps)` / `redo(steps)`~~ replaced by checkpoints: GIMP 3.2 has no undo or redo a plug-in can call (only undo-group/enable/freeze procedures; probed again in step 51)
+- [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image (reuses step 51's snapshots and `imaging.py`'s sheet code from `tiles`)
 - [ ] Config (env vars, all in `config.py`): port (`GIMP_MCP_PORT` ✓), host, preview max size (the one preview-size setting; Phase 5's lite profile sets it smaller), allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 - [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
@@ -124,6 +125,7 @@ Logo/brand (order agreed: vector + SVG, then variants, then palette; exporting o
 ## Phase 5 — Knowledge & multi-client
 - [ ] MCP resources: GIMP 3 Python cheatsheet, texture workflow guide (tiled preview, `make_seamless`, `wrap_edges`, generators, map set), logo workflow guide (vector shapes vs pixels, SVG, variants, palette); each guide has a short "which filter for what" part. No separate filter catalog: `describe_filter` already lists every filter's settings live (owner's choice)
 - ~~Prompts: `make_texture`, `edit_photo`, `design_logo`~~ dropped: MCP prompts only run when the user picks them (why `create_and_refine` was removed in Step A); task-specific checks go into the tools' `"next"` replies instead (textures: with the generators step; photo/logo: with their tools)
+- [ ] Logo/photo checks in `"next"` (promised when the prompts were dropped; textures have `texture_check_text`, logos and photo edits still get only the general checklist): e.g. logo = readable at 16 px, brand colors exact, transparent edges clean; decide with the owner whether it's worth it
 - [ ] "Lite" tool profile for local models (fewer tools, smaller previews via Phase 4's preview-size setting) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
 - [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI); our own agent program is Phase 2b

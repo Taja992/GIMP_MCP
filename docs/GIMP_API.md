@@ -322,6 +322,34 @@ Verified (verify script "Variants", step 49):
 - Square icon: `Gimp.Image.resize(image, size, size, 0, top)` centers it (an image's resize takes offsets), then `merge_visible_layers(CLIP_TO_IMAGE)` (None when nothing is visible), `add_alpha()` if needed, `resize_to_image_size()`.
 - `.ico`: one image with one layer per size (16, 32, 48) saves as one file holding every size (header count = 3). With alpha, no stray "ICO" palette is left behind (without alpha GIMP makes one).
 
+## Procedure database (for the planned search/describe/call tools)
+
+Probed headless on 3.2.6 before step 51:
+
+- `Gimp.get_pdb().query_procedures(name, blurb, help, help_original, authors, copyright, date, proc_type)`: 8 regexes, returns names; all of them (`".*"` x 8) gives **1,031** in 3 ms (734 `gimp-*`, 173 `file-*`, 68 `plug-in-*`, 43 `script-fu-*`). `(?i)` works for case-insensitive search. "emboss" finds nothing, "drop shadow" (blurb) finds `script-fu-drop-shadow`.
+- **GEGL filters aren't procedures** in 3.2: `plug-in-gauss`, `plug-in-emboss` are gone (`apply_filter` / `describe_filter` cover GEGL).
+- Describing: `proc.get_blurb()`, `get_proc_type().value_nick` (internal/plugin/temporary), `get_menu_paths()`, `get_image_types()`, `get_arguments()` / `get_return_values()` (GParamSpecs: `name`, `get_blurb()`, `get_default_value()`, `minimum`/`maximum`, `value_type`). Script-Fu argument names can be unhelpful (`adjustment`, `adjustment-2`, ...): the blurb says what they are.
+- Argument kinds across the PDB: ~90; most common double, int, image, run-mode, boolean, string, file, `GimpCoreObjectArray` (drawable lists: `config.set_core_object_array(name, [layer])`; a plain list raises TypeError), drawable, export options, colors, resources (gradient, palette, brush, font, pattern), enums.
+- Enums: a name string works (`set_property("operation", "replace")`), but **an out-of-range number (99) is silently ignored** with only a GLib warning: the old value stays. A wrong type (`"abc"` for a double) raises TypeError.
+- `proc.run(config)` returns a ValueArray; `index(0)` is the `Gimp.PDBStatusType` (execution-error 0, calling-error 1, pass-through 2, success 3, cancel 4). A lookup that finds nothing (`gimp-image-get-layer-by-name`, unknown name) still returns success with an empty value.
+
+## Undo: none a plug-in can call
+
+The PDB's 7 undo procedures only manage history: `gimp-image-undo-group-start/-end`, `-enable/-disable`, `-freeze/-thaw`, `-is-enabled` (same as the `Gimp.Image.undo_*` methods). No procedure undoes or redoes, and plug-ins can't run menu actions. Going back is done with checkpoints (below).
+
+## Checkpoints (what `checkpoint` / `restore` do)
+
+Verify check "Checkpoints":
+
+- **Saving the image itself as XCF marks it saved and renames it** to the snapshot file (`is_dirty()` False, `get_file()` the .xcf). So save `image.duplicate()` and delete the copy (`save_snapshot`). The duplicate is the newest open image until it's deleted.
+- `duplicate()` renames vector layers' paths to `"<name> copy"` (plain paths keep their names): give them their names back in the copy before saving.
+- XCF keeps vector layers, text layers, groups, opacity, visibility, masks, paths, the selection and the selected layers. A 2048x2048 noise layer: 0.02 s to save (11.8 MB), 0.05 s to load.
+- **Restore in place** (`restore_from`), inside one undo group: remove the layers and paths, `convert_rgb()` / `convert_grayscale()` and `convert_precision()` back if they changed (an indexed checkpoint is refused if the image isn't indexed any more), `resize` to the snapshot size, then `Gimp.Layer.new_from_drawable(layer, image)` + `insert_layer` per top-level layer (groups bring children, masks, modes and offsets come along). Same image id and window; the layers get new ids.
+- Copied layers get `" copy"` added to their names (top level only), and a copied vector layer brings its path, also named `"<name> copy"`: rename both back.
+- Other paths can't be copied between images: `snapshot.export_path_to_string(path)` -> `image.import_paths_from_string(svg, len(svg.encode()), False, False)` (each goes on top, so import bottom first).
+- **An XCF reloads a `Y u8` selection's bytes labelled `Y' u8`**, so a GEGL copy "converts" and darkens soft edges (52 became 9). Copy the bytes as they are: `buffer.get(rect, 1.0, <source format name>, ...)` -> the target selection's shadow buffer `.set(rect, <target format name>, data)`, `flush()`, `merge_shadow(True)` (`Babl.get_name(drawable.get_format())`). Clear the target selection first.
+- `image.set_selected_layers([...])` takes the copies of the snapshot's `get_selected_layers()`.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).
