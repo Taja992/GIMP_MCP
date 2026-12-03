@@ -217,10 +217,24 @@ def fitting_text(
     return text + "..."
 
 
+class ImageTooLargeError(Exception):
+    """The picture has more pixels than Pillow will open (its guard against "zip bombs")."""
+
+
 def opened(png: bytes) -> Image.Image:
-    """The PNG as an RGBA picture: one known format, whatever GIMP saved."""
-    with Image.open(io.BytesIO(png)) as picture:
-        return picture.convert("RGBA")
+    """The PNG as an RGBA picture: one known format, whatever GIMP saved.
+
+    Raises ImageTooLargeError above Pillow's limit (about 179 million pixels). Pillow's
+    own error isn't an OSError, so callers that catch "unreadable file" would miss it.
+    """
+    try:
+        with Image.open(io.BytesIO(png)) as picture:
+            return picture.convert("RGBA")
+    except Image.DecompressionBombError as error:
+        limit = 2 * (Image.MAX_IMAGE_PIXELS or 0)  # Pillow refuses above twice its warning size
+        raise ImageTooLargeError(
+            f"the image has more than {limit:,} pixels, too many to preview"
+        ) from error
 
 
 def on_checkerboard(image: Image.Image) -> Image.Image:

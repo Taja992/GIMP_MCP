@@ -17,6 +17,7 @@ from mock_bridge import (
     error_reply,
     image_state_after,
     replying_to,
+    standard_reply,
 )
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
@@ -154,6 +155,33 @@ async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPat
     assert [r.verdict for r in rounds] == [None, None]
     assert rounds[-1].failed == {"brief": NO_PICTURE}
     assert NO_PICTURE in fake.draw_prompts[1]  # round 2 is told nothing was drawn
+
+
+async def test_a_round_without_a_picture_logs_no_image(
+    monkeypatch: pytest.MonkeyPatch, activity_log: Path
+):
+    # The round-2 log line once named round 1's image as "the image the judge looked at".
+    exports = 0
+
+    async def picture_once(request: JsonDict) -> bytes | None:
+        nonlocal exports
+        exports += 1
+        if exports == 1:
+            return await standard_reply(request)
+        return error_reply(request, {"type": "NoImageError", "message": "no image is open"})
+
+    async with MockBridge(replying_to("export_preview", picture_once)) as plugin:
+        point_server_at(monkeypatch, plugin.port)
+        async with gimp_server() as server:
+            fake = FakeModel([OFF_CENTER])
+            rounds = await run_loop(
+                REQUEST, server, fake.model, max_rounds=2, report=lambda line: None
+            )
+
+    assert [r.image_id for r in rounds] == [1, None]
+    logged = [e["image_id"] for e in read_events(activity_log) if e["event"] == "agent_round"]
+    assert logged == [1, None]
+    assert "image_id=1" in fake.draw_prompts[1]  # round 2 still fixes round 1's image
 
 
 async def test_a_cut_off_verdict_fails_the_round_and_the_run_goes_on(

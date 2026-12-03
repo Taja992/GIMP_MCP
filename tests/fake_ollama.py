@@ -21,21 +21,29 @@ def unreachable() -> httpx2.MockTransport:
 
 
 class FakeOllama:
-    """Knows some models (name -> capabilities); pull and create add more."""
+    """Knows some models (name -> capabilities); pull and create add more.
+
+    `broken` maps a path to the reply it gives instead, like a sick Ollama:
+    {"/api/show": httpx2.Response(500, text="busy")}.
+    """
 
     def __init__(
         self,
         models: dict[str, list[str]] | None = None,
         downloadable: dict[str, list[str]] | None = None,
+        broken: dict[str, httpx2.Response] | None = None,
     ) -> None:
         self.models = dict(models or {})
         self.downloadable = dict(downloadable or {})  # what /api/pull can fetch
+        self.broken = dict(broken or {})
         self.requests: list[tuple[str, dict]] = []  # (path, body) of every request
         self.transport = httpx2.MockTransport(self.handle)
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         self.requests.append((request.url.path, body))
+        if request.url.path in self.broken:
+            return self.broken[request.url.path]
         name = body["model"]
         if request.url.path == "/api/show":
             if name not in self.models:

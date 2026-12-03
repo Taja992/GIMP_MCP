@@ -22,6 +22,7 @@ from gimp_agent.model_check import (
     cant_reach,
     check_model,
     context_copy_name,
+    unexpected_answer,
 )
 
 # Connecting must be quick, but a download sends progress lines for minutes: no read limit.
@@ -50,7 +51,10 @@ def setup_model(
         with httpx2.Client(
             base_url=ollama_url, timeout=SETUP_TIMEOUT, transport=transport
         ) as client:
-            if client.post("/api/show", json={"model": model}).status_code == 404:
+            shown = client.post("/api/show", json={"model": model})
+            if shown.status_code not in (200, 404):  # 200 installed, 404 not yet
+                return unexpected_answer(shown)
+            if shown.status_code == 404:
                 report(f"Downloading {model}...")
                 error = _pull(client, model, report)
                 if error:
@@ -90,7 +94,12 @@ def _pull(client: httpx2.Client, model: str, report: Report) -> str | None:
         for line in response.iter_lines():
             if not line.strip():
                 continue
-            update = json.loads(line)
+            try:
+                update = json.loads(line)
+            except ValueError:  # e.g. an error page instead of progress lines
+                update = None
+            if not isinstance(update, dict):
+                return f"it answered {response.status_code} with {line.strip()[:200]!r}"
             if "error" in update:
                 return update["error"]
             status = update.get("status", "")

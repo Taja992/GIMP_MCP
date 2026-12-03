@@ -46,8 +46,9 @@ def test_every_error_type_is_explained():
     for path in SERVER_FILES:
         used |= error_types_in(path.read_text(encoding="utf-8"))
     # Carriers, never a reply type: CommandError holds a type, BridgeError is the base of
-    # the three Bridge*Error classes, PreviewError holds a finished error reply.
-    used -= {"CommandError", "BridgeError", "PreviewError"}
+    # the three Bridge*Error classes, PreviewError holds a finished error reply, and
+    # ImageTooLargeError (imaging.py) becomes a PreviewFailed reply in look.in_worker.
+    used -= {"CommandError", "BridgeError", "PreviewError", "ImageTooLargeError"}
 
     assert used - documented_types() == set()
 

@@ -389,6 +389,21 @@ async def test_file_that_is_not_an_image_is_a_clear_error(call_tool: ToolCaller,
     assert not junk.exists()  # cleaned up even though it failed
 
 
+async def test_image_too_large_for_pillow_is_a_clear_error(
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch
+):
+    # Pillow refuses images over ~179 million pixels with an error that isn't an OSError:
+    # it once got past us as a raw SDK error. A lowered limit makes a small PNG "huge".
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+    path = write_temp_png((10, 10))
+    result, _ = await call_tool("get_preview", {}, reply=exporting(path, (10, 10)))
+
+    error = json_text_of(result)["error"]
+    assert error["type"] == "PreviewFailed"
+    assert "too many to preview" in error["message"]
+    assert "gimp-image-scale" in error["hint"]
+
+
 async def test_out_of_range_max_size_is_rejected(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"max_size": 10_000})
 

@@ -55,7 +55,7 @@ class Round:
     note: str  # the drawing model's one-line note
     verdict: Verdict | None  # None: nothing was judged (see not_judged)
     seconds: float
-    image_id: int | None = None  # the image the judge looked at
+    image_id: int | None = None  # the image the judge looked at this round (None: no picture)
     not_judged: str = NO_PICTURE  # why there's no verdict: no picture, or a cut-off answer
 
     @property
@@ -122,15 +122,17 @@ async def run_loop(
         own_layers = await own_layers_after_drawing(server, protected)
         preview = await take_preview(server)
         verdict, not_judged = None, NO_PICTURE
+        judged_id = None  # this round's picture only: no picture, no image judged
         if preview is not None:
-            picture, image_id = preview
+            picture, judged_id = preview
+            image_id = judged_id
             report("  judging...")
             try:
                 verdict = await judge_picture(request, picture, judge_model or model, thinking)
             except VerdictCutOffError as error:  # not fatal: the next round is judged again
                 not_judged = str(error)
         seconds = time.perf_counter() - started
-        done = Round(number, note, verdict, seconds, image_id, not_judged)
+        done = Round(number, note, verdict, seconds, judged_id, not_judged)
         rounds.append(done)
         log_round(done, request, max_rounds)
         report_verdict(done, report)

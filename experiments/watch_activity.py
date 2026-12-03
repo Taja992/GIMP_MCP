@@ -2,7 +2,7 @@ r"""Watch the MCP server's activity log live: one line per tool call or gimp-age
 
 Run it in a second terminal while an LLM app uses GIMP:
 
-    uv run python experiments/watch_activity.py             # the default log file
+    uv run python experiments/watch_activity.py             # the server's log file (setting)
     uv run python experiments/watch_activity.py --all       # show earlier calls first
     uv run python experiments/watch_activity.py C:\path\activity.jsonl
 
@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from gimp_mcp.config import default_log_path
+from gimp_mcp.config import ACTIVITY_LOG_SETTING, log_path_from_env
 
 POLL_SECONDS = 0.5
 
@@ -66,7 +66,10 @@ def read_new_lines(path: Path, position: int) -> tuple[list[str], int]:
 def main() -> None:
     """Print events as they arrive."""
     args = [a for a in sys.argv[1:] if a != "--all"]
-    path = Path(args[0]) if args else default_log_path()
+    path = Path(args[0]) if args else log_path_from_env()  # the same file the server writes
+    if path is None:
+        print(f"The activity log is off ({ACTIVITY_LOG_SETTING}=off): nothing to watch.")
+        return
     show_all = "--all" in sys.argv
     position = 0 if show_all or not path.exists() else path.stat().st_size
 

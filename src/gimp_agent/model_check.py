@@ -74,6 +74,14 @@ def cant_reach(ollama_url: str) -> ModelCheck:
     )
 
 
+def unexpected_answer(response: httpx2.Response) -> ModelCheck:
+    """The answer when Ollama replies with something other than "found" or "not found"."""
+    return ModelCheck(
+        ok=False,
+        message=f"Ollama answered {response.status_code}: {response.text.strip()}",
+    )
+
+
 def check_model(
     model: str,
     ollama_url: str,
@@ -104,10 +112,7 @@ def check_model(
             f"(it downloads {model} first if needed).",
         )
     if response.status_code != 200:
-        return ModelCheck(
-            ok=False,
-            message=f"Ollama answered {response.status_code}: {response.text.strip()}",
-        )
+        return unexpected_answer(response)
 
     capabilities = response.json().get("capabilities") or []
     missing = [why for name, why in needs.items() if name not in capabilities]

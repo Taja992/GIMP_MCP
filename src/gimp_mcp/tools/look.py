@@ -24,7 +24,13 @@ from gimp_mcp.app import (
     server,
 )
 from gimp_mcp.guidance import auto_preview_text, checklist_text, texture_check_text
-from gimp_mcp.imaging import Comparison, Panel, make_comparison, make_preview
+from gimp_mcp.imaging import (
+    Comparison,
+    ImageTooLargeError,
+    Panel,
+    make_comparison,
+    make_preview,
+)
 
 
 def auto_preview_size(preview_size: int) -> int:
@@ -99,6 +105,15 @@ async def in_worker(make: Callable[..., Result], *args: object) -> Result:
     """
     try:
         return await asyncio.to_thread(make, *args)
+    except ImageTooLargeError as error:
+        raise PreviewError(
+            error_result(
+                "PreviewFailed",
+                str(error),
+                "Scale the image down first (call_procedure gimp-image-scale with a smaller "
+                "new-width and new-height), then look again.",
+            )
+        ) from error
     except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
         raise PreviewError(
             error_result(

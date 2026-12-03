@@ -1,5 +1,6 @@
 """gimp-agent --setup against a fake Ollama: download if needed, make the -16k copy."""
 
+import httpx2
 from fake_ollama import VISION_MODEL, FakeOllama, unreachable
 
 from gimp_agent.model_check import CONTEXT_TOKENS
@@ -52,6 +53,29 @@ def test_unknown_model_gives_ollamas_error_and_makes_no_copy():
     assert not result.ok
     assert "couldn't download no-such-model:1b" in result.message
     assert "file does not exist" in result.message
+    assert "/api/create" not in paths
+
+
+def test_a_sick_ollama_is_not_taken_for_an_installed_model():
+    # Only 404 used to mean "not installed": a 500 skipped the download and failed later.
+    ollama = FakeOllama(broken={"/api/show": httpx2.Response(500, text="model store busy")})
+    result, _, paths = run_setup(ollama)
+
+    assert not result.ok
+    assert result.message == "Ollama answered 500: model store busy"
+    assert paths == ["/api/show"]  # no download, no copy
+
+
+def test_a_download_reply_that_isnt_json_is_a_clear_error():
+    # A line that isn't JSON (an error page) used to crash --setup with a traceback.
+    error_page = httpx2.Response(500, text="Internal Server Error")
+    ollama = FakeOllama(downloadable={MODEL: VISION_MODEL}, broken={"/api/pull": error_page})
+    result, _, paths = run_setup(ollama)
+
+    assert not result.ok
+    assert f"couldn't download {MODEL}: it answered 500 with 'Internal Server Error'" in (
+        result.message
+    )
     assert "/api/create" not in paths
 
 

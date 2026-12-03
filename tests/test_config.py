@@ -114,6 +114,33 @@ def test_the_guards_see_the_mistakes_they_guard_against():
     assert not reads_environment(ast.parse("import os\nos.getpid()\n"))
 
 
+def uses_default_log_path(tree: ast.AST) -> bool:
+    """True if the code names default_log_path (a call or an import)."""
+    return any(
+        (isinstance(node, ast.Name) and node.id == "default_log_path")
+        or (isinstance(node, ast.alias) and node.name == "default_log_path")
+        for node in ast.walk(tree)
+    )
+
+
+def test_the_log_path_comes_from_the_setting_reader():
+    # watch_activity.py once watched default_log_path() and ignored GIMP_MCP_ACTIVITY_LOG,
+    # so with the log moved it showed nothing. default_log_path is the reader's fallback:
+    # code elsewhere asks log_path_from_env(), which also knows "off".
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in code_files()
+        if uses_default_log_path(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    assert offenders == [], "use gimp_mcp.config.log_path_from_env()"
+
+
+def test_log_path_guard_fires():
+    old = "from gimp_mcp.config import default_log_path\npath = default_log_path()\n"
+    assert uses_default_log_path(ast.parse(old))
+    assert not uses_default_log_path(ast.parse("path = log_path_from_env()\n"))
+
+
 # --- on/off switches ---
 
 
