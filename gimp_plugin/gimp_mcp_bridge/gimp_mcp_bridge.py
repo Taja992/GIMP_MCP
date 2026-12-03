@@ -41,7 +41,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 6  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 7  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -116,9 +116,14 @@ class InvalidColorError(ValueError):
     """Model code asked for a color that isn't hex."""
 
 
+def is_hex_color(value: object) -> bool:
+    """True for hex colors: '#rgb', '#rrggbb' or '#rrggbbaa'."""
+    return isinstance(value, str) and bool(HEX_COLOR.fullmatch(value))
+
+
 def is_allowed_color(value: object) -> bool:
-    """True for the colors we accept anywhere: hex ('#rgb', '#rrggbb', '#rrggbbaa') or 'transparent'."""
-    return isinstance(value, str) and (bool(HEX_COLOR.fullmatch(value)) or value == "transparent")
+    """True for the colors Gegl.Color.new may take: hex or 'transparent'."""
+    return is_hex_color(value) or value == "transparent"
 
 
 def checked_color_new(value: object) -> Gegl.Color:
@@ -293,6 +298,20 @@ def require_size(value: object, name: str) -> int:
     return size
 
 
+@contextlib.contextmanager
+def user_context_kept() -> Generator[None]:
+    """Change GIMP's colors, brush and line settings freely; the user's come back after.
+
+    context_push saves them and context_pop restores them (verified), like a C#
+    `using` block whose Dispose puts the old values back.
+    """
+    Gimp.context_push()
+    try:
+        yield
+    finally:
+        Gimp.context_pop()
+
+
 def handle_create_canvas(args: JsonDict) -> JsonDict:
     """Make a new image with one "Background" layer filled with a color, and show it.
 
@@ -326,12 +345,9 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
         if transparent:
             layer.fill(Gimp.FillType.TRANSPARENT)
         else:
-            Gimp.context_push()  # saves the user's colors; context_pop puts them back
-            try:
+            with user_context_kept():
                 Gimp.context_set_foreground(Gegl.Color.new(background))
                 layer.fill(Gimp.FillType.FOREGROUND)
-            finally:
-                Gimp.context_pop()
         image.undo_enable()
         image.clean_all()  # nothing to save yet, like a fresh File > New image
     except Exception:
@@ -350,6 +366,248 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
         "width": width,
         "height": height,
         "window": window,
+    }
+
+
+# ---------------------------------------------------------------- draw_shape
+
+BOX_SHAPES = ("rectangle", "ellipse")  # placed with x, y, width, height (top-left box)
+POINT_SHAPES = ("line", "polygon")  # placed with points
+BOX_KEYS = ("x", "y", "width", "height")
+MAX_STROKE_WIDTH = 500  # px (the server has the same limit)
+MAX_NAME_LENGTH = 100
+
+
+def optional_hex(args: JsonDict, name: str) -> str | None:
+    """args[name] if it's a hex color, None if it's left out; anything else is refused."""
+    value = args.get(name)
+    if value is None:
+        return None
+    if not is_hex_color(value):
+        raise CommandError(
+            "InvalidArgument",
+            f"'{name}' must be a hex color like '#ff0000', not {value!r}",
+            "Use '#rgb', '#rrggbb' or '#rrggbbaa'; color names are refused.",
+        )
+    return value
+
+
+def read_points(args: JsonDict, shape: str) -> list[float]:
+    """args["points"] ([[x, y], ...]) as GIMP's flat list [x1, y1, x2, y2, ...]."""
+    points = args.get("points")
+    minimum = 2 if shape == "line" else 3
+
+    def is_pair(point: object) -> bool:
+        return (
+            isinstance(point, list)
+            and len(point) == 2
+            and all(isinstance(v, int | float) and not isinstance(v, bool) for v in point)
+        )
+
+    if not isinstance(points, list) or len(points) < minimum or not all(map(is_pair, points)):
+        raise CommandError(
+            "InvalidArgument",
+            f"a {shape} needs 'points': a list of at least {minimum} [x, y] pairs",
+            'e.g. {"points": [[10, 10], [200, 10], [100, 150]]}',
+        )
+    return [float(v) for point in points for v in point]
+
+
+def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
+    """Check shape, colors and outline width; return them. Changes nothing in GIMP."""
+    shape = args.get("shape")
+    if shape not in BOX_SHAPES + POINT_SHAPES:
+        raise CommandError(
+            "InvalidArgument",
+            f"unknown shape {shape!r}",
+            f"Use one of: {', '.join(BOX_SHAPES + POINT_SHAPES)}.",
+        )
+    fill = optional_hex(args, "fill_color")
+    stroke = optional_hex(args, "stroke_color")
+    if shape == "line" and (stroke is None or fill is not None):
+        raise CommandError(
+            "InvalidArgument",
+            "a line needs 'stroke_color' and no 'fill_color'",
+            'e.g. {"shape": "line", "points": [[0, 0], [100, 50]], "stroke_color": "#000000"}',
+        )
+    if fill is None and stroke is None:
+        raise CommandError(
+            "InvalidArgument",
+            "give 'fill_color', 'stroke_color' (the outline) or both",
+            'e.g. {"fill_color": "#ffcc00", "stroke_color": "#000000"}',
+        )
+    width = require_int(args.get("stroke_width", 2), "stroke_width", example=2)
+    if not 1 <= width <= MAX_STROKE_WIDTH:
+        raise CommandError(
+            "InvalidArgument",
+            f"'stroke_width' must be from 1 to {MAX_STROKE_WIDTH} pixels, not {width}",
+            'e.g. {"stroke_width": 4}',
+        )
+    if shape in BOX_SHAPES:
+        wrong_keys = ["points"] if "points" in args else []
+    else:
+        wrong_keys = [key for key in BOX_KEYS if key in args]
+    if wrong_keys:  # e.g. points for an ellipse: say how this shape is placed
+        uses = "x, y, width, height" if shape in BOX_SHAPES else "points"
+        raise CommandError(
+            "InvalidArgument",
+            f"a {shape} is placed with {uses}, not {', '.join(wrong_keys)}",
+            "rectangle/ellipse: x, y, width, height; line/polygon: points.",
+        )
+    return shape, fill, stroke, width
+
+
+def shape_target(args: JsonDict) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
+    """The image to draw in, the layer to draw on (None = make a new one) and its name."""
+    name = args.get("name")
+    if name is not None and (not isinstance(name, str) or not 0 < len(name) <= MAX_NAME_LENGTH):
+        raise CommandError(
+            "InvalidArgument",
+            f"'name' must be text of 1 to {MAX_NAME_LENGTH} characters",
+            'e.g. {"name": "left eye"}',
+        )
+    layer_id = args.get("layer_id")
+    if layer_id is None:
+        return find_image(args), None, name or args["shape"]
+    if name is not None:
+        raise CommandError(
+            "InvalidArgument",
+            "'name' names a new layer, so it can't be used with 'layer_id'",
+            "Leave out layer_id to draw on a new layer with this name.",
+        )
+    layer = find_layer(layer_id)
+    if layer.is_group():
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer_id} is a layer group, which can't be painted on",
+            "Use the id of one of its layers (see get_image_state), or leave out layer_id.",
+        )
+    return layer.get_image(), layer, layer.get_name()
+
+
+@contextlib.contextmanager
+def selection_kept(image: Gimp.Image) -> Generator[None]:
+    """Use selections freely inside; the user's selection (or none) comes back after."""
+    saved = None if Gimp.Selection.is_empty(image) else Gimp.Selection.save(image)
+    try:
+        yield
+    finally:
+        if saved is None:
+            Gimp.Selection.none(image)
+        else:
+            image.select_item(Gimp.ChannelOps.REPLACE, saved)
+            image.remove_channel(saved)  # Selection.save left it in the Channels panel
+
+
+def paint(layer: Gimp.Layer, color: str, stroke: bool) -> None:
+    """Fill (or outline, if `stroke`) the current selection on `layer` in `color`."""
+    Gimp.context_set_foreground(Gegl.Color.new(color))
+    if stroke:
+        layer.edit_stroke_selection()
+    else:
+        layer.edit_fill(Gimp.FillType.FOREGROUND)
+
+
+def draw_box_shape(
+    layer: Gimp.Layer,
+    shape: str,
+    box: tuple[int, int, int, int],
+    fill: str | None,
+    stroke: str | None,
+    width: int,
+) -> None:
+    """A rectangle or ellipse filling the box; its outline stays inside the box."""
+    image = layer.get_image()
+    select = image.select_rectangle if shape == "rectangle" else image.select_ellipse
+    x, y, w, h = box
+    if fill is not None:
+        select(Gimp.ChannelOps.REPLACE, x, y, w, h)
+        paint(layer, fill, stroke=False)
+    if stroke is not None:
+        if width * 2 >= min(w, h):  # the outline covers the whole shape
+            select(Gimp.ChannelOps.REPLACE, x, y, w, h)
+            paint(layer, stroke, stroke=False)
+        else:  # GIMP centers the outline on the edge, so move the edge in by half
+            half = width / 2
+            select(Gimp.ChannelOps.REPLACE, x + half, y + half, w - width, h - width)
+            paint(layer, stroke, stroke=True)
+
+
+def draw_point_shape(
+    layer: Gimp.Layer, shape: str, points: list[float], fill: str | None, stroke: str | None
+) -> None:
+    """A line through the points, or a polygon (closed); outlines are centered on them."""
+    image = layer.get_image()
+    if fill is not None:  # polygons only (read_shape_args refuses a filled line)
+        image.select_polygon(Gimp.ChannelOps.REPLACE, points)
+        paint(layer, fill, stroke=False)
+    if stroke is not None:
+        Gimp.Selection.none(image)  # a selection would clip the stroke
+        path = Gimp.Path.new(image, shape)
+        image.insert_path(path, None, 0)
+        try:
+            # A BEZIER stroke takes 3 control points per anchor; all three the same
+            # point gives straight segments.
+            anchors = [v for i in range(0, len(points), 2) for v in points[i : i + 2] * 3]
+            path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, anchors, shape == "polygon")
+            Gimp.context_set_foreground(Gegl.Color.new(stroke))
+            layer.edit_stroke_item(path)
+        finally:
+            image.remove_path(path)
+
+
+def handle_draw_shape(args: JsonDict) -> JsonDict:
+    """Draw a rectangle, ellipse, line or polygon on a new layer (or on layer_id).
+
+    One undo step. The user's colors, line settings and selection are kept.
+    """
+    shape, fill, stroke, width = read_shape_args(args)
+    if shape in BOX_SHAPES:
+        x, y = (require_int(args.get(k), k, example=10) for k in ("x", "y"))
+        box = (
+            x,
+            y,
+            require_size(args.get("width"), "width"),
+            require_size(args.get("height"), "height"),
+        )
+        points: list[float] = []
+    else:
+        points = read_points(args, shape)
+        xs, ys = points[0::2], points[1::2]
+        box = (round(min(xs)), round(min(ys)), round(max(xs) - min(xs)), round(max(ys) - min(ys)))
+    image, layer, name = shape_target(args)
+
+    image.undo_group_start()  # everything below is one undo step
+    try:
+        if layer is None:  # a transparent canvas-sized layer on top (new layers start empty)
+            layer = Gimp.Layer.new(
+                image,
+                name,
+                image.get_width(),
+                image.get_height(),
+                Gimp.ImageType.RGBA_IMAGE,
+                100.0,
+                Gimp.LayerMode.NORMAL,
+            )
+            image.insert_layer(layer, None, 0)
+        with user_context_kept(), selection_kept(image):
+            Gimp.context_set_antialias(True)  # smooth edges (selections read it when made)
+            Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
+            Gimp.context_set_line_width(float(width))
+            Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)
+            if shape in BOX_SHAPES:
+                draw_box_shape(layer, shape, box, fill, stroke, width)
+            else:
+                draw_point_shape(layer, shape, points, fill, stroke)
+    finally:
+        image.undo_group_end()
+    Gimp.displays_flush()
+    return {
+        "image_id": image.get_id(),
+        "layer_id": layer.get_id(),
+        "layer_name": layer.get_name(),  # GIMP adds " #1" to a repeated name
+        "shape": shape,
+        "box": dict(zip(BOX_KEYS, box, strict=True)),
     }
 
 
@@ -422,6 +680,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "export_preview": handle_export_preview,
     "get_image_state": handle_get_image_state,
     "create_canvas": handle_create_canvas,
+    "draw_shape": handle_draw_shape,
 }
 
 

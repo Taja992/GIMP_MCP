@@ -45,6 +45,20 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
     for tool in tools:
         known.update(tool.input_schema.get("properties", {}))
 
-    for text in (instructions_text(3), checklist_text(3), auto_preview_text(1, 3)):
+    texts = [instructions_text(3), checklist_text(3)]
+    texts += [auto_preview_text(1, 3, newest=newest) for newest in (True, False)]
+    for text in texts:
         unknown = set(SNAKE_CASE_WORD.findall(text)) - known
         assert not unknown, f"guidance mentions names no tool has: {sorted(unknown)}"
+
+
+def test_picture_text_says_when_the_image_was_guessed():
+    guessed = auto_preview_text(4, 3, newest=True)  # execute_python: the newest image
+    known = auto_preview_text(4, 3, newest=False)  # draw_shape: the image it drew on
+
+    assert "image 4" in guessed
+    assert "image 4" in known
+    assert "newest" in guessed
+    assert "newest" not in known
+    assert checklist_text(3) in guessed
+    assert checklist_text(3) in known

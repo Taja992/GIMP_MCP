@@ -17,6 +17,7 @@ How each feature works, in plain words. One heading per feature.
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
 - [Makes a new image](#makes-a-new-image)
+- [Draws shapes](#draws-shapes)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -151,11 +152,22 @@ How each feature works, in plain words. One heading per feature.
 - Making it isn't an undo step and doesn't count as unsaved, just like File → New.
 - It always opens a window so you can watch; headless GIMP answers "no screen".
 
+## Draws shapes
+
+- `draw_shape` draws a rectangle, ellipse, line or polygon, filled and/or outlined, in hex colors.
+- Rectangles and ellipses use a box: x, y is the top-left corner, like every other tool.
+- Outlines stay inside the box; GIMP would otherwise center them on the edge.
+- Each shape gets its own new layer (named, e.g. "left eye"), so one part can be fixed alone.
+- `layer_id` draws on an existing layer instead, e.g. both eyes on one layer.
+- Your colors, brush settings and selection come back afterwards; one call is one undo step.
+- Lines and polygon outlines are drawn along a GIMP path through the points.
+- The reply has a small picture of the image it drew on.
+
 ## Checks its own work
 
 - Any normal request should loop: change the image, look, check, fix; no menu to pick.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
-- After `execute_python` runs, its reply includes a small (512 px) picture, so the model always sees its work.
+- After `execute_python` or `draw_shape`, the reply includes a small (512 px) picture, so the model sees its work.
 - That picture and every preview reply carry the checklist, since every app shows tool replies.
 - Checks: brief, layout, colors, edges, fit, PASS or FAIL each; fix only fails, stop at all PASS or the limit.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.

@@ -3,7 +3,7 @@
 No menu needed: the server sends these texts on its own. instructions_text() goes
 to the app when it connects (some apps put it in the model's background rules);
 checklist_text() rides along with every get_preview reply, and auto_preview_text()
-with the picture execute_python sends back after a run (every app shows tool replies).
+with the picture execute_python and draw_shape send back (every app shows tool replies).
 gimp-agent reuses CHECKS and the same round setting (config.max_rounds_from_env()),
 so both ways of looping check the same things. Plain text only: no settings, no MCP.
 """
@@ -35,16 +35,21 @@ def checklist_text(max_rounds: int) -> str:
     )
 
 
-def auto_preview_text(image_id: int, max_rounds: int) -> str:
-    """The "next" line for the picture execute_python sends back after a run.
+def auto_preview_text(image_id: int, max_rounds: int, *, newest: bool) -> str:
+    """The "next" line for the picture a tool sends back after changing an image.
 
-    The server can't tell which image the code changed, so it shows the newest one
-    and says so: the model can ask for the right image if it worked on another.
+    newest=True: execute_python can't tell which image the code changed, so it shows
+    the newest one and says so: the model can ask for the right image if it worked on
+    another. newest=False: the tool knows which image it changed (draw_shape).
     """
-    return (
-        f"The picture shows image {image_id}, the newest open image; if you changed "
-        "another image, call get_preview with its image_id. " + checklist_text(max_rounds)
-    )
+    if newest:
+        shows = (
+            f"The picture shows image {image_id}, the newest open image; if you changed "
+            "another image, call get_preview with its image_id. "
+        )
+    else:
+        shows = f"The picture shows image {image_id}, which you just changed. "
+    return shows + checklist_text(max_rounds)
 
 
 def instructions_text(max_rounds: int) -> str:
@@ -54,10 +59,12 @@ Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.
 
 Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 1. Call get_image_state to see the open images and layer ids.
-2. Make the change with execute_python. Colors are hex only, like \
-Gegl.Color.new("#ff8800"). Wrap each change in image.undo_group_start() and \
+2. Make the change: create_canvas for a new image, draw_shape for rectangles, \
+ellipses, lines and polygons (each on its own new layer, so one shape can be fixed \
+alone), execute_python for anything else. Colors are hex only, like "#ff8800". In \
+execute_python, wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush().
-3. Look at the picture execute_python sends back. For a bigger view or another \
+3. Look at the picture draw_shape or execute_python sends back. For a bigger view or another \
 image, call get_preview; judge the looks without the grid, and use grid=True only to \
 check or fix positions (its numbers are image pixels). layer_id shows one layer alone.
 4. Write PASS or FAIL with a short reason for each: {checks_text()}.

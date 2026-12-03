@@ -1,0 +1,95 @@
+"""Tools that paint on a layer (gimp_mcp/tools/draw.py): draw_shape.
+
+(tests/test_draw.py is gimp-agent's draw.py.)
+"""
+
+import pytest
+from helpers import ToolCaller, json_text_of
+from mcp.types import ImageContent
+from mock_bridge import DRAW_SHAPE_RESULT, JsonDict, error_reply, replying_to
+
+from gimp_mcp.app import MAX_ROUNDS
+from gimp_mcp.guidance import auto_preview_text
+
+pytestmark = pytest.mark.anyio
+
+ELLIPSE = {
+    "shape": "ellipse",
+    "x": 156,
+    "y": 156,
+    "width": 200,
+    "height": 200,
+    "fill_color": "#ffcc00",
+    "name": "face",
+}
+
+
+async def test_draw_shape_sends_only_what_was_given(call_tool: ToolCaller):
+    _, requests = await call_tool("draw_shape", ELLIPSE)
+
+    assert requests[0]["cmd"] == "draw_shape"
+    assert requests[0]["args"] == {**ELLIPSE, "stroke_width": 2}  # plus the default width
+
+
+async def test_draw_shape_sends_points_as_pairs(call_tool: ToolCaller):
+    line = {"shape": "line", "points": [[0, 0], [100, 50.5]], "stroke_color": "#000"}
+    _, requests = await call_tool("draw_shape", line)
+
+    assert requests[0]["args"]["points"] == [[0, 0], [100, 50.5]]
+
+
+async def test_draw_shape_shows_the_image_it_drew_on(call_tool: ToolCaller):
+    result, requests = await call_tool("draw_shape", ELLIPSE)
+
+    assert [request["cmd"] for request in requests] == ["draw_shape", "export_preview"]
+    assert requests[1]["args"] == {"image_id": DRAW_SHAPE_RESULT["image_id"]}  # not "newest"
+    assert isinstance(result.content[0], ImageContent)
+    info = json_text_of(result)
+    assert info["result"] == DRAW_SHAPE_RESULT
+    assert info["next"] == auto_preview_text(1, MAX_ROUNDS, newest=False)
+
+
+async def test_draw_shape_without_a_picture_is_still_ok(call_tool: ToolCaller):
+    async def export_fails(request: JsonDict) -> bytes:
+        return error_reply(request, {"type": "ExportFailed", "message": "could not write"})
+
+    result, _ = await call_tool(
+        "draw_shape", ELLIPSE, reply=replying_to("export_preview", export_fails)
+    )
+
+    info = json_text_of(result)
+    assert info["ok"] is True  # the shape was drawn; there's just no picture
+    assert info["no_preview"] == "could not write"
+
+
+async def test_draw_shape_passes_on_gimp_errors_without_a_picture(call_tool: ToolCaller):
+    error = {"type": "InvalidArgument", "message": "a line needs 'points'", "hint": "e.g."}
+
+    async def refuse(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    result, requests = await call_tool("draw_shape", ELLIPSE, reply=refuse)
+
+    assert [request["cmd"] for request in requests] == ["draw_shape"]  # no preview asked
+    assert json_text_of(result) == {"ok": False, "error": error}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"shape": "star"},
+        {"fill_color": "yellow"},
+        {"stroke_color": "#12345"},
+        {"stroke_width": 0},
+        {"stroke_width": 501},
+        {"width": 0},
+        {"name": ""},
+        {"shape": "polygon", "points": [[1, 2, 3], [4, 5], [6, 7]]},
+        {"shape": "line", "points": [[1, 2]]},
+    ],
+)
+async def test_draw_shape_refuses_bad_values_before_gimp(call_tool: ToolCaller, bad: JsonDict):
+    result, requests = await call_tool("draw_shape", {**ELLIPSE, **bad})
+
+    assert result.is_error  # rejected by the SDK's argument check before our code runs
+    assert requests == []  # nothing reached GIMP

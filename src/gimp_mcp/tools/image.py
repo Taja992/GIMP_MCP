@@ -5,11 +5,9 @@ from typing import Annotated
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, JsonDict, call_bridge, server
+from gimp_mcp.app import COLOR_OR_TRANSPARENT_PATTERN, AppContext, JsonDict, call_bridge, server
 
 MAX_CANVAS_SIZE = 8192  # px per side; 8K Blender textures fit (the bridge checks the same limit)
-# The colors the bridge accepts: "#rgb", "#rrggbb", "#rrggbbaa" or "transparent".
-COLOR_OR_TRANSPARENT = r"^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent)$"
 
 
 @server.tool()
@@ -20,7 +18,7 @@ async def create_canvas(
     background: Annotated[
         str,
         Field(
-            pattern=COLOR_OR_TRANSPARENT,
+            pattern=COLOR_OR_TRANSPARENT_PATTERN,
             description='Fill color as hex ("#ffffff") or "transparent".',
         ),
     ] = "#ffffff",

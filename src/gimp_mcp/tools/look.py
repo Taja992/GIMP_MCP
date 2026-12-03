@@ -14,7 +14,7 @@ from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
 from gimp_mcp.app import MAX_ROUNDS, AppContext, JsonDict, call_bridge, error_result, server
-from gimp_mcp.guidance import checklist_text
+from gimp_mcp.guidance import auto_preview_text, checklist_text
 from gimp_mcp.imaging import make_preview
 
 DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
@@ -94,6 +94,26 @@ async def render_preview(
     if preview.grid_step is not None:
         result["grid_step"] = preview.grid_step
     return RenderedPreview(preview.png, result)
+
+
+async def reply_with_picture(
+    ctx: Context[AppContext], reply: JsonDict, image_id: int | None
+) -> list[Image | str] | JsonDict:
+    """Send a successful change back with a small picture of the image, to check it.
+
+    Small models often skip get_preview and say "done" without looking; a picture in
+    the reply can't be skipped. image_id=None shows the newest image (execute_python
+    can't know which one its code changed); the "next" text says which image it is.
+    """
+    args = {} if image_id is None else {"image_id": image_id}
+    try:
+        preview = await render_preview(ctx, args, AUTO_PREVIEW_SIZE, grid=False)
+    except PreviewError as error:  # nothing to show (e.g. no image open): not an error
+        reply["no_preview"] = str(error)
+        return reply
+    reply["preview"] = preview.info
+    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS, newest=image_id is None)
+    return [Image(data=preview.png, format="png"), json.dumps(reply)]
 
 
 @server.tool()

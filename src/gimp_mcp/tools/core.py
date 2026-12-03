@@ -1,17 +1,15 @@
 """The basic tools: ping_gimp (is GIMP there?) and execute_python (run any code in GIMP)."""
 
-import json
 from importlib.metadata import version
 from typing import Annotated
 
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import MAX_ROUNDS, AppContext, JsonDict, call_bridge, error_result, server
+from gimp_mcp.app import AppContext, JsonDict, call_bridge, error_result, server
 from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, PROTOCOL_VERSION
 from gimp_mcp.config import ALLOW_PYTHON_SETTING
-from gimp_mcp.guidance import auto_preview_text
-from gimp_mcp.tools.look import AUTO_PREVIEW_SIZE, PreviewError, render_preview
+from gimp_mcp.tools.look import reply_with_picture
 
 SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed package
 
@@ -108,14 +106,5 @@ async def execute_python(
     if not reply["ok"]:
         return reply
 
-    # Show the result without being asked: small models often skip calling
-    # get_preview and say "done" without looking. Python can't know which image
-    # the code changed, so this is the newest one; the "next" text says so.
-    try:
-        preview = await render_preview(ctx, {}, AUTO_PREVIEW_SIZE, grid=False)
-    except PreviewError as error:  # nothing to show (e.g. no image open): not an error
-        reply["no_preview"] = str(error)
-        return reply
-    reply["preview"] = preview.info
-    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS)
-    return [Image(data=preview.png, format="png"), json.dumps(reply)]
+    # Python can't know which image the code changed, so show the newest one.
+    return await reply_with_picture(ctx, reply, image_id=None)

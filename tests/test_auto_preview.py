@@ -32,7 +32,7 @@ async def test_successful_run_comes_back_with_a_picture(call_tool: ToolCaller):
     assert info["result"] == {"output": "hi\n", "result": 42}  # the code's own reply is kept
     assert info["preview"]["image_id"] == 1
     assert info["preview"]["preview_width"] == PREVIEW_SIZE[0]  # 400 px: never enlarged
-    assert info["next"] == auto_preview_text(1, MAX_ROUNDS)
+    assert info["next"] == auto_preview_text(1, MAX_ROUNDS, newest=True)
 
 
 async def test_big_image_is_shrunk_to_the_small_size(call_tool: ToolCaller):

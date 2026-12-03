@@ -82,7 +82,9 @@ Shared:
 - [ ] `open_image`, `export_image`, `list_images`, `set_active_image`
 - [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
 - [ ] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color`
-- [ ] Draw: `fill` (fg/bg/pattern/color), `draw_shape`, `draw_gradient`, `stroke_path`
+- [x] Draw: `draw_shape` rectangle/ellipse/line/polygon (protocol 7; a new layer per shape, 512 px picture back; verified end to end against headless GIMP)
+- [ ] Draw: `draw_shape` curves (arc / smooth curve through points)
+- [ ] Draw: `fill` (fg/bg/pattern/color), `draw_gradient`, `stroke_path`
 - [ ] Text: `add_text` (font, size, color, alignment, box)
 - [ ] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas`
 - [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)

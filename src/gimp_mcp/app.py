@@ -30,6 +30,11 @@ from gimp_mcp.guidance import instructions_text
 
 JsonDict = dict[str, Any]
 
+# The colors tools take, as regex patterns for pydantic's Field(pattern=...); the
+# bridge checks the same rule again (HEX_COLOR in the plug-in).
+HEX_COLOR_PATTERN = r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"  # #rgb #rrggbb #rrggbbaa
+COLOR_OR_TRANSPARENT_PATTERN = r"^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent)$"
+
 # Read once at startup: the server instructions are fixed when `server` is created below.
 MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py
 

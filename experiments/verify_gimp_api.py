@@ -275,6 +275,77 @@ def check_new_canvas() -> str:
     return "color + transparent fills right; user's colors kept; clean, undo back on"
 
 
+def opaque_rows(layer: Gimp.Layer, x: int) -> list[int]:
+    """The y values in column x where the layer has any paint."""
+    return [y for y in range(layer.get_height()) if color_hex(layer.get_pixel(x, y))[6:] != "00"]
+
+
+def check_draw_shapes() -> str:
+    """What draw_shape does: new layers, outline inside the box, a path line, width in px.
+
+    The user's selection is saved first and must come back unchanged.
+    """
+    image = Gimp.Image.new(200, 100, Gimp.ImageBaseType.RGB)
+    try:
+        layers = []
+        for _ in range(2):
+            layer = Gimp.Layer.new(
+                image, "ellipse", 200, 100, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+            )
+            image.insert_layer(layer, None, 0)
+            layers.append(layer)
+        names = [layer.get_name() for layer in layers]
+        if names != ["ellipse", "ellipse #1"] or color_hex(layers[0].get_pixel(1, 1)) != "00000000":
+            raise RuntimeError(f"names {names} or new layer not empty")
+        shape, line = layers
+
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 5, 5, 10, 10)  # the user's selection
+        saved = Gimp.Selection.save(image)
+        Gimp.context_push()
+        try:
+            Gimp.context_set_antialias(True)
+            Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
+            Gimp.context_set_line_width(4.0)
+            Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)
+            Gimp.context_set_foreground(Gegl.Color.new("#ff0000"))
+            image.select_ellipse(Gimp.ChannelOps.REPLACE, 20, 10, 60, 60)
+            shape.edit_fill(Gimp.FillType.FOREGROUND)
+            Gimp.context_set_foreground(Gegl.Color.new("#0000ff"))
+            image.select_ellipse(Gimp.ChannelOps.REPLACE, 22, 12, 56, 56)  # inset by width / 2
+            shape.edit_stroke_selection()
+            rows = opaque_rows(shape, 50)
+            if (rows[0], rows[-1]) != (10, 69) or color_hex(shape.get_pixel(50, 40)) != "ff0000ff":
+                raise RuntimeError(f"ellipse spans rows {rows[0]}-{rows[-1]}, not 10-69")
+
+            image.select_polygon(Gimp.ChannelOps.REPLACE, [120.0, 10.0, 190.0, 10.0, 155.0, 80.0])
+            if tuple(Gimp.Selection.bounds(image)) != (True, True, 120, 10, 190, 80):
+                raise RuntimeError(f"polygon bounds {tuple(Gimp.Selection.bounds(image))}")
+
+            Gimp.Selection.none(image)  # a path stroke ignores the selection only if none
+            path = Gimp.Path.new(image, "line")
+            image.insert_path(path, None, 0)
+            points = [10.0, 50.0, 190.0, 50.0]
+            anchors = [
+                v for x, y in zip(points[::2], points[1::2], strict=True) for v in (x, y) * 3
+            ]
+            path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, anchors, False)
+            line.edit_stroke_item(path)
+            image.remove_path(path)
+            if opaque_rows(line, 100) != [48, 49, 50, 51]:
+                raise RuntimeError(f"4 px line covers rows {opaque_rows(line, 100)}")
+        finally:
+            Gimp.context_pop()
+        image.select_item(Gimp.ChannelOps.REPLACE, saved)
+        image.remove_channel(saved)
+        if tuple(Gimp.Selection.bounds(image)) != (True, True, 5, 5, 15, 15):
+            raise RuntimeError("the user's selection was not restored")
+        if image.get_channels():
+            raise RuntimeError("the saved selection channel was left behind")
+    finally:
+        image.delete()
+    return "names get #1; outline inside the box; 4 px line = 4 rows; selection restored"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -316,6 +387,7 @@ def main() -> None:
         ("Image state calls", check_image_state_calls),
         ("One layer alone", check_layer_alone),
         ("New canvas", check_new_canvas),
+        ("Draw shapes", check_draw_shapes),
     ]
     results = [run_check(name, check) for name, check in checks]
 

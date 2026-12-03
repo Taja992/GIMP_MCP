@@ -123,6 +123,16 @@ def create_canvas_result(args: JsonDict) -> JsonDict:
     }
 
 
+# What the real bridge returns for draw_shape (same fields as on GIMP 3.2.6): a 200 px ellipse.
+DRAW_SHAPE_RESULT: JsonDict = {
+    "image_id": 1,
+    "layer_id": 5,
+    "layer_name": "face",
+    "shape": "ellipse",
+    "box": {"x": 156, "y": 156, "width": 200, "height": 200},
+}
+
+
 def ok_reply(request: JsonDict, result: JsonDict) -> bytes:
     """The reply line for a command that worked, answering `request`."""
     return json.dumps({"id": request["id"], "ok": True, "result": result}).encode()
@@ -148,6 +158,8 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, IMAGE_STATE_RESULT)
     if request["cmd"] == "create_canvas":
         return ok_reply(request, create_canvas_result(request["args"]))
+    if request["cmd"] == "draw_shape":
+        return ok_reply(request, DRAW_SHAPE_RESULT)
     error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
     return error_reply(request, error)
 

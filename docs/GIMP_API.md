@@ -151,6 +151,31 @@ image.clean_all()  # not marked as unsaved, like File > New
 - `layer.get_pixel(x, y)` returns a `Gegl.Color`; a TRANSPARENT fill reads back as `00000000`.
 - After `undo_enable()` + `clean_all()`: `image.undo_is_enabled()` is True, `image.is_dirty()` False.
 
+## Shapes (what `draw_shape` does)
+
+Verified on 3.2.6 (`check_draw_shapes` in `verify_gimp_api.py`, and end to end through the bridge):
+
+```python
+Gimp.context_push()
+Gimp.context_set_antialias(True)  # read when a selection is made: set it first
+Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
+Gimp.context_set_line_width(4.0)
+Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)  # or PAINT_METHOD (a brush)
+image.select_ellipse(Gimp.ChannelOps.REPLACE, x, y, w, h)  # floats allowed
+layer.edit_fill(Gimp.FillType.FOREGROUND)
+layer.edit_stroke_selection()  # outline CENTERED on the selection edge
+image.select_polygon(Gimp.ChannelOps.REPLACE, [x1, y1, x2, y2, x3, y3])  # flat list
+Gimp.context_pop()
+```
+
+- An outline is centered on the edge: to keep it inside an `x, y, w, h` box, select the box inset by `width / 2`. A 4 px outline of a 60 px tall ellipse then spans exactly rows y..y+59.
+- Line width with unit pixel: a 4 px line covers exactly 4 rows.
+- Lines through points: `path = Gimp.Path.new(image, name)`, `image.insert_path(path, None, 0)`, `path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, control_points, closed)`, `layer.edit_stroke_item(path)`, `image.remove_path(path)`. BEZIER takes **3 control points per anchor** (handle, anchor, handle) as one flat list; repeating the anchor three times gives straight segments. `BEZIER` is the only `PathStrokeType`.
+- Clear the selection before `edit_stroke_item`: strokes and fills are clipped to an existing selection.
+- Keep the user's selection: `saved = Gimp.Selection.save(image)` (a new channel; skip if `Gimp.Selection.is_empty(image)`), afterwards `image.select_item(Gimp.ChannelOps.REPLACE, saved)` and `image.remove_channel(saved)`, or `Gimp.Selection.none(image)` if there was none.
+- A new RGBA layer starts fully transparent (`00000000`); no fill needed.
+- Repeated layer names get " #1", " #2" added by GIMP (`"ellipse"` → `"ellipse #1"`).
+
 ## Reading image state
 
 Verified on 3.2.6 (used by `get_image_state`):
