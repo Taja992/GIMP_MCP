@@ -112,6 +112,17 @@ IMAGE_STATE_RESULT: JsonDict = {
 }
 
 
+def create_canvas_result(args: JsonDict) -> JsonDict:
+    """What the real bridge returns for create_canvas in a GIMP with a screen."""
+    return {
+        "image_id": 1,
+        "layer_id": 2,
+        "width": args["width"],
+        "height": args["height"],
+        "window": "opened",
+    }
+
+
 def ok_reply(request: JsonDict, result: JsonDict) -> bytes:
     """The reply line for a command that worked, answering `request`."""
     return json.dumps({"id": request["id"], "ok": True, "result": result}).encode()
@@ -135,6 +146,8 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, result)
     if request["cmd"] == "get_image_state":
         return ok_reply(request, IMAGE_STATE_RESULT)
+    if request["cmd"] == "create_canvas":
+        return ok_reply(request, create_canvas_result(request["args"]))
     error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
     return error_reply(request, error)
 

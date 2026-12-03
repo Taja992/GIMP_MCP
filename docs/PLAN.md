@@ -78,7 +78,8 @@ No new features; same behavior, same test names (compared before and after each 
 - [x] Tools split into `src/gimp_mcp/tools/<area>.py`, shared parts in `app.py`, `server.py` = entry point (guards: every tool file registered, nothing imports `gimp_mcp.server`)
 
 Shared:
-- [ ] `create_canvas`, `open_image`, `export_image`, `list_images`, `set_active_image`
+- [x] `create_canvas` (protocol 6; hex or transparent background, opens a window; verified end to end against headless GIMP)
+- [ ] `open_image`, `export_image`, `list_images`, `set_active_image`
 - [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
 - [ ] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color`
 - [ ] Draw: `fill` (fg/bg/pattern/color), `draw_shape`, `draw_gradient`, `stroke_path`

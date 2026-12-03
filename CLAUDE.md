@@ -25,7 +25,7 @@ The owner is **learning** while building this. Understanding matters as much as 
 **Phase 1 done (2026-11-12):** Claude Desktop drew in GIMP from a prompt. What exists:
 
 - **Bridge plug-in** (`gimp_plugin/gimp_mcp_bridge/`): Start Bridge + Toggle Bridge Autostart menu items (Filters → Development → MCP, usable with no image open); hidden `PERSISTENT` autostart procedure (off by default, setting in `gimp_mcp_bridge.json` in GIMP's settings folder). Commands: `ping` (reports `bridge_version` + `protocol_version`), `stop`, `execute_python`. Typed errors via `CommandError`.
-- **Server** (`src/gimp_mcp/`): mcp 2.x `MCPServer` (FastMCP's new name); lifespan creates the `BridgeClient`, tools get it via `ctx: Context[AppContext]`. Tools: `ping_gimp` (adds `warning`/`note` on plug-in version mismatch), `execute_python` (off via `GIMP_MCP_ALLOW_PYTHON`), plus Phase 2's `get_preview` and `get_image_state`; server instructions carry the change-look-fix routine (`guidance.py`). Settings are env vars set by the client; the server never reads `.env` (that's gimp-agent's).
+- **Server** (`src/gimp_mcp/`): mcp 2.x `MCPServer` (FastMCP's new name); lifespan creates the `BridgeClient`, tools get it via `ctx: Context[AppContext]`. Tools: `ping_gimp` (adds `warning`/`note` on plug-in version mismatch), `execute_python` (off via `GIMP_MCP_ALLOW_PYTHON`), plus Phase 2's `get_preview` and `get_image_state`, and Phase 3's `create_canvas`; server instructions carry the change-look-fix routine (`guidance.py`). Settings are env vars set by the client; the server never reads `.env` (that's gimp-agent's).
 - **Clients:** Claude Desktop 5.x via `manifest.json` (MCP Bundle 0.4, `uv` type, installed with "Install unpacked extension"); config-file apps (LM Studio) via `examples/mcp_config.json`. Server is client-agnostic; HTTP transport for network clients is planned (PLAN Phase 5).
 - **Tests** (90): anyio pytest plugin, in-memory `Client(server)` against `tests/mock_bridge.py`; `test_versions.py` / `test_manifest.py` keep versions and the manifest in sync.
 
@@ -76,7 +76,9 @@ The owner is **learning** while building this. Understanding matters as much as 
 
 Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/ellipse/line/polygon) → `draw_shape` arcs/curves (GIMP paths, verify first) → `fill`/selections → `add_text` → layers → `open_image`/`export_image` → transform/adjust/filters → textures and logo extras; giving gimp-agent the new tools is its own step after the curves. Ask about dropping `list_images` (covered by `get_image_state`) and `set_active_image` when we get there.
 
-**Next:** Phase 3 step 2, `create_canvas` (first tool that changes the image: undo group, returned ids, window or not). See [docs/PLAN.md](docs/PLAN.md). Small open item: a Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP).
+**Step 35 (`create_canvas`) done (2026-12-03, protocol 6):** first tool that changes GIMP, in `tools/image.py`. `width`/`height` required (1–8192), `background` hex or `"transparent"` (default `#ffffff`), checked by the server (pydantic `pattern`/`ge`/`le`, refused before GIMP) and again by the bridge (`require_size`, `is_allowed_color`, shared with the hex-only `Gegl.Color.new` swap). Bridge: undo off during setup + `clean_all()` (like File → New), fill inside `context_push`/`context_pop` (user's colors untouched), always opens a window (`"window": "opened"` or `"no screen"`), deletes a half-made image on error. No automatic preview. Verified: `verify_gimp_api.py` check "New canvas" (11/11) and end to end through the server on 10009 (exact orange pixels, transparent checkerboard, fg unchanged, not dirty, bridge refuses bad values itself). 212 tests.
+
+**Next:** step 36, `draw_shape` with rect / ellipse / line / polygon (fill and/or outline, hex colors). The hex pattern then moves from `tools/image.py` to `app.py` (two users). See [docs/PLAN.md](docs/PLAN.md). Small open item: a Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP).
 
 ## Links
 
@@ -152,7 +154,7 @@ Server, `src/gimp_mcp/` (no PydanticAI, no `.env`):
 - `config.py`: every `GIMP_MCP_*` setting and its default; the **only** server file that reads the environment.
 - `bridge_client.py`: TCP to the bridge, `PROTOCOL_VERSION`, typed `BridgeError`s. Gets its port passed in.
 - `app.py`: what every tool shares: the `server` object, the lifespan (reads settings per connection), `AppContext`, `call_bridge`, `error_result`, `MAX_ROUNDS`.
-- `tools/<area>.py`: the tools, one file per area: `core.py` (`ping_gimp`, `execute_python`), `look.py` (`get_preview`, `get_image_state`, `render_preview`). Import shared parts from `app`, **never** from `gimp_mcp.server` (guard in `test_server.py`).
+- `tools/<area>.py`: the tools, one file per area: `core.py` (`ping_gimp`, `execute_python`), `look.py` (`get_preview`, `get_image_state`, `render_preview`), `image.py` (whole images: `create_canvas`). Import shared parts from `app`, **never** from `gimp_mcp.server` (guard in `test_server.py`).
 - `server.py`: the entry point only: imports every tool file (`TOOL_MODULES`, guard checks none is missing) and runs the server.
 - `imaging.py` (Pillow: shrink, checkerboard, grid), `guidance.py` (the checks and texts only), `activity.py` (the log middleware, `new_event`, `append_event`).
 

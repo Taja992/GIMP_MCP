@@ -120,6 +120,37 @@ copy.set_mode(Gimp.LayerMode.NORMAL)
 - The copy keeps the source's visibility, opacity and mode, hence the three setters.
 - A layer made with `new_from_drawable` but **never inserted** leaks: GIMP prints `gegl_tile_cache_destroy: runtime check failed` at quit.
 
+## New image (what `create_canvas` does)
+
+Verified on 3.2.6 (`check_new_canvas` in `verify_gimp_api.py`, and end to end through the bridge):
+
+```python
+image = Gimp.Image.new(w, h, Gimp.ImageBaseType.RGB)
+image.undo_disable()  # setup isn't an undo step
+layer = Gimp.Layer.new(
+    image,
+    "Background",
+    w,
+    h,
+    Gimp.ImageType.RGB_IMAGE,  # RGBA_IMAGE for transparent
+    100.0,
+    Gimp.LayerMode.NORMAL,
+)
+image.insert_layer(layer, None, 0)
+Gimp.context_push()  # save the user's context (colors, brush...)
+try:
+    Gimp.context_set_foreground(Gegl.Color.new("#ff8000"))
+    layer.fill(Gimp.FillType.FOREGROUND)  # Gimp.FillType.TRANSPARENT for an RGBA layer
+finally:
+    Gimp.context_pop()  # the user's foreground is back
+image.undo_enable()
+image.clean_all()  # not marked as unsaved, like File > New
+```
+
+- `context_push`/`context_pop` really restores the foreground color (checked after the fill).
+- `layer.get_pixel(x, y)` returns a `Gegl.Color`; a TRANSPARENT fill reads back as `00000000`.
+- After `undo_enable()` + `clean_all()`: `image.undo_is_enabled()` is True, `image.is_dirty()` False.
+
 ## Reading image state
 
 Verified on 3.2.6 (used by `get_image_state`):

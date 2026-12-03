@@ -41,7 +41,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 5  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 6  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -116,9 +116,14 @@ class InvalidColorError(ValueError):
     """Model code asked for a color that isn't hex."""
 
 
+def is_allowed_color(value: object) -> bool:
+    """True for the colors we accept anywhere: hex ('#rgb', '#rrggbb', '#rrggbbaa') or 'transparent'."""
+    return isinstance(value, str) and (bool(HEX_COLOR.fullmatch(value)) or value == "transparent")
+
+
 def checked_color_new(value: object) -> Gegl.Color:
     """Gegl.Color.new that refuses anything but hex (or "transparent")."""
-    if isinstance(value, str) and (HEX_COLOR.fullmatch(value) or value == "transparent"):
+    if is_allowed_color(value):
         return ORIGINAL_COLOR_NEW(value)
     raise InvalidColorError(
         f"Gegl.Color.new({value!r}): colors must be hex, like '#ffa500' for orange "
@@ -271,6 +276,83 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
     return result
 
 
+MAX_CANVAS_SIZE = (
+    8192  # px per side; big enough for 8K Blender textures (server has the same limit)
+)
+
+
+def require_size(value: object, name: str) -> int:
+    """Return `value` if it's a whole number from 1 to MAX_CANVAS_SIZE, else raise InvalidArgument."""
+    size = require_int(value, name, example=512)
+    if not 1 <= size <= MAX_CANVAS_SIZE:
+        raise CommandError(
+            "InvalidArgument",
+            f"'{name}' must be from 1 to {MAX_CANVAS_SIZE} pixels, not {size}",
+            f'e.g. {{"{name}": 512}}',
+        )
+    return size
+
+
+def handle_create_canvas(args: JsonDict) -> JsonDict:
+    """Make a new image with one "Background" layer filled with a color, and show it.
+
+    Setting up a new image isn't an undo step (like File > New), and the user's
+    foreground color is left as it was.
+    """
+    width = require_size(args.get("width"), "width")
+    height = require_size(args.get("height"), "height")
+    background = args.get("background", "#ffffff")
+    if not is_allowed_color(background):
+        raise CommandError(
+            "InvalidArgument",
+            f"'background' must be a hex color or 'transparent', not {background!r}",
+            'e.g. {"background": "#ffffff"} ("#rgb", "#rrggbb", "#rrggbbaa" or "transparent")',
+        )
+
+    transparent = background == "transparent"
+    image = Gimp.Image.new(width, height, Gimp.ImageBaseType.RGB)
+    try:
+        image.undo_disable()  # the setup below isn't something to undo
+        layer = Gimp.Layer.new(
+            image,
+            "Background",
+            width,
+            height,
+            Gimp.ImageType.RGBA_IMAGE if transparent else Gimp.ImageType.RGB_IMAGE,
+            100.0,
+            Gimp.LayerMode.NORMAL,
+        )
+        image.insert_layer(layer, None, 0)
+        if transparent:
+            layer.fill(Gimp.FillType.TRANSPARENT)
+        else:
+            Gimp.context_push()  # saves the user's colors; context_pop puts them back
+            try:
+                Gimp.context_set_foreground(Gegl.Color.new(background))
+                layer.fill(Gimp.FillType.FOREGROUND)
+            finally:
+                Gimp.context_pop()
+        image.undo_enable()
+        image.clean_all()  # nothing to save yet, like a fresh File > New image
+    except Exception:
+        image.delete()  # don't leave a half-made image behind
+        raise
+
+    try:
+        Gimp.Display.new(image)  # a window, so the user can watch the work
+        window = "opened"
+    except TypeError:  # GIMP without a screen (headless) can't open windows
+        window = "no screen"
+    Gimp.displays_flush()
+    return {
+        "image_id": image.get_id(),
+        "layer_id": layer.get_id(),
+        "width": width,
+        "height": height,
+        "window": window,
+    }
+
+
 def handle_get_image_state(args: JsonDict) -> JsonDict:
     """Describe an image as JSON: size, layers, selection, colors. Changes nothing."""
     image = find_image(args)
@@ -339,6 +421,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "execute_python": handle_execute_python,
     "export_preview": handle_export_preview,
     "get_image_state": handle_get_image_state,
+    "create_canvas": handle_create_canvas,
 }
 
 

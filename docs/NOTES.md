@@ -16,6 +16,7 @@ How each feature works, in plain words. One heading per feature.
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
+- [Makes a new image](#makes-a-new-image)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -140,6 +141,15 @@ How each feature works, in plain words. One heading per feature.
 - Groups list their own layers under `children`, like folders in GIMP's Layers panel.
 - Selection box and current colors, as hex like `"#ffa500"`, ready to reuse.
 - Layer ids from here pick a layer, e.g. `get_preview(layer_id=4)` to see it alone.
+
+## Makes a new image
+
+- `create_canvas` makes an image with one "Background" layer, filled with a hex color or transparent.
+- Width and height are required, 1 to 8192 pixels; the model must choose a size.
+- The server refuses bad sizes or colors before GIMP sees them; the bridge checks again.
+- Your foreground color stays the same: the fill saves and restores GIMP's settings (`context_push`/`pop`).
+- Making it isn't an undo step and doesn't count as unsaved, just like File → New.
+- It always opens a window so you can watch; headless GIMP answers "no screen".
 
 ## Checks its own work
 

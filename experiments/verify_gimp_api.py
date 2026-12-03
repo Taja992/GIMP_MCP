@@ -232,6 +232,54 @@ def check_layer_alone() -> str:
     return "keeps offsets (even off-canvas); groups keep children; original untouched"
 
 
+def check_new_canvas() -> str:
+    """What create_canvas does, checked on a color fill and a transparent fill.
+
+    The user's colors stay unchanged; the setup leaves no undo step or unsaved mark.
+    """
+    Gimp.context_set_foreground(Gegl.Color.new("#123456"))
+    images = []
+    try:
+        for background, image_type, fill_type, expected in [
+            ("#ff8000", Gimp.ImageType.RGB_IMAGE, Gimp.FillType.FOREGROUND, "ff8000ff"),
+            ("transparent", Gimp.ImageType.RGBA_IMAGE, Gimp.FillType.TRANSPARENT, "00000000"),
+        ]:
+            image = Gimp.Image.new(40, 30, Gimp.ImageBaseType.RGB)
+            images.append(image)
+            image.undo_disable()  # setting up a new image isn't an undo step
+            layer = Gimp.Layer.new(
+                image, "Background", 40, 30, image_type, 100.0, Gimp.LayerMode.NORMAL
+            )
+            image.insert_layer(layer, None, 0)
+            Gimp.context_push()  # save the user's colors; pop puts them back
+            try:
+                if background != "transparent":
+                    Gimp.context_set_foreground(Gegl.Color.new(background))
+                layer.fill(fill_type)
+            finally:
+                Gimp.context_pop()
+            image.undo_enable()
+            image.clean_all()  # a fresh canvas has nothing to save yet
+
+            got = color_hex(layer.get_pixel(5, 5))
+            if got != expected:
+                raise RuntimeError(f"{background}: pixel {got}, expected {expected}")
+            if not image.undo_is_enabled() or image.is_dirty():
+                raise RuntimeError(f"{background}: undo off or image marked unsaved")
+        user_color = color_hex(Gimp.context_get_foreground())
+        if user_color != "123456ff":
+            raise RuntimeError(f"user's foreground changed to {user_color}")
+    finally:
+        for image in images:
+            image.delete()
+    return "color + transparent fills right; user's colors kept; clean, undo back on"
+
+
+def color_hex(color: Gegl.Color) -> str:
+    """A color as 'rrggbbaa' (sRGB, 0-255)."""
+    return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -267,6 +315,7 @@ def main() -> None:
         ("Color strings", check_color_strings),
         ("Image state calls", check_image_state_calls),
         ("One layer alone", check_layer_alone),
+        ("New canvas", check_new_canvas),
     ]
     results = [run_check(name, check) for name, check in checks]
 
