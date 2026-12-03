@@ -3,7 +3,7 @@
 import io
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 CHECKER_SQUARE = 8  # checkerboard square size, in preview pixels
 CHECKER_LIGHT = (255, 255, 255)  # same look as GIMP's transparent canvas
@@ -15,6 +15,13 @@ GRID_LINE_COLOR = (255, 0, 255, 200)  # see-through magenta, like guides in imag
 GRID_LABEL_BOX = (0, 0, 0, 170)  # dark box behind each number: readable on any image
 GRID_LABEL_TEXT = (255, 255, 255, 255)
 GRID_FONT_SIZE = 11
+
+LAYOUTS = ("side by side", "stacked")  # how a comparison places its two pictures
+COMPARE_GAP = 8  # preview pixels between the two pictures
+COMPARE_LABEL_HEIGHT = 18  # strip above each picture for its label
+COMPARE_BACKGROUND = (64, 64, 64)  # dark grey: clearly not part of either picture
+COMPARE_LABEL_TEXT = (255, 255, 255)
+COMPARE_FONT_SIZE = 12
 
 
 @dataclass(frozen=True)  # frozen: read-only after creation, like a C# record
@@ -39,8 +46,7 @@ def make_preview(png: bytes, max_size: int, grid: bool = False, tiles: int = 1) 
     """
     if grid and tiles > 1:
         raise ValueError("a grid can't be drawn on a tiled preview")
-    with Image.open(io.BytesIO(png)) as opened:
-        image = opened.convert("RGBA")  # one known format, whatever GIMP saved
+    image = opened(png)
     original_width, original_height = image.size
     # Shrink one copy first: tiling a big texture before shrinking would need a
     # huge picture in memory (3 x 3 copies of 4096 px = 12288 px per side).
@@ -48,23 +54,193 @@ def make_preview(png: bytes, max_size: int, grid: bool = False, tiles: int = 1) 
     image.thumbnail((copy_size, copy_size), Image.Resampling.LANCZOS)  # keeps the aspect ratio
     if tiles > 1:
         image = tiled(image, tiles)
-
-    fully_opaque = image.getchannel("A").getextrema() == (255, 255)  # (lowest, highest) alpha
-    if not fully_opaque:  # some pixels are (partly) transparent
-        board = checkerboard(image.size)
-        board.paste(image, mask=image)  # the alpha channel decides how much shows through
-        image = board
-    else:
-        image = image.convert("RGB")  # no alpha needed: smaller file
+    image = on_checkerboard(image)
 
     step = None
     if grid:
         step = grid_step(max(original_width, original_height), max(image.size))
         image = draw_grid(image, scale=original_width / image.width, step=step)
 
+    return Preview(png=png_bytes(image), width=image.width, height=image.height, grid_step=step)
+
+
+@dataclass(frozen=True)
+class Panel:
+    """One picture of a comparison: its real size and its size in the preview."""
+
+    width: int
+    height: int
+    preview_width: int
+    preview_height: int
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """Two pictures in one preview (a checkpoint and now), and where they differ."""
+
+    png: bytes
+    width: int
+    height: int
+    layout: str  # one of LAYOUTS
+    before: Panel
+    after: Panel
+    same_size: bool  # False: changed_box isn't worked out (pixels don't line up)
+    changed_box: tuple[int, int, int, int] | None  # x, y, width, height; None = no change
+
+
+def make_comparison(
+    before_png: bytes, after_png: bytes, max_size: int, labels: tuple[str, str]
+) -> Comparison:
+    """Put two pictures in one preview of at most `max_size`, each labelled above it.
+
+    Side by side (like GIMP's split view) or one above the other, whichever shows
+    them bigger. Never enlarges. When both have the same size, changed_box is the
+    box around every pixel that looks different, in real image pixels.
+    """
+    before, after = opened(before_png), opened(after_png)
+    same_size = before.size == after.size
+    box = changed_box(before, after) if same_size else None
+    layout = best_layout(before.size, after.size, max_size)
+    panels = []
+    for image in (before, after):
+        small = image.copy()
+        small.thumbnail(panel_box(layout, max_size), Image.Resampling.LANCZOS)
+        panels.append(on_checkerboard(small))
+    sheet = comparison_sheet(panels, labels, layout)
+    return Comparison(
+        png=png_bytes(sheet),
+        width=sheet.width,
+        height=sheet.height,
+        layout=layout,
+        before=Panel(before.width, before.height, panels[0].width, panels[0].height),
+        after=Panel(after.width, after.height, panels[1].width, panels[1].height),
+        same_size=same_size,
+        changed_box=box,
+    )
+
+
+def changed_box(before: Image.Image, after: Image.Image) -> tuple[int, int, int, int] | None:
+    """Where two same-sized pictures look different: (x, y, width, height), or None.
+
+    Compares what shows, color times opacity plus the opacity itself, so a color
+    hidden under fully transparent pixels doesn't count as a change.
+    """
+    boxes = [
+        ImageChops.difference(old, new).getbbox()  # (left, top, right, bottom) of non-zero pixels
+        for old, new in zip(visible_parts(before), visible_parts(after), strict=True)
+    ]
+    found = [box for box in boxes if box is not None]
+    if not found:
+        return None
+    left, top = min(box[0] for box in found), min(box[1] for box in found)
+    right, bottom = max(box[2] for box in found), max(box[3] for box in found)
+    return (left, top, right - left, bottom - top)
+
+
+def visible_parts(image: Image.Image) -> tuple[Image.Image, Image.Image]:
+    """The color as it shows (over black, so see-through parts count less) and the opacity."""
+    black = Image.new("RGBA", image.size, (0, 0, 0, 255))
+    return Image.alpha_composite(black, image).convert("RGB"), image.getchannel("A")
+
+
+def panel_box(layout: str, max_size: int) -> tuple[int, int]:
+    """The most room one picture gets in a layout, leaving space for the labels and the gap."""
+    half = (max_size - COMPARE_GAP) // 2
+    if layout == "side by side":
+        return (half, max_size - COMPARE_LABEL_HEIGHT)
+    return (max_size, half - COMPARE_LABEL_HEIGHT)
+
+
+def fitted_area(size: tuple[int, int], box: tuple[int, int]) -> float:
+    """How many preview pixels a picture of `size` covers once shrunk into `box`."""
+    width, height = size
+    scale = min(box[0] / width, box[1] / height, 1.0)  # 1.0: never enlarged
+    return width * height * scale * scale
+
+
+def best_layout(before: tuple[int, int], after: tuple[int, int], max_size: int) -> str:
+    """The layout that shows both pictures biggest; side by side when it's a tie."""
+    return max(
+        LAYOUTS,  # max keeps the first of equals: "side by side"
+        key=lambda layout: (
+            fitted_area(before, panel_box(layout, max_size))
+            + fitted_area(after, panel_box(layout, max_size))
+        ),
+    )
+
+
+def comparison_sheet(
+    panels: list[Image.Image], labels: tuple[str, str], layout: str
+) -> Image.Image:
+    """The two shrunk pictures on a dark background, each with its label above it."""
+    first, second = panels
+    if layout == "side by side":
+        size = (
+            first.width + COMPARE_GAP + second.width,
+            COMPARE_LABEL_HEIGHT + max(first.height, second.height),
+        )
+        spots = [(0, COMPARE_LABEL_HEIGHT), (first.width + COMPARE_GAP, COMPARE_LABEL_HEIGHT)]
+        rooms = [first.width, second.width]
+    else:
+        size = (
+            max(first.width, second.width),
+            2 * COMPARE_LABEL_HEIGHT + first.height + COMPARE_GAP + second.height,
+        )
+        spots = [
+            (0, COMPARE_LABEL_HEIGHT),
+            (0, 2 * COMPARE_LABEL_HEIGHT + first.height + COMPARE_GAP),
+        ]
+        rooms = [size[0], size[0]]
+    sheet = Image.new("RGB", size, COMPARE_BACKGROUND)
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=COMPARE_FONT_SIZE)
+    for panel, label, (left, top), room in zip(panels, labels, spots, rooms, strict=True):
+        sheet.paste(panel, (left, top))
+        text = fitting_text(label, room - 4, draw, font)
+        draw.text(
+            (left + 2, top - COMPARE_LABEL_HEIGHT + 3), text, font=font, fill=COMPARE_LABEL_TEXT
+        )
+    return sheet
+
+
+def fitting_text(
+    text: str,
+    room: float,
+    draw: ImageDraw.ImageDraw,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+) -> str:
+    """`text`, cut short with "..." if it's wider than `room` pixels."""
+    if draw.textlength(text, font=font) <= room:
+        return text
+    while text and draw.textlength(text + "...", font=font) > room:
+        text = text[:-1]
+    return text + "..."
+
+
+def opened(png: bytes) -> Image.Image:
+    """The PNG as an RGBA picture: one known format, whatever GIMP saved."""
+    with Image.open(io.BytesIO(png)) as picture:
+        return picture.convert("RGBA")
+
+
+def on_checkerboard(image: Image.Image) -> Image.Image:
+    """Paint (partly) transparent areas over a checkerboard; an opaque picture stays as it is.
+
+    Many vision models show transparent pixels as black, which looks like real content.
+    """
+    fully_opaque = image.getchannel("A").getextrema() == (255, 255)  # (lowest, highest) alpha
+    if fully_opaque:
+        return image.convert("RGB")  # no alpha needed: smaller file
+    board = checkerboard(image.size)
+    board.paste(image, mask=image)  # the alpha channel decides how much shows through
+    return board
+
+
+def png_bytes(image: Image.Image) -> bytes:
+    """The picture saved as PNG."""
     output = io.BytesIO()
     image.save(output, format="PNG")
-    return Preview(png=output.getvalue(), width=image.width, height=image.height, grid_step=step)
+    return output.getvalue()
 
 
 def tiled(image: Image.Image, tiles: int) -> Image.Image:

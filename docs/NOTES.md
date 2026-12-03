@@ -317,6 +317,7 @@ How each feature works, in plain words. One heading per feature.
 - Layers come back as copies, so they get new ids; the reply lists them.
 - A restore is one undo step: Ctrl+Z in GIMP takes it back.
 - Snapshots are temp files, deleted when the bridge stops or starts again.
+- `get_preview(compare="name")` shows the checkpoint and now in one labelled picture, plus a `changed_box`.
 
 ## Checks its own work
 

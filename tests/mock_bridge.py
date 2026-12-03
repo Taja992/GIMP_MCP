@@ -302,8 +302,9 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, {"output": "hi\n", "result": 42})
     if request["cmd"] == "export_preview":
         result = export_preview_result(write_temp_png(PREVIEW_SIZE), PREVIEW_SIZE)
-        if "layer_id" in request["args"]:  # the real bridge echoes the layer it exported
-            result["layer_id"] = request["args"]["layer_id"]
+        for echoed in ("layer_id", "checkpoint"):  # the real bridge echoes what it exported
+            if echoed in request["args"]:
+                result[echoed] = request["args"][echoed]
         return ok_reply(request, result)
     if request["cmd"] == "get_image_state":
         return ok_reply(request, IMAGE_STATE_RESULT)

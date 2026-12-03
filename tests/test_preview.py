@@ -24,7 +24,9 @@ from gimp_mcp.imaging import (
     CHECKER_DARK,
     CHECKER_LIGHT,
     CHECKER_SQUARE,
+    COMPARE_LABEL_HEIGHT,
     grid_step,
+    make_comparison,
     make_preview,
 )
 from gimp_mcp.tools.look import DEFAULT_PREVIEW_SIZE
@@ -152,6 +154,98 @@ def test_tiled_transparency_gets_one_unbroken_checkerboard():
 def test_grid_and_tiles_together_are_refused():
     with pytest.raises(ValueError, match="grid"):
         make_preview(png_of((10, 10), (*WHITE, 255)), max_size=100, grid=True, tiles=2)
+
+
+# ---------------------------------------------------------------- make_comparison
+
+LABELS = ("checkpoint '1'", "now")
+
+
+def test_identical_pictures_have_no_changed_box():
+    picture = png_of((100, 80), (255, 0, 0, 255))
+    comparison = make_comparison(picture, picture, max_size=400, labels=LABELS)
+
+    assert comparison.same_size
+    assert comparison.changed_box is None
+
+
+def test_changed_box_surrounds_the_change_in_image_pixels():
+    before = Image.new("RGBA", (100, 80), (255, 255, 255, 255))
+    after = before.copy()
+    after.paste((0, 0, 0, 255), (10, 20, 30, 25))  # a 20x5 black bar
+    comparison = make_comparison(png_bytes(before), png_bytes(after), 400, LABELS)
+
+    assert comparison.changed_box == (10, 20, 20, 5)
+
+
+def test_hidden_color_under_full_transparency_is_not_a_change():
+    before = png_of((50, 50), (255, 0, 0, 0))  # transparent "red"
+    after = png_of((50, 50), (0, 0, 255, 0))  # transparent "blue": looks the same
+    comparison = make_comparison(before, after, 400, LABELS)
+
+    assert comparison.changed_box is None
+
+
+def test_an_opacity_change_alone_is_a_change():
+    before = png_of((50, 50), (0, 0, 0, 255))
+    after = png_of((50, 50), (0, 0, 0, 128))  # same color, half see-through
+    comparison = make_comparison(before, after, 400, LABELS)
+
+    assert comparison.changed_box == (0, 0, 50, 50)
+
+
+def test_different_sizes_get_no_changed_box():
+    comparison = make_comparison(
+        png_of((100, 80), (*WHITE, 255)), png_of((200, 80), (*WHITE, 255)), 400, LABELS
+    )
+
+    assert not comparison.same_size
+    assert comparison.changed_box is None
+    assert (comparison.before.width, comparison.after.width) == (100, 200)
+
+
+@pytest.mark.parametrize(
+    ("size", "layout"),
+    [((400, 800), "side by side"), ((800, 200), "stacked"), ((500, 500), "side by side")],
+)
+def test_the_layout_shows_the_pictures_biggest(size: tuple[int, int], layout: str):
+    picture = png_of(size, (*WHITE, 255))
+    comparison = make_comparison(picture, picture, 400, LABELS)
+
+    assert comparison.layout == layout
+    assert max(comparison.width, comparison.height) <= 400  # same token cost as a preview
+
+
+def test_side_by_side_puts_the_checkpoint_left_and_now_right():
+    before, after = png_of((400, 400), (255, 0, 0, 255)), png_of((400, 400), (0, 0, 255, 255))
+    comparison = make_comparison(before, after, 400, LABELS)
+    sheet = open_png(comparison.png)
+    middle = COMPARE_LABEL_HEIGHT + comparison.before.preview_height // 2
+
+    assert sheet.getpixel((10, middle)) == (255, 0, 0)
+    assert sheet.getpixel((comparison.width - 10, middle)) == (0, 0, 255)
+
+
+def test_small_pictures_are_not_enlarged():
+    picture = png_of((40, 30), (*WHITE, 255))
+    comparison = make_comparison(picture, picture, 800, LABELS)
+
+    assert (comparison.before.preview_width, comparison.before.preview_height) == (40, 30)
+
+
+def test_a_long_label_is_cut_short_not_drawn_over_the_other_picture():
+    before, after = png_of((400, 400), (*WHITE, 255)), png_of((400, 400), (*WHITE, 255))
+    long_name = ("checkpoint '" + "x" * 200 + "'", "now")
+    sheet = open_png(make_comparison(before, after, 400, long_name).png)
+    gap_column = sheet.width // 2  # the gap between the pictures stays background
+
+    assert {sheet.getpixel((gap_column, y)) for y in range(COMPARE_LABEL_HEIGHT)} == {(64, 64, 64)}
+
+
+def png_bytes(picture: Image.Image) -> bytes:
+    output = io.BytesIO()
+    picture.save(output, format="PNG")
+    return output.getvalue()
 
 
 # ---------------------------------------------------------------- get_preview tool
@@ -292,3 +386,88 @@ async def test_out_of_range_tiles_are_rejected(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"tiles": 4})
 
     assert result.is_error
+
+
+def exporting_checkpoint_and_now(
+    before: tuple[tuple[int, int], tuple[int, ...]], now: tuple[tuple[int, int], tuple[int, ...]]
+) -> ReplyFunction:
+    """A bridge exporting a picture of `before` (size, color) for a checkpoint, else `now`."""
+
+    async def reply(request: JsonDict) -> bytes:
+        size, color = before if "checkpoint" in request["args"] else now
+        result = export_preview_result(write_temp_png(size, color), size, image_id=7)
+        return ok_reply(request, result)
+
+    return reply
+
+
+async def test_compare_exports_the_checkpoint_then_that_image_now(call_tool: ToolCaller):
+    reply = exporting_checkpoint_and_now(
+        ((100, 80), (255, 0, 0, 255)), ((100, 80), (0, 0, 255, 255))
+    )
+    result, requests = await call_tool("get_preview", {"compare": "before blur"}, reply=reply)
+
+    assert [request["args"] for request in requests] == [
+        {"checkpoint": "before blur"},
+        {"image_id": 7},  # the checkpoint's image, not whatever is newest by then
+    ]
+    assert isinstance(result.content[0], ImageContent)
+    info = json_text_of(result)
+    assert info["next"] == checklist_text(MAX_ROUNDS)
+    compared = info["result"]["compare"]
+    assert compared["checkpoint"] == "before blur"
+    assert compared["now_picture"]["width"] == 100
+    assert info["result"]["changed_box"] == {"x": 0, "y": 0, "width": 100, "height": 80}
+
+
+async def test_compare_without_changes_says_null(call_tool: ToolCaller):
+    same = ((60, 60), (0, 255, 0, 255))
+    result, _ = await call_tool(
+        "get_preview", {"compare": "1"}, reply=exporting_checkpoint_and_now(same, same)
+    )
+
+    assert json_text_of(result)["result"]["changed_box"] is None
+
+
+async def test_compare_of_different_sizes_leaves_out_the_changed_box(call_tool: ToolCaller):
+    reply = exporting_checkpoint_and_now(((60, 60), (0, 0, 0, 255)), ((90, 60), (0, 0, 0, 255)))
+    result, _ = await call_tool("get_preview", {"compare": "1"}, reply=reply)
+
+    info = json_text_of(result)["result"]
+    assert "changed_box" not in info
+    assert (info["width"], info["height"]) == (90, 60)  # the image now
+
+
+async def test_compare_deletes_both_temp_files(call_tool: ToolCaller):
+    paths: list[Path] = []
+
+    async def reply(request: JsonDict) -> bytes:
+        paths.append(write_temp_png((10, 10)))
+        return ok_reply(request, export_preview_result(paths[-1], (10, 10)))
+
+    await call_tool("get_preview", {"compare": "1"}, reply=reply)
+
+    assert len(paths) == 2
+    assert not any(path.exists() for path in paths)
+
+
+async def test_compare_with_an_unknown_checkpoint_passes_the_error_on(call_tool: ToolCaller):
+    error = {"type": "InvalidArgument", "message": "image 1 has no checkpoint named 'x'"}
+
+    async def refuse(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    result, requests = await call_tool("get_preview", {"compare": "x"}, reply=refuse)
+
+    assert len(requests) == 1  # stops before exporting "now"
+    assert json_text_of(result) == {"ok": False, "error": error}
+
+
+@pytest.mark.parametrize("other", [{"grid": True}, {"tiles": 2}, {"layer_id": 4}])
+async def test_compare_with_grid_tiles_or_layer_is_refused_before_gimp(
+    bridge: MockBridge, mcp_client: Client, other: JsonDict
+):
+    result = await mcp_client.call_tool("get_preview", {"compare": "1", **other})
+
+    assert json_text_of(result)["error"]["type"] == "InvalidArgument"
+    assert bridge.requests == []

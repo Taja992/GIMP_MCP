@@ -47,7 +47,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 21  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 22  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -248,17 +248,27 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
     """Save what the image (or one layer) looks like to a temporary PNG.
 
     Whole image: visible layers merged, on a duplicate. With "layer_id": only
-    that layer, on a canvas the size of its image. Either way the user's image
-    and its undo history are untouched. The caller reads the file and deletes it.
+    that layer, on a canvas the size of its image. With "checkpoint": how the
+    image looked at that checkpoint (its snapshot, loaded as a temporary image).
+    Either way the user's image and its undo history are untouched. The caller
+    reads the file and deletes it.
     """
     layer_id = args.get("layer_id")
-    if layer_id is None:
-        image = find_image(args)
-        copy = image.duplicate()
-    else:
+    checkpoint = args.get("checkpoint")
+    if layer_id is not None and checkpoint is not None:
+        raise CommandError(
+            "InvalidArgument",
+            "give 'layer_id' or 'checkpoint', not both",
+            "Layer ids change when a checkpoint is restored, so a checkpoint shows the whole image.",
+        )
+    if layer_id is not None:
         layer = find_layer(layer_id)
         image = layer.get_image()
         copy = image_with_only(layer)
+    else:
+        image = find_image(args)
+        copy = image.duplicate() if checkpoint is None else load_snapshot(image, checkpoint)
+    width, height = copy.get_width(), copy.get_height()  # a checkpoint may have another size
     path = Path(tempfile.gettempdir()) / f"gimp_mcp_preview_{uuid.uuid4().hex}.png"
     try:
         merged = copy.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
@@ -278,12 +288,14 @@ def handle_export_preview(args: JsonDict) -> JsonDict:
         copy.delete()  # free the duplicate, even if something failed
     result: JsonDict = {
         "image_id": image.get_id(),
-        "width": image.get_width(),
-        "height": image.get_height(),
+        "width": width,
+        "height": height,
         "path": str(path),
     }
     if layer_id is not None:
         result["layer_id"] = layer_id
+    if checkpoint is not None:
+        result["checkpoint"] = checkpoint
     return result
 
 
@@ -2341,6 +2353,12 @@ def find_checkpoint(image: Gimp.Image, name: object) -> Checkpoint:
     return checkpoint
 
 
+def load_snapshot(image: Gimp.Image, name: object) -> Gimp.Image:
+    """Open the image's checkpoint called `name` as a temporary image (caller deletes it)."""
+    checkpoint = find_checkpoint(image, name)
+    return Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(checkpoint.path)))
+
+
 def check_mode_can_change(image: Gimp.Image, snapshot: Gimp.Image) -> None:
     """Refuse before anything changes if the image can't get the snapshot's mode back."""
     wanted = snapshot.get_base_type()
@@ -2435,10 +2453,7 @@ def restore_from(image: Gimp.Image, snapshot: Gimp.Image) -> None:
 def handle_restore(args: JsonDict) -> JsonDict:
     """Bring an image back to one of its checkpoints, in place, as one undo step."""
     image = find_image(args)
-    checkpoint = find_checkpoint(image, args.get("name"))
-    snapshot = Gimp.file_load(
-        Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(checkpoint.path))
-    )
+    snapshot = load_snapshot(image, args.get("name"))
     try:
         with one_undo_step(image):
             restore_from(image, snapshot)
