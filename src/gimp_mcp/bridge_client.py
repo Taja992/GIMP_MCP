@@ -8,6 +8,7 @@ restarts), and a command is never sent twice by accident.
 import asyncio
 import contextlib
 import json
+import os
 import uuid
 from typing import Any
 
@@ -15,10 +16,32 @@ JsonDict = dict[str, Any]
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 10008
+PORT_SETTING = "GIMP_MCP_PORT"
 PROTOCOL_VERSION = 5  # the bridge protocol this server speaks; must match the plug-in's
 CONNECT_TIMEOUT = 3.0  # seconds; the bridge is on this computer, so it answers fast or not at all
 DEFAULT_TIMEOUT = 30.0  # seconds to wait for a reply; filters on big images can be slow
 MAX_REPLY_BYTES = 16 * 1024 * 1024  # asyncio's default line limit (64 KiB) is too small
+
+
+def port_from_env() -> int:
+    """Read GIMP_MCP_PORT: the bridge's port, DEFAULT_PORT when unset or empty.
+
+    The only place that reads this setting (a guard test checks). A value that isn't
+    a port stops with an error instead of falling back to DEFAULT_PORT: falling back
+    could quietly reach the user's real GIMP when a test bridge was meant.
+
+    Raises:
+        ValueError: The value isn't a whole number from 1 to 65535.
+    """
+    value = os.environ.get(PORT_SETTING, "").strip()
+    if not value:
+        return DEFAULT_PORT
+    if value.isascii() and value.isdigit() and 1 <= int(value) <= 65535:
+        return int(value)
+    raise ValueError(
+        f"{PORT_SETTING}={value!r} is not a port number (1 to 65535). "
+        f"Fix it, or leave it empty for the default {DEFAULT_PORT}."
+    )
 
 
 class BridgeError(Exception):

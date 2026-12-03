@@ -48,20 +48,20 @@ def main(argv: list[str] | None = None) -> int:
         prog="gimp-agent",
         description="Ollama agent that draws in GIMP and checks its own work.",
     )
-    parser.add_argument("request", nargs="?", help='what to make, e.g. "a red circle on white"')
-    parser.add_argument(
+    # A request, --setup or --check: one at a time. argparse refuses two and says why.
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("request", nargs="?", help='what to make, e.g. "a red circle on white"')
+    modes.add_argument(
         "--setup",
         action="store_true",
         help="download the models if needed and make their bigger-context copies (run once)",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--check",
         action="store_true",
         help="check that the models are set up and can do their jobs",
     )
     args = parser.parse_args(argv)
-    if sum([bool(args.request), args.setup, args.check]) > 1:
-        parser.error("give a request, --setup or --check, one at a time")
 
     if not extras_installed():
         print(INSTALL_HINT)
@@ -82,15 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.request:
         return run_request(args.request)
 
+    ollama_url = ollama_url_from_env()
     all_ok = True
     for model, needs in models_from_env():  # the drawer, plus a separate judge if set
         if args.setup:
             # flush: show each progress line at once, even when output goes to a file or pipe
             result = setup_model(
-                model, ollama_url_from_env(), lambda line: print(line, flush=True), needs=needs
+                model, ollama_url, lambda line: print(line, flush=True), needs=needs
             )
         else:
-            result = check_model(model, ollama_url_from_env(), needs=needs)
+            result = check_model(model, ollama_url, needs=needs)
         print(("OK: " if result.ok else "Problem: ") + result.message)
         all_ok = all_ok and result.ok
     return 0 if all_ok else 1

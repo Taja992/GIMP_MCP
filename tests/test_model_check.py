@@ -123,6 +123,16 @@ def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):
     assert "uv run --extra agent gimp-agent" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "argv", [["a red circle", "--check"], ["--setup", "--check"], ["a red circle", "--setup"]]
+)
+def test_cli_takes_one_mode_at_a_time(capsys, argv):
+    with pytest.raises(SystemExit) as stopped:  # argparse exits on bad arguments
+        cli.main(argv)
+    assert stopped.value.code == 2  # argparse's "wrong usage" exit code
+    assert "not allowed with" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(("ok", "exit_code"), [(True, 0), (False, 1)])
 @pytest.mark.usefixtures("env_file")
 def test_cli_check_prints_result_and_exit_code(monkeypatch, capsys, ok, exit_code):

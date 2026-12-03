@@ -7,10 +7,8 @@ stop or send the failed checks back for another try.
 
 import base64
 import json
-import os
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 import pydantic_ai
@@ -30,7 +28,7 @@ from gimp_agent.model_check import (
 )
 from gimp_agent.ollama import ollama_model
 from gimp_agent.setup import Report
-from gimp_mcp.activity import SCHEMA_VERSION, append_event, log_path_from_env
+from gimp_mcp.activity import append_event, log_path_from_env, new_event
 from gimp_mcp.guidance import CHECKS, max_rounds_from_env
 
 NO_PICTURE = "No image is open, so nothing was drawn."
@@ -110,24 +108,19 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
     path = log_path_from_env()
     if path is None:  # GIMP_MCP_ACTIVITY_LOG=off
         return
-    append_event(
-        path,
-        {
-            "schema": SCHEMA_VERSION,
-            "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
-            "event": "agent_round",
-            "round": done.number,
-            "max_rounds": max_rounds,
-            "request": request,
-            "note": done.note,
-            "image_id": done.image_id,
-            "description": done.verdict.description if done.verdict else None,
-            "passed": not done.failed,
-            "failed": done.failed,
-            "duration_ms": round(done.seconds * 1000),
-            "pid": os.getpid(),
-        },
+    event = new_event(
+        "agent_round",
+        round=done.number,
+        max_rounds=max_rounds,
+        request=request,
+        note=done.note,
+        image_id=done.image_id,
+        description=done.verdict.description if done.verdict else None,
+        passed=not done.failed,
+        failed=done.failed,
+        duration_ms=round(done.seconds * 1000),
     )
+    append_event(path, event)
 
 
 async def run_loop(

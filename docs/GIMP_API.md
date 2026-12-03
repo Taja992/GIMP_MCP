@@ -175,8 +175,10 @@ The owner's GUI GIMP may already have a bridge on 10008. For real runs (server o
 2. A start script, e.g. `start_bridge.py`:
    ```python
    import gi
+
    gi.require_version("Gimp", "3.0")
    from gi.repository import Gimp
+
    proc = Gimp.get_pdb().lookup_procedure("python-fu-mcp-start-bridge")
    config = proc.create_config()
    config.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)

@@ -25,6 +25,7 @@ from gimp_agent.model_check import (
     THINKING_SETTING,
     URL_SETTING,
 )
+from gimp_mcp.bridge_client import PORT_SETTING
 from gimp_mcp.guidance import ROUNDS_SETTING
 
 ROOT = Path(__file__).resolve().parents[2]  # the repo folder, next to pyproject.toml
@@ -38,7 +39,7 @@ SETTINGS = (
     URL_SETTING,
     THINKING_SETTING,
     ROUNDS_SETTING,
-    "GIMP_MCP_PORT",
+    PORT_SETTING,
     "GIMP_MCP_ACTIVITY_LOG",
 )
 

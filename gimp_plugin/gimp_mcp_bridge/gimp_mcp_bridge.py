@@ -167,6 +167,15 @@ def to_json_value(value: object) -> object:
         return repr(value)
 
 
+def require_int(value: object, name: str, example: int) -> int:
+    """Return `value` if it's a whole number, or raise an InvalidArgument error for `name`."""
+    if not isinstance(value, int) or isinstance(value, bool):  # bool is a kind of int
+        raise CommandError(
+            "InvalidArgument", f"'{name}' must be an integer", f'e.g. {{"{name}": {example}}}'
+        )
+    return value
+
+
 def find_image(args: JsonDict) -> Gimp.Image:
     """Return the image named by args["image_id"], or the newest open image if none is given."""
     image_id = args.get("image_id")
@@ -178,11 +187,7 @@ def find_image(args: JsonDict) -> Gimp.Image:
             )
         return open_images[0]
 
-    if not isinstance(image_id, int) or isinstance(image_id, bool):  # bool is a kind of int
-        raise CommandError(
-            "InvalidArgument", "'image_id' must be an integer", 'e.g. {"image_id": 1}'
-        )
-    image = Gimp.Image.get_by_id(image_id)
+    image = Gimp.Image.get_by_id(require_int(image_id, "image_id", example=1))
     # get_by_id returns an object even for ids that don't exist; is_valid() tells the truth.
     if image is None or not image.is_valid():
         open_ids = ", ".join(str(i.get_id()) for i in open_images) or "none"
@@ -196,11 +201,8 @@ def find_image(args: JsonDict) -> Gimp.Image:
 
 def find_layer(layer_id: object) -> Gimp.Layer:
     """Return the layer with this id (in any open image), or raise a helpful error."""
-    if not isinstance(layer_id, int) or isinstance(layer_id, bool):  # bool is a kind of int
-        raise CommandError(
-            "InvalidArgument", "'layer_id' must be an integer", 'e.g. {"layer_id": 4}'
-        )
-    layer = Gimp.Layer.get_by_id(layer_id)  # None for unknown ids and non-layers (verified)
+    # None for unknown ids and non-layers (verified)
+    layer = Gimp.Layer.get_by_id(require_int(layer_id, "layer_id", example=4))
     if layer is None or not layer.is_valid():
         raise CommandError(
             "InvalidArgument",

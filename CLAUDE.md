@@ -64,8 +64,8 @@ The owner is **learning** while building this. Understanding matters as much as 
 **Step 27 (gimp-agent `.env`) done (2026-12-03):** `src/gimp_agent/settings.py`: `SETTINGS` (7 names), `load_settings(env_file=None, environ=None) -> problem | None` (python-dotenv `dotenv_values`; `.env` required, every line required, a line without `=` counts as missing, empty value allowed; `setdefault` so a terminal value wins), `make_env_file()` (copies `.env.example`, never overwrites). `ENV_FILE` = repo root via `__file__`. `cli.main` loads settings after the extras check (lazy import: python-dotenv is in the `agent` extra); `--setup` makes `.env` first. `judge_eval.py` loads them too. `gimp_server()` forces `GIMP_MCP_ALLOW_PYTHON=1` (the agent draws with execute_python). `.env` git-ignored; `.env.example` committed. Guards (`tests/test_settings.py`): example names == `SETTINGS`, example values == code defaults, every `GIMP_AGENT_*`/`GIMP_MCP_*` in `src` is in `SETTINGS` (except ALLOW_PYTHON). CLI tests use a temp `.env` fixture. Owner's choices: only gimp-agent reads it; terminal overrides; file + every line required. 156 tests.
 
 **Next, in order:**
-1. Phase 3 core toolset (better drawing tools probably help more than a stricter judge).
-2. Phase 3 core toolset. See [docs/PLAN.md](docs/PLAN.md).
+1. Code quality cleanup (started 2026-12-03, owner approved all four parts): step 1 (small fixes + empty-port bug) done; then A settings in one place per package, D test cleanup, B split the agent's GIMP calls into a gateway module, C preview errors as an exception.
+2. Phase 3 core toolset (better drawing tools probably help more than a stricter judge). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Links
 

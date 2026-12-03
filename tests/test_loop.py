@@ -25,6 +25,7 @@ from gimp_agent.loop import (
     show_result,
     summary,
 )
+from gimp_mcp.activity import SCHEMA_VERSION
 from gimp_mcp.guidance import CHECKS
 
 pytestmark = pytest.mark.anyio
@@ -154,6 +155,8 @@ async def test_rounds_are_written_to_the_activity_log(server: MCPToolset, activi
         (2, True, {}),
     ]
     assert rounds[0]["request"] == REQUEST
+    assert rounds[0]["schema"] == SCHEMA_VERSION  # same envelope as the server's lines
+    assert {"time", "pid"} <= rounds[0].keys()
     # Each round comes after its preview call, so the log reads in the order things happened.
     order = [e.get("tool") or "round" for e in events]
     assert order == ["get_preview", "round", "get_preview", "round"]

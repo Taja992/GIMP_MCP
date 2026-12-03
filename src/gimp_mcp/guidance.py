@@ -3,8 +3,9 @@
 No menu needed: the server sends these texts on its own. instructions_text() goes
 to the app when it connects (some apps put it in the model's background rules);
 checklist_text() rides along with every get_preview reply, and auto_preview_text()
-with the picture execute_python sends back after a run (every app shows tool replies). The planned Ollama agent (PLAN Phase 2b) will reuse CHECKS and
-max_rounds_from_env(), so both ways of looping check the same things.
+with the picture execute_python sends back after a run (every app shows tool replies).
+gimp-agent reuses CHECKS and max_rounds_from_env(), so both ways of looping check
+the same things.
 """
 
 import logging

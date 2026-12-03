@@ -4,13 +4,40 @@ import pytest
 from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port
 
 from gimp_mcp.bridge_client import (
+    DEFAULT_PORT,
+    PORT_SETTING,
     BridgeClient,
     BridgeNotConnectedError,
     BridgeReplyError,
     BridgeTimeoutError,
+    port_from_env,
 )
 
 pytestmark = pytest.mark.anyio  # run every async test in this file with anyio
+
+
+# --- the GIMP_MCP_PORT setting ---
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, DEFAULT_PORT), ("", DEFAULT_PORT), ("  ", DEFAULT_PORT), (" 10009 ", 10009)],
+)
+def test_port_setting(monkeypatch: pytest.MonkeyPatch, value: str | None, expected: int):
+    # An empty value once crashed the server at start: int("") from an empty .env line.
+    if value is None:
+        monkeypatch.delenv(PORT_SETTING, raising=False)
+    else:
+        monkeypatch.setenv(PORT_SETTING, value)
+    assert port_from_env() == expected
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "65536", "-1", "10008.0", "²"])
+def test_bad_port_stops_with_a_clear_error(monkeypatch: pytest.MonkeyPatch, value: str):
+    # No quiet fallback to 10008: that could reach the real GIMP instead of a test bridge.
+    monkeypatch.setenv(PORT_SETTING, value)
+    with pytest.raises(ValueError, match=PORT_SETTING):
+        port_from_env()
 
 
 async def test_ping_returns_the_bridge_reply(bridge: MockBridge, client: BridgeClient):

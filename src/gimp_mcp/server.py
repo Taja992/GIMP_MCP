@@ -20,11 +20,11 @@ from pydantic import Field
 
 from gimp_mcp.activity import ActivityLog, log_path_from_env, log_tool_calls
 from gimp_mcp.bridge_client import (
-    DEFAULT_PORT,
     DEFAULT_TIMEOUT,
     PROTOCOL_VERSION,
     BridgeClient,
     BridgeError,
+    port_from_env,
 )
 from gimp_mcp.guidance import (
     auto_preview_text,
@@ -72,7 +72,7 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     GIMP_MCP_MAX_ROUNDS: change-look-fix rounds the model is told to use (default 3,
         1-10); read at import into MAX_ROUNDS, because the instructions need it.
     """
-    port = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))
+    port = port_from_env()  # first: a bad value stops the server before it opens the log
     log_path = log_path_from_env()
     activity = ActivityLog(log_path) if log_path else None
     try:

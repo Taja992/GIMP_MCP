@@ -59,7 +59,6 @@ class ActivityLog:
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.path = path
         # Python's logging module brings a ready-made rotating file writer. We use it
         # directly, not through the global logging setup, so each server run owns
         # (and closes) its own file.
@@ -75,6 +74,20 @@ class ActivityLog:
     def close(self) -> None:
         """Flush and close the file."""
         self._handler.close()
+
+
+def new_event(kind: str, **fields: object) -> JsonDict:
+    """An event with the fields every line has (schema, time, event, pid) around `fields`.
+
+    The one place that builds them, so the server's lines and gimp-agent's can't drift.
+    """
+    return {
+        "schema": SCHEMA_VERSION,
+        "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "event": kind,
+        **fields,
+        "pid": os.getpid(),  # tells apart two processes writing at once (two LLM apps, the agent)
+    }
 
 
 def append_event(path: Path, event: JsonDict) -> None:
@@ -143,15 +156,12 @@ async def log_tool_calls(ctx: ServerRequestContext[Any, Any], call_next: CallNex
         return result
     finally:  # runs whether the call returned or raised
         activity.write(
-            {
-                "schema": SCHEMA_VERSION,
-                "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
-                "event": "tool_call",
-                "tool": params.get("name"),
-                "args": summarize_args(params.get("arguments", {})),
-                "ok": ok,
-                "error_type": error_type,
-                "duration_ms": round((time.perf_counter() - started) * 1000),
-                "pid": os.getpid(),  # tells apart two LLM apps running servers at once
-            }
+            new_event(
+                "tool_call",
+                tool=params.get("name"),
+                args=summarize_args(params.get("arguments", {})),
+                ok=ok,
+                error_type=error_type,
+                duration_ms=round((time.perf_counter() - started) * 1000),
+            )
         )

@@ -12,22 +12,18 @@ it uses the port in GIMP_MCP_PORT (default 10008), e.g. a test bridge on 10009.
 """
 
 import json
-import os
 import socket
 import sys
 import uuid
 from typing import Any
 
-from gimp_mcp.bridge_client import DEFAULT_HOST, DEFAULT_PORT
-
-HOST = DEFAULT_HOST
-PORT = int(os.environ.get("GIMP_MCP_PORT", DEFAULT_PORT))  # same setting as the server
+from gimp_mcp.bridge_client import DEFAULT_HOST, port_from_env
 
 
-def send_command(command: str, args: dict[str, Any]) -> dict[str, Any]:
+def send_command(command: str, args: dict[str, Any], port: int) -> dict[str, Any]:
     """Send one request line and wait for one response line."""
     request = {"id": uuid.uuid4().hex[:8], "cmd": command, "args": args}
-    with socket.create_connection((HOST, PORT), timeout=30) as sock:
+    with socket.create_connection((DEFAULT_HOST, port), timeout=30) as sock:
         sock.sendall(json.dumps(request).encode() + b"\n")
         with sock.makefile("rb") as reader:  # file-like view: lets us read a whole line
             return json.loads(reader.readline())
@@ -38,9 +34,13 @@ def main() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else "ping"
     args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
     try:
-        response = send_command(command, args)
+        port = port_from_env()  # same setting, same rules as the server
+    except ValueError as error:
+        sys.exit(str(error))
+    try:
+        response = send_command(command, args, port)
     except ConnectionRefusedError:
-        sys.exit(f"Nothing is listening on {HOST}:{PORT}. Is the bridge started in GIMP?")
+        sys.exit(f"Nothing is listening on {DEFAULT_HOST}:{port}. Is the bridge started in GIMP?")
     print(json.dumps(response, indent=2))
 
 

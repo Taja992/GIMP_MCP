@@ -53,30 +53,30 @@ def test_no_color_names_in_gegl_color_new():
     assert offenders == []
 
 
+def code_constants(path: Path) -> list[object]:
+    """Every literal value in a file's code. Docstrings are whole strings, so a value
+    like "GIMP_MCP_PORT" only matches where code uses exactly that string."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)]
+
+
 def test_bridge_port_always_comes_from_the_setting():
     # ping_bridge.py once hard-coded 10008 and ignored GIMP_MCP_PORT, so "stop the
-    # test bridge on 10009" stopped the user's real bridge instead.
-    # Rule: the number lives only in bridge_client.py (DEFAULT_PORT) and in the
-    # plug-in (the listening side, which has no setting); every other user of
-    # DEFAULT_PORT also reads GIMP_MCP_PORT.
-    allowed = {BRIDGE_FILE, ROOT / "src" / "gimp_mcp" / "bridge_client.py", Path(__file__)}
-    hard_coded = [
+    # test bridge on 10009" stopped the user's real bridge instead. Later the server
+    # crashed on an empty GIMP_MCP_PORT because two files each parsed it by hand.
+    # Rule: only bridge_client.py knows the number and the setting's name; everyone
+    # else calls port_from_env(). The plug-in (the listening side) has no setting.
+    # Tests are skipped: they set the variable by name to point servers at mocks.
+    allowed = {BRIDGE_FILE, ROOT / "src" / "gimp_mcp" / "bridge_client.py"}
+    code_files = [p for p in python_files() if p not in allowed and "tests" not in p.parts]
+    offenders = [
         str(path.relative_to(ROOT))
-        for path in python_files()
-        if path not in allowed
-        and any(
-            isinstance(node, ast.Constant) and node.value == 10008  # code, not docstrings
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        )
-    ]
-    ignores_setting = [
-        path
-        for path in files_calling_without("DEFAULT_PORT", "GIMP_MCP_PORT")
-        if not path.endswith("bridge_client.py")
+        for path in code_files
+        if {10008, "GIMP_MCP_PORT"} & set(code_constants(path))
+        or "DEFAULT_PORT" in path.read_text(encoding="utf-8")
     ]
 
-    assert hard_coded == []
-    assert ignores_setting == []
+    assert offenders == [], "use bridge_client.port_from_env() / PORT_SETTING instead"
 
 
 def test_execute_python_runs_code_with_hex_colors_only():
