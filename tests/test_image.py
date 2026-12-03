@@ -6,7 +6,7 @@ from mcp import Client
 from mcp.types import ImageContent
 from mock_bridge import CANNED_RESULTS, JsonDict, MockBridge, create_canvas_result, error_reply
 
-from gimp_mcp.tools.image import export_image
+from gimp_mcp.tools.image import DEFAULT_VARIANT_SIZES, MAX_VARIANTS, export_image
 
 pytestmark = pytest.mark.anyio
 
@@ -138,11 +138,58 @@ async def test_export_errors_are_passed_on(call_tool: ToolCaller):
     assert result.structured_content == {"ok": False, "error": error}
 
 
+async def test_export_variants_sends_the_defaults_and_replies_without_a_picture(
+    call_tool: ToolCaller,
+):
+    result, requests = await call_tool("export_variants", {"folder": "C:/out", "name": "logo"})
+
+    assert requests[0]["args"] == {
+        "folder": "C:/out",
+        "name": "logo",
+        "sizes": DEFAULT_VARIANT_SIZES,
+        "transparent": False,
+        "favicon": False,
+        "overwrite": False,
+    }
+    assert len(requests) == 1  # no picture: exporting doesn't change the image
+    assert result.structured_content == {"ok": True, "result": CANNED_RESULTS["export_variants"]}
+
+
+async def test_export_variants_can_export_one_layer_with_a_favicon(call_tool: ToolCaller):
+    args = {"folder": "C:/out", "name": "mark", "sizes": [64, 16], "favicon": True, "layer_id": 7}
+    _, requests = await call_tool("export_variants", args)
+
+    assert requests[0]["args"] == {**args, "transparent": False, "overwrite": False}
+
+
+async def test_export_variants_refuses_an_image_and_a_layer_together(call_tool: ToolCaller):
+    args = {"folder": "C:/out", "name": "logo", "layer_id": 7, "image_id": 1}
+    result, requests = await call_tool("export_variants", args)
+
+    assert result.structured_content is not None
+    assert result.structured_content["ok"] is False
+    assert requests == []
+
+
+def test_server_and_bridge_have_the_same_variant_limits():
+    # Two copies (the bridge can't import the server); the docstring promises these sizes.
+    sizes = bridge_constant("DEFAULT_VARIANT_SIZES")
+    assert isinstance(sizes, tuple)
+    assert list(sizes) == DEFAULT_VARIANT_SIZES
+    assert bridge_constant("MAX_VARIANTS") == MAX_VARIANTS
+
+
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
         ("open_image", {"path": ""}),
         ("export_image", {"path": ""}),
+        ("export_variants", {"folder": "C:/out", "name": ""}),
+        ("export_variants", {"folder": "C:/out", "name": "logo", "sizes": []}),
+        ("export_variants", {"folder": "C:/out", "name": "logo", "sizes": [0]}),
+        ("export_variants", {"folder": "C:/out", "name": "logo", "sizes": [9000]}),
+        ("export_variants", {"folder": "C:/out", "name": "logo", "sizes": list(range(1, 22))}),
+        ("export_variants", {"name": "logo"}),  # no folder
         ("resize_canvas", {"width": 0, "height": 10}),
         ("resize_canvas", {"width": 10}),
     ],

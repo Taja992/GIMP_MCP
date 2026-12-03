@@ -69,6 +69,8 @@ async def test_bad_values_are_refused_before_gimp(call_tool: ToolCaller, args: J
         ("add_layer", {"name": "paper", "fill_color": "#ffffff"}, True),
         ("update_layer", {"layer_id": 9, "name": "title"}, False),  # a rename only
         ("update_layer", {"layer_id": 9, "opacity": 50, "position": 2}, True),
+        ("update_layer", {"layer_id": 9, "fill_color": "#1e88e5"}, True),  # recolor a shape
+        ("update_layer", {"layer_id": 9, "stroke_color": "#222", "stroke_width": 6}, True),
         ("delete_layer", {"layer_id": 9}, True),
         ("duplicate_layer", {"layer_id": 9}, False),  # looks the same until changed
         ("merge_down", {"layer_id": 9}, True),  # modes/opacities get baked in
@@ -112,6 +114,9 @@ async def test_delete_errors_come_back_without_a_picture(call_tool: ToolCaller):
         ("update_layer", {"layer_id": 9, "mode": "glow"}),
         ("update_layer", {"layer_id": 9, "position": -1}),
         ("update_layer", {"opacity": 50}),  # no layer_id
+        ("update_layer", {"layer_id": 9, "fill_color": "blue"}),
+        ("update_layer", {"layer_id": 9, "stroke_width": 0}),
+        ("update_layer", {"layer_id": 9, "stroke_width": 501}),
         ("delete_layer", {}),
         ("duplicate_layer", {"layer_id": 9, "name": ""}),
         ("merge_down", {"layer_id": "top"}),

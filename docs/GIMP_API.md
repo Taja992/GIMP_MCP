@@ -304,6 +304,23 @@ Probed on 3.2.6 (for the palette step):
 
 - `Gimp.Palette.new(name)` saves a `.gpl` file at once in the user's `palettes` folder (name with dashes, e.g. `probe-brand-2.gpl`) and it shows in GIMP's Palettes panel; `delete()` removes the file. `add_entry(name, Gegl.Color)` returns `(True, index)`; `get_colors()`, `get_entry_name(i)`, `set_entry_color`, `get_by_name`, `is_editable()`. No `get_file`.
 - `Gimp.context_set_palette(p)`; `gimp-palette-export-css` / `-text` / `-python` exist; `plug-in-palettemap` maps colors through the palette by brightness; an RGB image has no palette (`image.get_palette()` is None; only indexed images do).
+- `get_entry_name(i)` returns `(ok, name)`; `Gimp.palettes_get_list(filter)` only finds names **containing** the text (a typo finds nothing: the bridge adds `difflib.get_close_matches`). GIMP's bundled palettes are not editable (`is_editable()` False).
+
+Verified (verify script "Palette snap", steps 49-50):
+
+- **Picking a logo's colors:** count exact colors (GIMP's Palettes > Import from image does this). Indexed mode's "optimum palette" shifts the colors and adds edge blends, so it is not used for picking. Shrink big images with interpolation `NONE` first, so no new blend colors appear.
+- **Nearest color, GIMP's way:** a 1x1 RGB image with that pixel, `convert_indexed(NONE, CUSTOM, 0, False, False, palette_name)`, read the pixel. It differs from plain RGB distance (`#888888` -> white with ink `#222222`/paper `#ffffff`).
+- **Snap pixels, soft edges kept:** an indexed image has on/off transparency only. On a copy: `create_mask(Gimp.AddMaskType.ALPHA_TRANSFER)` + `add_mask` -> `convert_indexed(..., remove_unused=True, palette)` -> `convert_rgb()` -> `remove_mask(Gimp.MaskApplyMode.APPLY)`. Text layers survive the conversion; vector layers are turned into pixels (so the bridge recolors those with their own setters instead).
+- **Writing a result back into the same layer:** a GEGL graph `gegl:buffer-source` (the copy's buffer) -> `gegl:write-buffer` into `layer.get_shadow_buffer()`, `process()`, `flush()`, `layer.merge_shadow(True)`, `layer.update(...)`. Same layer id, one undo step, only inside the selection (needs `Gegl.init(None)`, which the bridge does).
+- **Text:** `TextLayer.set_color(Gegl.Color)` recolors and it stays text.
+
+## Size variants and favicons
+
+Verified (verify script "Variants", step 49):
+
+- `image.duplicate()` + `scale(w, h)` leaves the original alone and uses the interpolation from Preferences (GIMP's default is cubic). Vector shapes stay sharp but **outline widths don't scale** (12 px stays 12 px; on a 48 px icon it covered the whole shape): set `set_stroke_width(old * factor)` + `refresh()` on the copy.
+- Square icon: `Gimp.Image.resize(image, size, size, 0, top)` centers it (an image's resize takes offsets), then `merge_visible_layers(CLIP_TO_IMAGE)` (None when nothing is visible), `add_alpha()` if needed, `resize_to_image_size()`.
+- `.ico`: one image with one layer per size (16, 32, 48) saves as one file holding every size (header count = 3). With alpha, no stray "ICO" palette is left behind (without alpha GIMP makes one).
 
 ## Cleanup
 

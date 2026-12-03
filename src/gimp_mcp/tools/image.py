@@ -108,6 +108,78 @@ async def export_image(
     return await call_bridge(ctx, "export_image", args)
 
 
+DEFAULT_VARIANT_SIZES = [16, 32, 48, 64, 128, 256, 512]  # the bridge has the same default
+MAX_VARIANTS = 20
+
+
+@server.tool()
+async def export_variants(
+    ctx: Context[AppContext],
+    folder: Annotated[str, Field(min_length=1, description="Existing folder to save into.")],
+    name: Annotated[
+        str, Field(min_length=1, max_length=100, description='File name start, e.g. "logo".')
+    ],
+    sizes: Annotated[
+        list[Annotated[int, Field(ge=1, le=MAX_CANVAS_SIZE)]],
+        Field(
+            min_length=1,
+            max_length=MAX_VARIANTS,
+            description="Longest side of each file, in pixels.",
+        ),
+    ] = DEFAULT_VARIANT_SIZES,
+    transparent: Annotated[
+        bool, Field(description="Leave out the bottom layer (the background) in the files.")
+    ] = False,
+    favicon: Annotated[
+        bool, Field(description="Also write favicon.ico with 16, 32 and 48 px icons.")
+    ] = False,
+    image_id: Annotated[
+        int | None, Field(description="Image to export. Leave out for the newest.")
+    ] = None,
+    layer_id: Annotated[
+        int | None, Field(description="Export only this layer, instead of image_id.")
+    ] = None,
+    overwrite: Annotated[
+        bool, Field(description="Replace existing files. Only if the user wants that.")
+    ] = False,
+) -> JsonDict:
+    """Save a logo as PNG files at several sizes (and a favicon), e.g. for a website or app.
+
+    Only call this when the user asks for files; never save files on your own.
+
+    Each file is <folder>/<name>-<size>.png; size is the longest side, the shape is
+    kept (a 600x200 logo at 64 is 64x21). Vector shapes stay sharp and their
+    outlines scale with the logo. favicon=true adds <folder>/favicon.ico holding
+    16, 32 and 48 px squares (a wide logo is centered on transparency there).
+    transparent=true leaves out the bottom layer, e.g. a white background, so
+    the files are see-through. The image in GIMP is not changed. Existing files
+    are never replaced unless overwrite=true; then nothing is written at all.
+
+    Example: export_variants(folder="C:/Users/me/Pictures/brand", name="logo",
+    transparent=true, favicon=true)
+
+    Returns {"ok": true, "result": {"image_id", "files": [{"path", "width",
+    "height", "bytes"}, ..., {"path" (favicon.ico), "sizes", "bytes"}]}}.
+    """
+    if image_id is not None and layer_id is not None:
+        return error_result(
+            "InvalidArgument",
+            "give image_id or layer_id, not both",
+            "layer_id alone exports that layer; image_id alone exports the whole image.",
+        )
+    args = given_args(
+        folder=folder,
+        name=name,
+        sizes=sizes,
+        transparent=transparent,
+        favicon=favicon,
+        image_id=image_id,
+        layer_id=layer_id,
+        overwrite=overwrite,
+    )
+    return await call_bridge(ctx, "export_variants", args)
+
+
 @server.tool()
 async def resize_canvas(
     ctx: Context[AppContext],

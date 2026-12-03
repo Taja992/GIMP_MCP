@@ -195,7 +195,8 @@ def test_vector_refresh_guard_fires():
 
 
 # Commands that may skip one_undo_step: they change nothing in an image (read, export,
-# ping, the model's own Python), or they make a new image with undo off, like File -> New.
+# ping, the model's own Python, palette files), or they make a new image with undo off,
+# like File -> New.
 NO_UNDO_STEP_NEEDED = {
     "handle_ping",
     "handle_execute_python",
@@ -203,8 +204,11 @@ NO_UNDO_STEP_NEEDED = {
     "handle_get_image_state",
     "handle_describe_filter",
     "handle_export_image",
+    "handle_export_variants",
     "handle_create_canvas",
     "handle_open_image",
+    "handle_save_palette",
+    "handle_get_palette",
 }
 
 

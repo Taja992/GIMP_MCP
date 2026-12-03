@@ -24,6 +24,8 @@ How each feature works, in plain words. One heading per feature.
 - [Manages layers](#manages-layers)
 - [Adds text](#adds-text)
 - [Opens and exports files](#opens-and-exports-files)
+- [Exports size variants](#exports-size-variants)
+- [Brand palettes](#brand-palettes)
 - [Selects areas](#selects-areas)
 - [Transforms layers](#transforms-layers)
 - [Adjusts colors](#adjusts-colors)
@@ -184,6 +186,7 @@ How each feature works, in plain words. One heading per feature.
 - Filling, painting or filtering it turns it into pixels; the reply then carries a note.
 - `get_image_state` marks editable vector layers with `"vector": true`.
 - Scaling the image scales the shape, not the outline width: a 12 px outline stays 12 px.
+- `update_layer` recolors one later (`fill_color`, `stroke_color`, `stroke_width`) without redrawing it.
 
 ## Fills areas
 
@@ -204,7 +207,7 @@ How each feature works, in plain words. One heading per feature.
 ## Manages layers
 
 - `add_layer` adds an empty layer, or one filled with a color, on top or above another layer.
-- `update_layer` changes name, opacity, visibility, blend mode, position or stack order (0 = top).
+- `update_layer` changes name, opacity, visibility, blend mode, position or stack order (0 = top), and vector shape colors.
 - Layer opacity is the editable way to make something see-through.
 - `delete_layer` won't delete an image's only layer; `duplicate_layer` puts the copy right above.
 - `merge_down` makes one plain layer from two: blend modes and opacity get baked in.
@@ -226,6 +229,24 @@ How each feature works, in plain words. One heading per feature.
 - It never overwrites a file unless the model says `overwrite=true`.
 - Exporting doesn't change the image, so no picture comes back.
 - `layer_id` saves just one layer, even a hidden one: how texture maps are saved.
+
+## Exports size variants
+
+- `export_variants` saves a logo as `logo-16.png` ... `logo-512.png`, only when the user asks.
+- Each size is the longest side; the shape is kept, so wide logos get short files.
+- Vector outlines shrink with the logo; GIMP alone would keep them at full width.
+- `transparent=true` leaves out the bottom layer, like a white background.
+- `favicon=true` adds one `favicon.ico` with 16, 32 and 48 px squares.
+- Works on a copy: the image in GIMP stays the same; existing files are never replaced unless told.
+
+## Brand palettes
+
+- `save_palette` stores named hex colors as a real GIMP palette, kept between chats.
+- It can also pick an image's most common colors, each with its share in percent.
+- `get_palette` reads a palette back as hex, or lists every palette name.
+- `snap_to_palette` moves one layer's colors to the nearest palette colors.
+- Vector shapes and text stay editable; pixels go through GIMP's Indexed mode, soft edges kept.
+- "Nearest" is GIMP's own choice, so it matches what Image > Mode > Indexed would do.
 
 ## Selects areas
 

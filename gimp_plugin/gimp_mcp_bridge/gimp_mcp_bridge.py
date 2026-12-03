@@ -9,7 +9,9 @@ It waits with a blocking select() loop on one thread, like GIMP's own
 Script-Fu Server. That only blocks this plug-in's process; GIMP stays usable.
 """
 
+import collections
 import contextlib
+import difflib
 import io
 import json
 import math
@@ -42,7 +44,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 18  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 20  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -699,15 +701,32 @@ def draw_vector_shape(
         path = add_path(image, name, controls, closed=shape not in OPEN_SHAPES)
     layer = Gimp.VectorLayer.new(image, path)
     image.insert_layer(layer, None, 0)
-    layer.set_enable_fill(fill is not None)
-    if fill is not None:
-        layer.set_fill_color(Gegl.Color.new(fill))
-    layer.set_enable_stroke(stroke is not None)
-    if stroke is not None:
-        layer.set_stroke_color(Gegl.Color.new(stroke))
-        layer.set_stroke_width(float(width))
-    layer.refresh()  # a wider outline only grows the layer after refresh() (verified)
+    layer.set_enable_fill(False)  # a new vector layer starts with a white fill and black outline
+    layer.set_enable_stroke(False)
+    set_vector_style(layer, fill=fill, stroke=stroke, width=width if stroke else None)
     return layer
+
+
+def set_vector_style(
+    layer: Gimp.VectorLayer,
+    fill: str | None = None,
+    stroke: str | None = None,
+    width: float | None = None,
+) -> None:
+    """Turn on and set a vector layer's fill color, outline color and/or outline width.
+
+    Only what's given changes. Ends with refresh(): a wider outline only grows the
+    layer after it (verified; guard in tests/test_gimp_traps.py).
+    """
+    if fill is not None:
+        layer.set_enable_fill(True)
+        layer.set_fill_color(Gegl.Color.new(fill))
+    if stroke is not None:
+        layer.set_enable_stroke(True)
+        layer.set_stroke_color(Gegl.Color.new(stroke))
+    if width is not None:
+        layer.set_stroke_width(float(width))
+    layer.refresh()
 
 
 def handle_draw_shape(args: JsonDict) -> JsonDict:
@@ -1042,13 +1061,52 @@ def read_layer_changes(args: JsonDict, layer: Gimp.Layer) -> JsonDict:
                 "Positions count within the layer's group, or the image's top level.",
             )
         changes["position"] = position
+    changes.update(read_vector_style(args, layer))
     if not changes:
         raise CommandError(
             "InvalidArgument",
             "nothing to change",
-            "Give at least one of name, opacity, visible, mode, x, y, position.",
+            "Give at least one of name, opacity, visible, mode, x, y, position "
+            "(vector shapes also: fill_color, stroke_color, stroke_width).",
         )
     return changes
+
+
+VECTOR_STYLE_KEYS = ("fill_color", "stroke_color", "stroke_width")
+
+
+def read_vector_style(args: JsonDict, layer: Gimp.Layer) -> JsonDict:
+    """update_layer's vector-shape changes (fill/outline color, outline width), checked."""
+    style: JsonDict = {}
+    for key in ("fill_color", "stroke_color"):
+        color = args.get(key)
+        if color is None:
+            continue
+        if not is_hex_color(color) or is_see_through(color):
+            raise CommandError(
+                "InvalidArgument",
+                f"'{key}' must be a solid hex color like '#ff6600', not {color!r}",
+                "Vector shapes take solid colors; fade the whole layer with opacity.",
+            )
+        style[key] = color
+    if args.get("stroke_width") is not None:
+        width = require_int(args.get("stroke_width"), "stroke_width", example=4)
+        if not 1 <= width <= MAX_STROKE_WIDTH:
+            raise CommandError(
+                "InvalidArgument",
+                f"'stroke_width' must be from 1 to {MAX_STROKE_WIDTH} pixels, not {width}",
+                'e.g. {"stroke_width": 4}',
+            )
+        style["stroke_width"] = width
+    if style and not is_vector_shape(layer):
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer.get_id()} is not an editable vector shape, so it has no "
+            f"{', '.join(style)}",
+            "Only shapes drawn with draw_shape(vector=true) can be recolored this way "
+            '(get_image_state marks them "vector": true). For pixels use fill or adjust_colors.',
+        )
+    return style
 
 
 def handle_update_layer(args: JsonDict) -> JsonDict:
@@ -1070,6 +1128,13 @@ def handle_update_layer(args: JsonDict) -> JsonDict:
             layer.set_offsets(changes.get("x", x), changes.get("y", y))
         if "position" in changes:
             image.reorder_item(layer, layer.get_parent(), changes["position"])
+        if any(key in changes for key in VECTOR_STYLE_KEYS):
+            set_vector_style(
+                layer,
+                fill=changes.get("fill_color"),
+                stroke=changes.get("stroke_color"),
+                width=changes.get("stroke_width"),
+            )
     return layer_details(layer)
 
 
@@ -1261,18 +1326,27 @@ def wrapped_filter(layer: Gimp.Layer, operation: str, settings: JsonDict) -> Non
     middle = graph.create_child("gegl:crop")
     for key, number in (("x", 0), ("y", 0), ("width", w), ("height", h)):
         middle.set_property(key, float(number))
-    shadow = layer.get_shadow_buffer()
-    sink = graph.create_child("gegl:write-buffer")
-    sink.set_property("buffer", shadow)
     source.link(repeat)
     repeat.link(sheet)
     sheet.link(work)
     work.link(middle)
-    middle.link(sink)
+    write_to_shadow(layer, graph, middle)
+
+
+def write_to_shadow(layer: Gimp.Layer, graph: Gegl.Node, last: Gegl.Node) -> None:
+    """Send a GEGL graph's result into the layer, the way GIMP's own C plug-ins do.
+
+    It goes to the layer's shadow buffer; merge_shadow then applies it inside the
+    selection as one undoable change (verified).
+    """
+    shadow = layer.get_shadow_buffer()
+    sink = graph.create_child("gegl:write-buffer")
+    sink.set_property("buffer", shadow)
+    last.link(sink)
     sink.process()
     shadow.flush()
     layer.merge_shadow(True)  # True = undoable
-    layer.update(0, 0, w, h)
+    layer.update(0, 0, layer.get_width(), layer.get_height())
 
 
 def smooth_curve(points: list[tuple[float, float]]) -> Gimp.Curve:
@@ -1953,6 +2027,459 @@ def handle_export_image(args: JsonDict) -> JsonDict:
     return result
 
 
+DEFAULT_VARIANT_SIZES = (16, 32, 48, 64, 128, 256, 512)  # px, longest side (server: same)
+FAVICON_SIZES = (16, 32, 48)  # px, the usual favicon.ico sizes, one layer each
+MAX_VARIANTS = 20
+FILE_NAME_FORBIDDEN = set('<>:"/\\|?*')  # not allowed in Windows file names
+
+
+def read_variant_sizes(args: JsonDict) -> list[int]:
+    """args["sizes"] (default: the common logo set), each 1 to MAX_CANVAS_SIZE, sorted."""
+    sizes = args.get("sizes", list(DEFAULT_VARIANT_SIZES))
+    if not isinstance(sizes, list) or not 1 <= len(sizes) <= MAX_VARIANTS:
+        raise CommandError(
+            "InvalidArgument",
+            f"'sizes' must be a list of 1 to {MAX_VARIANTS} sizes in pixels",
+            'e.g. {"sizes": [16, 32, 64, 512]}; leave it out for the common logo set',
+        )
+    return sorted({require_size(size, "sizes") for size in sizes})
+
+
+def read_file_name(args: JsonDict) -> str:
+    """args["name"]: the start of every file name (e.g. "logo" -> logo-32.png)."""
+    name = args.get("name")
+    if (
+        not isinstance(name, str)
+        or not 0 < len(name) <= MAX_NAME_LENGTH
+        or FILE_NAME_FORBIDDEN & set(name)
+    ):
+        raise CommandError(
+            "InvalidArgument",
+            f"'name' must be a plain file name start like 'logo', not {name!r}",
+            "No folders or <>:\"/\\|?* in it; the folder goes in 'folder'.",
+        )
+    return name
+
+
+def scale_vector_outlines(layers: list[Gimp.Layer], factor: float) -> None:
+    """Scale every vector shape's outline width by `factor` (into groups too).
+
+    GIMP's Scale Image scales the shapes but keeps the outline width (verified), so a
+    variant would look different from the logo without this.
+    """
+    for layer in layers:
+        if layer.is_group():
+            scale_vector_outlines(layer.get_children(), factor)
+        elif is_vector_shape(layer) and layer.get_enable_stroke():
+            set_vector_style(layer, width=layer.get_stroke_width() * factor)
+
+
+def scaled_copy(source: Gimp.Image, longest: int) -> Gimp.Image:
+    """A duplicate of `source` scaled so its longest side is `longest`, shape kept.
+
+    Uses the interpolation from GIMP's Preferences, as Image > Scale Image does.
+    The caller deletes the copy.
+    """
+    copy = source.duplicate()
+    width, height = source.get_width(), source.get_height()
+    factor = longest / max(width, height)
+    copy.scale(max(1, round(width * factor)), max(1, round(height * factor)))
+    scale_vector_outlines(copy.get_layers(), factor)
+    return copy
+
+
+def add_square_icon(icon: Gimp.Image, source: Gimp.Image, size: int) -> None:
+    """Add `source`, scaled to fit `size` x `size` and centered, as one layer of `icon`.
+
+    An icon is square; a wide logo gets transparent space above and below.
+    """
+    image = scaled_copy(source, size)  # a whole image, so resize takes offsets
+    try:
+        left, top = (size - image.get_width()) // 2, (size - image.get_height()) // 2
+        image.resize(size, size, left, top)
+        merged = image.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+        if merged is None:  # hidden layers stay in the copy; only the merged one is used
+            raise CommandError("NothingVisible", "no visible layers to export", "Show a layer.")
+        if not merged.has_alpha():
+            merged.add_alpha()  # without alpha the new space is a color, and the ICO gets a palette
+        merged.resize_to_image_size()
+        layer = Gimp.Layer.new_from_drawable(merged, icon)
+        icon.insert_layer(layer, None, 0)
+        layer.set_name(f"{size}px")
+    finally:
+        image.delete()
+
+
+def favicon_image(source: Gimp.Image) -> Gimp.Image:
+    """A new image with one square layer per favicon size: how GIMP's ICO export reads it."""
+    icon = Gimp.Image.new(max(FAVICON_SIZES), max(FAVICON_SIZES), Gimp.ImageBaseType.RGB)
+    try:
+        for size in FAVICON_SIZES:
+            add_square_icon(icon, source, size)
+    except Exception:
+        icon.delete()
+        raise
+    return icon
+
+
+def save_file(image: Gimp.Image, path: Path) -> int:
+    """Save `image` to `path` (format from the extension); return the file's size in bytes."""
+    if not Gimp.file_save(
+        Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
+    ):
+        raise CommandError("ExportFailed", f"GIMP could not write {path}")
+    return path.stat().st_size
+
+
+def handle_export_variants(args: JsonDict) -> JsonDict:
+    """Save the image (or one layer) as PNGs at several sizes, plus favicon.ico if asked.
+
+    Works on copies: the image itself is unchanged. Every file is checked before the
+    first one is written, so a refusal never leaves half the set behind.
+    """
+    folder = require_path(args.get("folder"), "folder")
+    if not folder.is_dir():
+        raise CommandError(
+            "InvalidArgument", f"the folder {folder} doesn't exist", "Use an existing folder."
+        )
+    name = read_file_name(args)
+    sizes = read_variant_sizes(args)
+    transparent, favicon = read_flag(args, "transparent"), read_flag(args, "favicon")
+    layer_id = args.get("layer_id")
+    if layer_id is not None and (args.get("image_id") is not None or transparent):
+        raise CommandError(
+            "InvalidArgument",
+            "'layer_id' can't be used with 'image_id' or 'transparent'",
+            "layer_id saves that layer alone (already without the others); image_id with "
+            "transparent saves the image without its bottom layer.",
+        )
+    targets = [folder / f"{name}-{size}.png" for size in sizes]
+    icon_path = folder / "favicon.ico"
+    existing = [p for p in [*targets, *([icon_path] if favicon else [])] if p.exists()]
+    if existing and args.get("overwrite") is not True:
+        raise CommandError(
+            "FileExists",
+            f"{len(existing)} of the files already exist, e.g. {existing[0]}",
+            "Pick another name or folder, or pass overwrite=true if replacing them is wanted.",
+        )
+    layer = find_layer(layer_id) if layer_id is not None else None
+    image = layer.get_image() if layer is not None else find_image(args)
+    base = image_with_only(layer) if layer is not None else image.duplicate()
+    try:
+        if transparent:
+            bottom = base.get_layers()[-1]
+            if len(base.get_layers()) < 2:
+                raise CommandError(
+                    "InvalidArgument",
+                    "transparent leaves out the bottom layer, but it's the image's only layer",
+                    "Leave out transparent, or draw the logo on its own layer first.",
+                )
+            bottom.set_visible(False)
+        files: list[JsonDict] = []
+        for size, path in zip(sizes, targets, strict=True):
+            copy = scaled_copy(base, size)
+            try:
+                files.append(
+                    {
+                        "path": str(path),
+                        "width": copy.get_width(),
+                        "height": copy.get_height(),
+                        "bytes": save_file(copy, path),
+                    }
+                )
+            finally:
+                copy.delete()
+        if favicon:
+            icon = favicon_image(base)
+            try:
+                files.append(
+                    {
+                        "path": str(icon_path),
+                        "sizes": list(FAVICON_SIZES),
+                        "bytes": save_file(icon, icon_path),
+                    }
+                )
+            finally:
+                icon.delete()
+    finally:
+        base.delete()
+    return {"image_id": image.get_id(), "files": files}
+
+
+# ---------------------------------------------------------------- palettes
+
+DEFAULT_PICK_COUNT = 5  # colors picked from an image (server: same)
+MAX_PICK_COUNT = 32
+MAX_PALETTE_COLORS = 256
+PICK_SAMPLE_SIZE = 512  # px; bigger images are sampled at this size (nearest neighbour)
+
+
+def find_palette(name: object) -> Gimp.Palette:
+    """GIMP's palette with this exact name, or InvalidArgument listing close (or all) names."""
+    palette = Gimp.Palette.get_by_name(name) if isinstance(name, str) and name else None
+    if palette is None:
+        names = [p.get_name() for p in Gimp.palettes_get_list("")]
+        close = []
+        if isinstance(name, str) and name:
+            # GIMP's own filter only finds names containing the text; difflib also
+            # catches typos ("Suny" -> "Sunny"), so the model gets a short list.
+            wanted = name.lower()
+            close = [n for n in names if wanted in n.lower()]
+            close += [n for n in difflib.get_close_matches(name, names, n=5) if n not in close]
+        names = close or names
+        raise CommandError(
+            "InvalidArgument",
+            f"no palette named {name!r}",
+            f"{'Close' if close else 'Existing'} palettes: {', '.join(names[:30])}. "
+            "Make one with save_palette.",
+        )
+    return palette
+
+
+def read_palette_name(args: JsonDict) -> str:
+    """args["name"]: a palette name, 1 to MAX_NAME_LENGTH characters."""
+    name = args.get("name")
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= MAX_NAME_LENGTH:
+        raise CommandError(
+            "InvalidArgument",
+            f"'name' must be text of 1 to {MAX_NAME_LENGTH} characters",
+            'e.g. {"name": "Sunny brand"}',
+        )
+    return name
+
+
+def read_named_colors(args: JsonDict) -> list[tuple[str, str]]:
+    """args["colors"]: {"entry name": "#rrggbb", ...} in order, checked."""
+    colors = args.get("colors")
+    if (
+        not isinstance(colors, dict)
+        or not 1 <= len(colors) <= MAX_PALETTE_COLORS
+        or not all(isinstance(k, str) and 0 < len(k) <= MAX_NAME_LENGTH for k in colors)
+        or not all(is_hex_color(v) for v in colors.values())
+    ):
+        raise CommandError(
+            "InvalidArgument",
+            f"'colors' must map 1 to {MAX_PALETTE_COLORS} names to hex colors",
+            'e.g. {"colors": {"primary": "#ff6600", "ink": "#222222", "paper": "#ffffff"}}',
+        )
+    return list(colors.items())
+
+
+def most_common_colors(source: Gimp.Image, count: int) -> list[JsonDict]:
+    """The `count` most common colors of `source`'s visible layers, with their share in %.
+
+    GIMP's Palettes > Import from image does the same (most frequent exact colors), which
+    keeps a logo's real colors; Indexed mode's "optimum palette" shifts them and adds
+    edge blends (verified). Fully transparent pixels don't count. `source` is a
+    temporary image: it gets merged and maybe shrunk.
+    """
+    merged = source.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+    if merged is None:
+        raise CommandError(
+            "NothingVisible", "no visible layers to pick colors from", "Show a layer."
+        )
+    merged.resize_to_image_size()
+    width, height = source.get_width(), source.get_height()
+    if max(width, height) > PICK_SAMPLE_SIZE:  # sample big images; exact colors stay exact
+        factor = PICK_SAMPLE_SIZE / max(width, height)
+        width, height = max(1, round(width * factor)), max(1, round(height * factor))
+        with user_context_kept():
+            Gimp.context_set_interpolation(Gimp.InterpolationType.NONE)
+            source.scale(width, height)
+    data = merged.get_buffer().get(
+        Gegl.Rectangle.new(0, 0, width, height), 1.0, "R'G'B'A u8", Gegl.AbyssPolicy.NONE
+    )
+    counts = collections.Counter(
+        data[i : i + 3].hex() for i in range(0, len(data), 4) if data[i + 3] > 0
+    )
+    total = sum(counts.values()) or 1
+    return [
+        {"name": f"color {number}", "hex": f"#{rgb}", "share": round(100 * n / total, 1)}
+        for number, (rgb, n) in enumerate(counts.most_common(count), start=1)
+    ]
+
+
+def picked_colors(args: JsonDict) -> list[JsonDict]:
+    """The main colors of from_layer_id (that layer alone) or from_image_id (visible layers)."""
+    count = require_int(args.get("count", DEFAULT_PICK_COUNT), "count", example=5)
+    if not 1 <= count <= MAX_PICK_COUNT:
+        raise CommandError(
+            "InvalidArgument", f"'count' must be from 1 to {MAX_PICK_COUNT}", 'e.g. {"count": 5}'
+        )
+    layer_id = args.get("from_layer_id")
+    if layer_id is not None:
+        temporary = image_with_only(find_layer(layer_id))
+    else:
+        temporary = find_image({"image_id": args.get("from_image_id")}).duplicate()
+    try:
+        return most_common_colors(temporary, count)
+    finally:
+        temporary.delete()
+
+
+def handle_save_palette(args: JsonDict) -> JsonDict:
+    """Save a named GIMP palette from named colors, or from an image's main colors.
+
+    It's a file in the user's GIMP palettes folder and shows in GIMP's Palettes panel.
+    An existing palette is replaced only with overwrite=true; GIMP's own never.
+    """
+    name = read_palette_name(args)
+    sources = [key for key in ("colors", "from_image_id", "from_layer_id") if key in args]
+    if len(sources) != 1:
+        raise CommandError(
+            "InvalidArgument",
+            "give exactly one of 'colors', 'from_image_id' or 'from_layer_id'",
+            'e.g. {"name": "Sunny", "colors": {"primary": "#ff6600"}} or '
+            '{"name": "Sunny", "from_image_id": 1, "count": 5}',
+        )
+    existing = Gimp.Palette.get_by_name(name)
+    if existing is not None and not existing.is_editable():
+        raise CommandError(
+            "InvalidArgument", f"{name!r} is one of GIMP's own palettes", "Pick another name."
+        )
+    if existing is not None and args.get("overwrite") is not True:
+        raise CommandError(
+            "PaletteExists",
+            f"a palette named {name!r} already exists",
+            "Pick another name, or pass overwrite=true if replacing it is really wanted.",
+        )
+    if sources == ["colors"]:
+        entries: list[JsonDict] = [{"name": n, "hex": h} for n, h in read_named_colors(args)]
+    else:
+        entries = picked_colors(args)
+    if existing is not None:
+        existing.delete()  # removes its file; the new one takes its place
+    palette = Gimp.Palette.new(name)
+    for entry in entries:
+        palette.add_entry(entry["name"], Gegl.Color.new(entry["hex"]))
+    return {"name": palette.get_name(), "colors": entries, "replaced": existing is not None}
+
+
+def palette_entries(palette: Gimp.Palette) -> list[JsonDict]:
+    """A palette's entries as [{"name", "hex"}], in order."""
+    return [
+        {"name": palette.get_entry_name(index)[1], "hex": color_to_hex(color)}
+        for index, color in enumerate(palette.get_colors())
+    ]
+
+
+def handle_get_palette(args: JsonDict) -> JsonDict:
+    """One palette's named colors as hex; without a name, the names of every palette."""
+    if args.get("name") is None:
+        return {"palettes": [p.get_name() for p in Gimp.palettes_get_list("")]}
+    palette = find_palette(args.get("name"))
+    return {
+        "name": palette.get_name(),
+        "editable": palette.is_editable(),
+        "colors": palette_entries(palette),
+    }
+
+
+def nearest_palette_color(color: Gegl.Color, palette: Gimp.Palette) -> str:
+    """The palette color GIMP itself would pick for `color`, as hex.
+
+    A 1-pixel image goes through Indexed mode with the palette, exactly as snapped
+    pixels do; GIMP's choice differs from plain RGB distance (verified).
+    """
+    one = Gimp.Image.new(1, 1, Gimp.ImageBaseType.RGB)
+    try:
+        layer = Gimp.Layer.new(
+            one, "color", 1, 1, Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        one.insert_layer(layer, None, 0)
+        layer.set_pixel(0, 0, color)
+        one.convert_indexed(
+            Gimp.ConvertDitherType.NONE,
+            Gimp.ConvertPaletteType.CUSTOM,
+            0,
+            False,
+            False,
+            palette.get_name(),
+        )
+        return color_to_hex(layer.get_pixel(0, 0))
+    finally:
+        one.delete()
+
+
+def snap_pixels(layer: Gimp.Layer, palette: Gimp.Palette) -> None:
+    """Change every pixel of `layer` to its nearest palette color, keeping soft edges.
+
+    GIMP's Image > Mode > Indexed (no dithering, custom palette) runs on a copy in a
+    temporary image. Indexed images only have on/off transparency, so the copy's
+    transparency waits in a layer mask meanwhile (Add Layer Mask > Transfer alpha) and
+    is applied back after: soft edges stay soft (verified). The result goes back into
+    the layer through its shadow buffer: same layer, undoable, inside the selection.
+    """
+    temporary = image_with_only(layer)
+    try:
+        copy = temporary.get_layers()[0]
+        if copy.has_alpha():
+            copy.add_mask(copy.create_mask(Gimp.AddMaskType.ALPHA_TRANSFER))
+        temporary.convert_indexed(
+            Gimp.ConvertDitherType.NONE,
+            Gimp.ConvertPaletteType.CUSTOM,
+            0,
+            False,
+            True,
+            palette.get_name(),
+        )
+        temporary.convert_rgb()
+        if copy.get_mask() is not None:
+            copy.remove_mask(Gimp.MaskApplyMode.APPLY)
+        graph = Gegl.Node()
+        source = graph.create_child("gegl:buffer-source")
+        source.set_property("buffer", copy.get_buffer())
+        write_to_shadow(layer, graph, source)
+    finally:
+        temporary.delete()
+
+
+def handle_snap_to_palette(args: JsonDict) -> JsonDict:
+    """Change one layer's colors to the nearest colors of a palette; one undo step.
+
+    Vector shapes and text keep being editable: their colors are set to the nearest
+    palette color. Pixel layers go through GIMP's Indexed conversion (soft edges kept).
+    """
+    layer = find_layer(args.get("layer_id"))
+    palette = find_palette(args.get("palette"))
+    if not palette.get_colors():
+        raise CommandError(
+            "InvalidArgument", f"palette {palette.get_name()!r} has no colors", "Add colors first."
+        )
+    if layer.is_group():
+        raise CommandError(
+            "InvalidArgument",
+            f"layer {layer.get_id()} is a layer group",
+            "Snap the layers inside it one by one (ids from get_image_state).",
+        )
+    image = layer.get_image()
+    colors: JsonDict = {}
+    with one_undo_step(image):
+        if is_vector_shape(layer):
+            kind = "vector"
+            if layer.get_enable_fill():
+                colors["fill_color"] = nearest_palette_color(layer.get_fill_color(), palette)
+            if layer.get_enable_stroke():
+                colors["stroke_color"] = nearest_palette_color(layer.get_stroke_color(), palette)
+            set_vector_style(
+                layer, fill=colors.get("fill_color"), stroke=colors.get("stroke_color")
+            )
+        elif isinstance(layer, Gimp.TextLayer):
+            kind = "text"
+            colors["color"] = nearest_palette_color(layer.get_color(), palette)
+            layer.set_color(Gegl.Color.new(colors["color"]))
+        else:
+            kind = "pixels"
+            snap_pixels(layer, palette)
+    return {
+        **changed_layer(layer),
+        "palette": palette.get_name(),
+        "kind": kind,
+        "colors": colors,  # the new colors of a vector shape or text; empty for pixels
+        "selection": selection_box(image) if kind == "pixels" else None,
+    }
+
+
 # ---------------------------------------------------------------- selection
 
 CHANNEL_OPS = {
@@ -2318,6 +2845,10 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "make_seamless": handle_make_seamless,
     "generate_texture": handle_generate_texture,
     "generate_map_set": handle_generate_map_set,
+    "export_variants": handle_export_variants,
+    "save_palette": handle_save_palette,
+    "get_palette": handle_get_palette,
+    "snap_to_palette": handle_snap_to_palette,
 }
 
 

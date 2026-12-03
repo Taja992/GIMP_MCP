@@ -14,7 +14,7 @@ from typing import Any
 JsonDict = dict[str, Any]
 
 DEFAULT_HOST = "127.0.0.1"
-PROTOCOL_VERSION = 18  # the bridge protocol this server speaks; must match the plug-in's
+PROTOCOL_VERSION = 20  # the bridge protocol this server speaks; must match the plug-in's
 CONNECT_TIMEOUT = 3.0  # seconds; the bridge is on this computer, so it answers fast or not at all
 DEFAULT_TIMEOUT = 30.0  # seconds to wait for a reply; filters on big images can be slow
 MAX_REPLY_BYTES = 16 * 1024 * 1024  # asyncio's default line limit (64 KiB) is too small

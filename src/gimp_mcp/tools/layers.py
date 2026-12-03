@@ -6,6 +6,7 @@ from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
 from gimp_mcp.app import AppContext, HexColor, JsonDict, call_bridge, given_args, server
+from gimp_mcp.tools.draw import MAX_STROKE_WIDTH
 from gimp_mcp.tools.image import MAX_CANVAS_SIZE
 from gimp_mcp.tools.look import run_and_show
 
@@ -80,14 +81,28 @@ async def update_layer(
     position: Annotated[
         int | None, Field(ge=0, description="Stack order: 0 = top of its group or the image.")
     ] = None,
+    fill_color: Annotated[
+        HexColor | None, Field(description="Vector shapes only: new solid inside color.")
+    ] = None,
+    stroke_color: Annotated[
+        HexColor | None, Field(description="Vector shapes only: new solid outline color.")
+    ] = None,
+    stroke_width: Annotated[
+        int | None,
+        Field(ge=1, le=MAX_STROKE_WIDTH, description="Vector shapes only: outline width in px."),
+    ] = None,
 ) -> list[Image | str] | JsonDict:
     """Change one or more things about a layer; give only what should change.
 
     opacity makes the whole layer see-through (editable later, unlike
     "#rrggbbaa" paint). x, y move the layer (image pixels, top-left corner).
     position reorders it: 0 is the top, get_image_state lists the order.
+    fill_color, stroke_color and stroke_width recolor a vector shape
+    (draw_shape vector=true; get_image_state marks it "vector": true) without
+    redrawing it; giving one turns that part on. Other layers refuse them.
 
     Example: update_layer(layer_id=7, opacity=50, mode="multiply").
+    Example (recolor a logo shape): update_layer(layer_id=9, fill_color="#1e88e5").
 
     Reply: JSON {"ok": true, "result": {"image_id", "layer_id", "layer_name", "x",
     "y", "width", "height", "opacity", "visible", "mode", "position"}}; a small
@@ -102,6 +117,9 @@ async def update_layer(
         x=x,
         y=y,
         position=position,
+        fill_color=fill_color,
+        stroke_color=stroke_color,
+        stroke_width=stroke_width,
     )
     if args.keys() <= {"layer_id", "name"}:  # a rename (or nothing) changes nothing you can see
         return await call_bridge(ctx, "update_layer", args)

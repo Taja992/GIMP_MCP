@@ -241,6 +241,30 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "colors": None,
         "selection": None,
     },
+    "export_variants": {
+        "image_id": 1,
+        "files": [
+            {"path": "C:/out/logo-16.png", "width": 16, "height": 16, "bytes": 512},
+            {"path": "C:/out/favicon.ico", "sizes": [16, 32, 48], "bytes": 4096},
+        ],
+    },
+    "save_palette": {
+        "name": "Sunny",
+        "colors": [{"name": "primary", "hex": "#ff6600"}],
+        "replaced": False,
+    },
+    "get_palette": {
+        "name": "Sunny",
+        "editable": True,
+        "colors": [{"name": "primary", "hex": "#ff6600"}],
+    },
+    "snap_to_palette": {
+        **CHANGED_LAYER,
+        "palette": "Sunny",
+        "kind": "vector",
+        "colors": {"fill_color": "#ff6600"},
+        "selection": None,
+    },
 }
 
 

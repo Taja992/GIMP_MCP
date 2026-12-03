@@ -1351,6 +1351,203 @@ def check_svg_export() -> str:
     return f"svg tags {found}, colors kept; one vector layer = one path; no stray images"
 
 
+def ico_entry_count(path: Path) -> int:
+    """How many icons an .ico file holds (its header: reserved, type 1, count)."""
+    reserved, kind, count = struct.unpack("<HHH", path.read_bytes()[:6])
+    if reserved != 0 or kind != 1:
+        raise RuntimeError(f"{path.name} is not an icon file")
+    return count
+
+
+def check_variants() -> str:
+    """What export_variants relies on.
+
+    - image.scale on a duplicate keeps the original; vector outlines keep their width
+      (trap), so the copy's widths are scaled by hand and refresh()ed.
+    - A square icon: resize the image with offsets, merge visible, add alpha.
+    - One layer per size in one image saves as one .ico holding every size; with alpha
+      no stray "ICO" palette appears.
+    """
+    image, background = new_rgba_image(200, 100)
+    copy = icon = None
+    try:
+        background.fill(Gimp.FillType.WHITE)
+        logo = Gimp.VectorLayer.new(image, box_path(image, "rectangle", (25, 25, 150, 50)))
+        image.insert_layer(logo, None, 0)
+        logo.set_fill_color(Gegl.Color.new("#ff6600"))
+        logo.set_stroke_color(Gegl.Color.new("#222222"))
+        logo.set_stroke_width(12.0)
+        logo.refresh()
+
+        copy = image.duplicate()
+        copy.scale(50, 25)
+        scaled = copy.get_layers()[0]
+        kept = scaled.get_stroke_width()
+        scaled.set_stroke_width(kept * 0.25)
+        scaled.refresh()
+        if kept != 12.0 or scaled.get_stroke_width() != 3.0 or logo.get_stroke_width() != 12.0:
+            raise RuntimeError(f"outline after scale {kept}, then {scaled.get_stroke_width()}")
+        if (image.get_width(), copy.get_width(), copy.get_height()) != (200, 50, 25):
+            raise RuntimeError("the duplicate's scale changed the original or the shape")
+
+        background.set_visible(False)  # transparent=true leaves out the bottom layer
+        icon = Gimp.Image.new(48, 48, Gimp.ImageBaseType.RGB)
+        for size in (16, 32, 48):
+            square = image.duplicate()
+            try:
+                square.scale(size, size // 2)
+                outline = square.get_layers()[0]  # the logo: outline scaled like the bridge does
+                outline.set_stroke_width(outline.get_stroke_width() * size / 200)
+                outline.refresh()
+                Gimp.Image.resize(square, size, size, 0, (size - square.get_height()) // 2)
+                merged = square.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+                if not merged.has_alpha():
+                    merged.add_alpha()
+                merged.resize_to_image_size()
+                layer = Gimp.Layer.new_from_drawable(merged, icon)
+                icon.insert_layer(layer, None, 0)
+                layer.set_name(f"{size}px")
+            finally:
+                square.delete()
+        top_row, middle = image_pixel(layer, 24, 2), image_pixel(layer, 24, 24)
+        if top_row[6:] != "00" or middle != "ff6600ff":
+            raise RuntimeError(f"48 px icon: top row {top_row}, middle {middle}")
+
+        OUT_DIR.mkdir(exist_ok=True)
+        path = OUT_DIR / "verify_favicon.ico"
+        palettes_before = len(Gimp.palettes_get_list("ICO"))
+        Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, icon, Gio.File.new_for_path(str(path)), None)
+        entries = ico_entry_count(path)
+        stray = len(Gimp.palettes_get_list("ICO")) - palettes_before
+        if entries != 3 or stray:
+            raise RuntimeError(f"ico holds {entries} icons; {stray} stray ICO palette(s)")
+    finally:
+        for done in (image, copy, icon):
+            if done is not None:
+                done.delete()
+    return (
+        f"outline stays {kept} px after scale, set to 3.0 by hand; original untouched; "
+        f"wide logo centered on a see-through square; .ico with {entries} sizes, no palette"
+    )
+
+
+def check_palette_snap() -> str:
+    """What save_palette, get_palette and snap_to_palette rely on.
+
+    - Gimp.Palette.new + add_entry; get_colors / get_entry_name read it back.
+    - Most common exact colors find the real brand colors (edge blends are rare).
+    - The nearest color by GIMP: a 1x1 image through Indexed with the custom palette.
+    - Snap: copy -> Transfer-alpha mask -> Indexed (no dither) -> RGB -> apply mask ->
+      shadow buffer of the same layer: exact colors, soft edges kept, selection obeyed.
+    - A text layer is recolored with set_color and stays text.
+    """
+    palette = Gimp.Palette.new("verify brand")
+    image, layer = new_rgba_image(100, 100)
+    try:
+        for name, hex_color in (("primary", "#ff6600"), ("ink", "#222222"), ("paper", "#ffffff")):
+            palette.add_entry(name, Gegl.Color.new(hex_color))
+        read_back = [
+            (palette.get_entry_name(i)[1], color_hex(color)[:6])
+            for i, color in enumerate(palette.get_colors())
+        ]
+        if read_back != [("primary", "ff6600"), ("ink", "222222"), ("paper", "ffffff")]:
+            raise RuntimeError(f"palette reads back {read_back}")
+
+        nearest = {}
+        for hex_color in ("#f06010", "#303030", "#888888"):
+            one = Gimp.Image.new(1, 1, Gimp.ImageBaseType.RGB)
+            dot = Gimp.Layer.new(
+                one, "c", 1, 1, Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+            )
+            one.insert_layer(dot, None, 0)
+            dot.set_pixel(0, 0, Gegl.Color.new(hex_color))
+            one.convert_indexed(
+                Gimp.ConvertDitherType.NONE,
+                Gimp.ConvertPaletteType.CUSTOM,
+                0,
+                False,
+                False,
+                palette.get_name(),
+            )
+            nearest[hex_color] = color_hex(dot.get_pixel(0, 0))[:6]
+            one.delete()
+        if nearest["#f06010"] != "ff6600" or nearest["#303030"] != "222222":
+            raise RuntimeError(f"nearest colors {nearest}")
+
+        # An off-brand orange circle with soft (antialiased) edges, on a transparent layer.
+        Gimp.context_push()
+        Gimp.context_set_antialias(True)
+        image.select_ellipse(Gimp.ChannelOps.REPLACE, 10, 10, 80, 80)
+        Gimp.context_set_foreground(Gegl.Color.new("#f06010"))
+        layer.edit_fill(Gimp.FillType.FOREGROUND)
+        Gimp.context_pop()
+        Gimp.Selection.none(image)
+        soft_before = soft_pixels(layer, 30, 100)
+
+        counts: dict[str, int] = {}
+        data = layer.get_buffer().get(
+            Gegl.Rectangle.new(0, 0, 100, 100), 1.0, "R'G'B'A u8", Gegl.AbyssPolicy.NONE
+        )
+        for i in range(0, len(data), 4):
+            if data[i + 3]:
+                key = data[i : i + 3].hex()
+                counts[key] = counts.get(key, 0) + 1
+        top = max(counts, key=counts.__getitem__)
+        if top != "f06010":
+            raise RuntimeError(f"most common color {top}")
+
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, 50, 100)  # the left half only
+        layer_id = layer.get_id()
+        temporary = Gimp.Image.new(100, 100, Gimp.ImageBaseType.RGB)
+        copy = Gimp.Layer.new_from_drawable(layer, temporary)
+        temporary.insert_layer(copy, None, 0)
+        copy.add_mask(copy.create_mask(Gimp.AddMaskType.ALPHA_TRANSFER))
+        temporary.convert_indexed(
+            Gimp.ConvertDitherType.NONE,
+            Gimp.ConvertPaletteType.CUSTOM,
+            0,
+            False,
+            True,
+            palette.get_name(),
+        )
+        temporary.convert_rgb()
+        copy.remove_mask(Gimp.MaskApplyMode.APPLY)
+        graph = Gegl.Node()
+        source = graph.create_child("gegl:buffer-source")
+        source.set_property("buffer", copy.get_buffer())
+        shadow = layer.get_shadow_buffer()
+        sink = graph.create_child("gegl:write-buffer")
+        sink.set_property("buffer", shadow)
+        source.link(sink)
+        sink.process()
+        shadow.flush()
+        layer.merge_shadow(True)
+        layer.update(0, 0, 100, 100)
+        temporary.delete()
+        Gimp.Selection.none(image)
+        left, right = image_pixel(layer, 30, 50), image_pixel(layer, 70, 50)
+        soft_after = soft_pixels(layer, 30, 50)  # the left edge only: inside the selection
+        if left != "ff6600ff" or right != "f06010ff" or layer.get_id() != layer_id:
+            raise RuntimeError(f"after snap: left {left}, right {right}")
+        if soft_after == 0:
+            raise RuntimeError("snapping made the soft edge hard")
+
+        font = Gimp.Font.get_by_name("Sans-serif")
+        text = Gimp.TextLayer.new(image, "Hi", font, 20.0, Gimp.Unit.pixel())
+        image.insert_layer(text, None, 0)
+        text.set_color(Gegl.Color.new(f"#{nearest['#303030']}"))
+        if not text.is_text_layer() or color_hex(text.get_color())[:6] != "222222":
+            raise RuntimeError("the text layer wasn't recolored as text")
+    finally:
+        image.delete()
+        palette.delete()
+    return (
+        f"palette read back by name; nearest by GIMP {nearest}; most common = f06010; "
+        f"snap left half -> ff6600, right kept, soft edge pixels {soft_before} -> "
+        f"{soft_after} (half row); same layer; text recolored as text"
+    )
+
+
 def check_gegl_ops() -> str:
     """Report which of the GEGL operations we plan to use are available."""
     missing = [op for op in WANTED_GEGL_OPS if not Gegl.has_operation(op)]
@@ -1409,6 +1606,8 @@ def main() -> None:
         ("Map set", check_map_set),
         ("Vector shapes", check_vector_shapes),
         ("SVG export", check_svg_export),
+        ("Variants", check_variants),
+        ("Palette snap", check_palette_snap),
     ]
     results = [run_check(name, check) for name, check in checks]
 
