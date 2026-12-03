@@ -84,14 +84,23 @@ def test_non_ascii_guard_fires():
     assert non_ascii_lines('print("ok")\nprint("a → b")\n') == [2]
 
 
+def called_name(call: ast.Call) -> str | None:
+    """The name a call uses: "f" for f(...) and for module.f(...)."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
 def functions_calling(source: str, name: str) -> set[str]:
-    """Names of the top-level functions in `source` that call `name(...)`."""
+    """Names of the top-level functions in `source` that call `name(...)` or `x.name(...)`."""
     return {
         function.name
         for function in ast.parse(source).body
         if isinstance(function, ast.FunctionDef)
         for node in ast.walk(function)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
+        if isinstance(node, ast.Call) and called_name(node) == name
     }
 
 
@@ -141,3 +150,17 @@ def test_resize_guard_fires():
     source = "layer.resize(10, 10, 0, 0)\nGimp.Layer.resize(layer, 10, 10, 0, 0)\n"
 
     assert four_argument_resizes(source) == ["layer.resize(10, 10, 0, 0)"]
+
+
+def test_only_use_paint_color_sets_the_paint_color():
+    # GIMP ignores a color's alpha when painting: "#ff000080" came out solid red until
+    # use_paint_color turned the alpha into the paint opacity. Paint colors go through it.
+    callers = functions_calling(BRIDGE_FILE.read_text(encoding="utf-8"), "context_set_foreground")
+
+    assert callers == {"use_paint_color"}
+
+
+def test_paint_color_guard_fires():
+    source = "def paint(layer):\n    Gimp.context_set_foreground(Gegl.Color.new('#fff'))\n"
+
+    assert functions_calling(source, "context_set_foreground") == {"paint"}

@@ -63,7 +63,8 @@ Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 ellipses, lines, polygons and smooth curves through points, add_text for text (each on \
 its own new layer, so one part can be fixed alone); transform_layer to scale, rotate, \
 flip or crop a layer; resize_canvas for more room; select_region or select_by_color \
-first to limit an execute_python edit to an area; export_image to save the result; \
+to pick an area, then fill to paint it (a selection also limits execute_python edits); \
+export_image to save the result; \
 execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush().

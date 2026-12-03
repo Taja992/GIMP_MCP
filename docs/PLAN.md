@@ -86,7 +86,9 @@ Shared:
 - [x] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color` (protocol 9; replace/add/subtract/intersect; reply = selection box, no picture)
 - [x] Draw: `draw_shape` rectangle/ellipse/line/polygon (protocol 7; a new layer per shape, 512 px picture back; verified end to end against headless GIMP)
 - [x] Draw: `draw_shape` curves: `curve` / `closed_curve` through points, handles from `geometry.smooth_controls` (protocol 8; verified end to end against headless GIMP; no `arc`: points cover it, angles confuse small models)
-- [ ] Draw: `fill` (fg/bg/pattern/color), `draw_gradient`, `stroke_path`
+- [x] Draw: `fill` (protocol 10): one hex color into the selection, or the whole layer if nothing is selected; a new layer on top unless `layer_id`; `"transparent"` erases (layer_id only). Fixed on the way: GIMP ignored the alpha of `#rrggbbaa` colors in every tool (now the paint opacity, `use_paint_color`)
+- [ ] Draw: `draw_gradient` (two or more hex colors, linear/radial, from point to point; gradient backgrounds)
+- ~~Draw: `stroke_path`~~ dropped: `draw_shape` line/curve already stroke paths; fg/bg fill modes dropped: tools take hex colors
 - [x] Text: `add_text` (font, size, color, alignment, box) (protocol 9; editable text layer, centered when x/y left out, unknown font lists close names)
 - [x] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas` (protocol 9; all verified end to end against headless GIMP)
 - [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)
@@ -94,6 +96,7 @@ Shared:
 - [ ] All mutating tools wrapped in undo groups
 
 Textures (Blender):
+- [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line
 - [ ] `make_seamless` + `get_tiled_preview(tiles=2|3)` so the model can spot seams
 - [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
 - [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available

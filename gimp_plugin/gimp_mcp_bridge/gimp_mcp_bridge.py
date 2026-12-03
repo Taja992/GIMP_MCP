@@ -42,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 9  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 10  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -313,6 +313,18 @@ def user_context_kept() -> Generator[None]:
         Gimp.context_pop()
 
 
+def use_paint_color(color: str) -> None:
+    """Paint in `color` from now on, see-through part included. Call inside user_context_kept().
+
+    GIMP ignores a color's alpha when it fills or strokes; only the paint opacity makes
+    paint see-through (verified). So "#ff000080" sets red at 50% opacity. The only
+    place that sets the paint color (guard in test_gimp_traps.py).
+    """
+    gegl_color = Gegl.Color.new(color)
+    Gimp.context_set_foreground(gegl_color)
+    Gimp.context_set_opacity(gegl_color.get_rgba()[3] * 100.0)  # (r, g, b, alpha 0-1)
+
+
 def handle_create_canvas(args: JsonDict) -> JsonDict:
     """Make a new image with one "Background" layer filled with a color, and show it.
 
@@ -330,6 +342,8 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
         )
 
     transparent = background == "transparent"
+    # A see-through color needs a layer with alpha to show it.
+    see_through = transparent or Gegl.Color.new(background).get_rgba()[3] < 1
     image = Gimp.Image.new(width, height, Gimp.ImageBaseType.RGB)
     try:
         image.undo_disable()  # the setup below isn't something to undo
@@ -338,7 +352,7 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
             "Background",
             width,
             height,
-            Gimp.ImageType.RGBA_IMAGE if transparent else Gimp.ImageType.RGB_IMAGE,
+            Gimp.ImageType.RGBA_IMAGE if see_through else Gimp.ImageType.RGB_IMAGE,
             100.0,
             Gimp.LayerMode.NORMAL,
         )
@@ -347,8 +361,8 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
             layer.fill(Gimp.FillType.TRANSPARENT)
         else:
             with user_context_kept():
-                Gimp.context_set_foreground(Gegl.Color.new(background))
-                layer.fill(Gimp.FillType.FOREGROUND)
+                use_paint_color(background)
+                layer.edit_fill(Gimp.FillType.FOREGROUND)  # layer.fill ignores opacity
         image.undo_enable()
         image.clean_all()  # nothing to save yet, like a fresh File > New image
     except Exception:
@@ -481,8 +495,8 @@ def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
     return shape, fill, stroke, width
 
 
-def shape_target(args: JsonDict) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
-    """The image to draw in, the layer to draw on (None = make a new one) and its name."""
+def paint_target(args: JsonDict, default_name: str) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
+    """The image to paint in, the layer to paint on (None = make a new one) and its name."""
     name = args.get("name")
     if name is not None and (not isinstance(name, str) or not 0 < len(name) <= MAX_NAME_LENGTH):
         raise CommandError(
@@ -492,7 +506,7 @@ def shape_target(args: JsonDict) -> tuple[Gimp.Image, Gimp.Layer | None, str]:
         )
     layer_id = args.get("layer_id")
     if layer_id is None:
-        return find_image(args), None, name or args["shape"]
+        return find_image(args), None, name or default_name
     if name is not None:
         raise CommandError(
             "InvalidArgument",
@@ -525,7 +539,7 @@ def selection_kept(image: Gimp.Image) -> Generator[None]:
 
 def paint(layer: Gimp.Layer, color: str, stroke: bool) -> None:
     """Fill (or outline, if `stroke`) the current selection on `layer` in `color`."""
-    Gimp.context_set_foreground(Gegl.Color.new(color))
+    use_paint_color(color)
     if stroke:
         layer.edit_stroke_selection()
     else:
@@ -581,7 +595,7 @@ def draw_point_shape(
             paint(layer, fill, stroke=False)
         if stroke is not None:
             Gimp.Selection.none(image)  # a selection would clip the stroke
-            Gimp.context_set_foreground(Gegl.Color.new(stroke))
+            use_paint_color(stroke)
             layer.edit_stroke_item(path)
     finally:
         image.remove_path(path)
@@ -610,21 +624,12 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
             controls = [point for point in points for _ in range(3)]
         xs, ys = [x for x, _ in points], [y for _, y in points]
         box = (round(min(xs)), round(min(ys)), round(max(xs) - min(xs)), round(max(ys) - min(ys)))
-    image, layer, name = shape_target(args)
+    image, layer, name = paint_target(args, default_name=shape)
 
     image.undo_group_start()  # everything below is one undo step
     try:
-        if layer is None:  # a transparent canvas-sized layer on top (new layers start empty)
-            layer = Gimp.Layer.new(
-                image,
-                name,
-                image.get_width(),
-                image.get_height(),
-                Gimp.ImageType.RGBA_IMAGE,
-                100.0,
-                Gimp.LayerMode.NORMAL,
-            )
-            image.insert_layer(layer, None, 0)
+        if layer is None:
+            layer = new_top_layer(image, name)
         with user_context_kept(), selection_kept(image):
             Gimp.context_set_antialias(True)  # smooth edges (selections read it when made)
             Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
@@ -646,7 +651,56 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
     }
 
 
+def handle_fill(args: JsonDict) -> JsonDict:
+    """Fill the selection (or the whole layer) with a color; "transparent" erases.
+
+    Without layer_id the fill goes on a new layer on top (like draw_shape). Erasing
+    needs layer_id: a new layer is empty already. One undo step; the user's colors kept.
+    """
+    color = args.get("color")
+    if not isinstance(color, str) or not is_allowed_color(color):
+        raise CommandError(
+            "InvalidArgument",
+            f"'color' must be a hex color or 'transparent', not {color!r}",
+            'e.g. {"color": "#ff8800"}',
+        )
+    image, layer, name = paint_target(args, default_name="fill")
+    if color == "transparent" and layer is None:
+        raise CommandError(
+            "InvalidArgument",
+            "erasing ('transparent') needs a 'layer_id': a new layer is empty already",
+            "Give the id of the layer to cut the hole in (see get_image_state).",
+        )
+    with one_undo_step(image):
+        if layer is None:
+            layer = new_top_layer(image, name)
+        if color == "transparent":
+            if not layer.has_alpha():  # without alpha, clearing paints the background color
+                layer.add_alpha()
+            layer.edit_clear()
+        else:
+            with user_context_kept():
+                use_paint_color(color)
+                layer.edit_fill(Gimp.FillType.FOREGROUND)
+    return {**changed_layer(layer), "selection": selection_box(image)}  # None: whole layer
+
+
 # ---------------------------------------------------------------- shared helpers
+
+
+def new_top_layer(image: Gimp.Image, name: str) -> Gimp.Layer:
+    """A transparent canvas-sized layer at the top of the image (new layers start empty)."""
+    layer = Gimp.Layer.new(
+        image,
+        name,
+        image.get_width(),
+        image.get_height(),
+        Gimp.ImageType.RGBA_IMAGE,
+        100.0,
+        Gimp.LayerMode.NORMAL,
+    )
+    image.insert_layer(layer, None, 0)
+    return layer
 
 
 def open_window(image: Gimp.Image) -> str:
@@ -1075,6 +1129,7 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "get_image_state": handle_get_image_state,
     "create_canvas": handle_create_canvas,
     "draw_shape": handle_draw_shape,
+    "fill": handle_fill,
     "open_image": handle_open_image,
     "export_image": handle_export_image,
     "select_region": handle_select_region,

@@ -1,11 +1,18 @@
-"""Tools that add things to an image: draw_shape and add_text (later fill, gradients)."""
+"""Tools that add things to an image: draw_shape, fill and add_text (later gradients)."""
 
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import HEX_COLOR_PATTERN, AppContext, JsonDict, given_args, server
+from gimp_mcp.app import (
+    COLOR_OR_TRANSPARENT_PATTERN,
+    HEX_COLOR_PATTERN,
+    AppContext,
+    JsonDict,
+    given_args,
+    server,
+)
 from gimp_mcp.geometry import smooth_controls
 from gimp_mcp.tools.image import MAX_CANVAS_SIZE
 from gimp_mcp.tools.look import run_and_show
@@ -102,6 +109,47 @@ async def draw_shape(
         # GIMP draws curves from control points; work out the smooth handles here.
         args["controls"] = smooth_controls(points, closed=shape == "closed_curve")
     return await run_and_show(ctx, "draw_shape", args)
+
+
+@server.tool()
+async def fill(
+    ctx: Context[AppContext],
+    color: Annotated[
+        str,
+        Field(
+            pattern=COLOR_OR_TRANSPARENT_PATTERN,
+            description='Hex color, e.g. "#3366ff" ("#3366ff80" = half see-through), '
+            'or "transparent" to erase (needs layer_id).',
+        ),
+    ],
+    layer_id: Annotated[
+        int | None, Field(description="Fill this layer instead of a new one.")
+    ] = None,
+    name: Annotated[
+        str | None,
+        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "sky".'),
+    ] = None,
+    image_id: Annotated[
+        int | None, Field(description="Image for the new layer. Leave out for the newest.")
+    ] = None,
+) -> list[Image | str] | JsonDict:
+    """Fill the current selection with one color; with nothing selected, the whole layer.
+
+    Without layer_id the color goes on a new layer at the top (named `name`, or
+    "fill"), so it can be fixed alone. color "transparent" erases the selection
+    from layer_id instead (a see-through hole).
+
+    Examples:
+        paint bucket: select_by_color(x=100, y=80), then fill(color="#ff0000")
+        a sky band: select_region(shape="rectangle", x=0, y=0, width=512, height=200),
+        then fill(color="#87ceeb", name="sky")
+
+    Replies with a small picture plus JSON text: {"ok": true, "result":
+    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
+    "selection" ({"x", "y", "width", "height"} that was filled, or null = whole layer)}}.
+    """
+    args = given_args(color=color, layer_id=layer_id, name=name, image_id=image_id)
+    return await run_and_show(ctx, "fill", args)
 
 
 @server.tool()

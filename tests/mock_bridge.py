@@ -165,6 +165,7 @@ CANNED_RESULTS: dict[str, JsonDict] = {
     "transform_layer": CHANGED_LAYER,
     "resize_canvas": {"image_id": 1, "width": 612, "height": 612},
     "add_text": {**CHANGED_LAYER, "font": "Sans-serif"},
+    "fill": {**CHANGED_LAYER, "selection": None},
 }
 
 

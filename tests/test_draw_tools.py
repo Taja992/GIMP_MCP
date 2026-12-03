@@ -142,3 +142,47 @@ async def test_add_text_refuses_bad_values_before_gimp(call_tool: ToolCaller, ba
 
     assert result.is_error
     assert requests == []
+
+
+# --- fill ---
+
+
+async def test_fill_sends_only_what_was_given_and_shows_the_image(call_tool: ToolCaller):
+    result, requests = await call_tool("fill", {"color": "#87ceeb", "name": "sky"})
+
+    assert requests[0] == {
+        "id": requests[0]["id"],
+        "cmd": "fill",
+        "args": {"color": "#87ceeb", "name": "sky"},
+    }
+    assert requests[1]["cmd"] == "export_preview"
+    assert isinstance(result.content[0], ImageContent)
+    assert json_text_of(result)["result"] == CANNED_RESULTS["fill"]
+
+
+async def test_fill_can_erase_on_a_layer(call_tool: ToolCaller):
+    _, requests = await call_tool("fill", {"color": "transparent", "layer_id": 4})
+
+    assert requests[0]["args"] == {"color": "transparent", "layer_id": 4}
+
+
+async def test_fill_errors_come_back_without_a_picture(call_tool: ToolCaller):
+    error = {"type": "InvalidArgument", "message": "erasing ('transparent') needs a 'layer_id'"}
+
+    async def refuse(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    result, requests = await call_tool("fill", {"color": "transparent"}, reply=refuse)
+
+    assert [request["cmd"] for request in requests] == ["fill"]
+    assert json_text_of(result) == {"ok": False, "error": error}
+
+
+@pytest.mark.parametrize(
+    "args", [{}, {"color": "blue"}, {"color": "#12345"}, {"color": "#fff", "name": ""}]
+)
+async def test_fill_refuses_bad_values_before_gimp(call_tool: ToolCaller, args: JsonDict):
+    result, requests = await call_tool("fill", args)
+
+    assert result.is_error
+    assert requests == []

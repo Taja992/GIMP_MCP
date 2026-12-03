@@ -527,6 +527,49 @@ def check_text() -> str:
     return f"unknown font -> None; text layer {auto[0]}x{auto[1]}, box resize 200x80; color kept; Gimp.Layer.resize crops text"
 
 
+def check_fill() -> str:
+    """What fill relies on: edit_fill/edit_clear follow the selection; clear needs alpha."""
+    image = Gimp.Image.new(40, 40, Gimp.ImageBaseType.RGB)
+    try:
+        flat = Gimp.Layer.new(
+            image, "Flat", 40, 40, Gimp.ImageType.RGB_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(flat, None, 0)
+        Gimp.context_set_foreground(Gegl.Color.new("#00ff00"))
+        flat.edit_fill(Gimp.FillType.FOREGROUND)  # nothing selected: the whole layer
+        if color_hex(flat.get_pixel(39, 39)) != "00ff00ff":
+            raise RuntimeError("fill without a selection didn't cover the layer")
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 10, 10, 10, 10)
+        Gimp.context_set_foreground(Gegl.Color.new("#ff000080"))  # half see-through red
+        flat.edit_fill(Gimp.FillType.FOREGROUND)
+        inside, outside = color_hex(flat.get_pixel(15, 15)), color_hex(flat.get_pixel(5, 5))
+        if inside == "00ff00ff" or outside != "00ff00ff":
+            raise RuntimeError(f"selection fill: inside {inside}, outside {outside}")
+        Gimp.context_set_background(Gegl.Color.new("#0000ff"))
+        flat.edit_clear()  # no alpha: clearing paints the background color
+        no_alpha = color_hex(flat.get_pixel(15, 15))
+        if no_alpha != "0000ffff":
+            raise RuntimeError(f"clear without alpha gave {no_alpha}, expected background blue")
+        see = Gimp.Layer.new(
+            image, "See", 40, 40, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(see, None, 0)
+        Gimp.context_push()
+        Gimp.context_set_opacity(50.0)  # the color's own alpha is ignored; opacity counts
+        see.edit_fill(Gimp.FillType.FOREGROUND)
+        Gimp.context_pop()
+        if color_hex(see.get_pixel(15, 15)) != "ff000080":
+            raise RuntimeError(f"50% opacity fill gave {color_hex(see.get_pixel(15, 15))}")
+        flat.add_alpha()
+        flat.edit_clear()
+        cleared = color_hex(flat.get_pixel(15, 15))
+        if cleared[6:] != "00" or color_hex(flat.get_pixel(5, 5)) != "00ff00ff":
+            raise RuntimeError(f"clear with alpha gave {cleared} inside")
+    finally:
+        image.delete()
+    return "fill follows the selection; color alpha ignored, opacity 50 -> 80; clear needs alpha"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -574,6 +617,7 @@ def main() -> None:
         ("Selections", check_selections),
         ("Transforms", check_transforms),
         ("Text", check_text),
+        ("Fill", check_fill),
     ]
     results = [run_check(name, check) for name, check in checks]
 

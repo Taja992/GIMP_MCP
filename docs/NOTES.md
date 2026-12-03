@@ -18,6 +18,7 @@ How each feature works, in plain words. One heading per feature.
 - [Describes an image](#describes-an-image)
 - [Makes a new image](#makes-a-new-image)
 - [Draws shapes](#draws-shapes)
+- [Fills areas](#fills-areas)
 - [Adds text](#adds-text)
 - [Opens and exports files](#opens-and-exports-files)
 - [Selects areas](#selects-areas)
@@ -166,6 +167,13 @@ How each feature works, in plain words. One heading per feature.
 - Your colors, brush settings and selection come back afterwards; one call is one undo step.
 - Curves pass through every point given; our code places the handles you'd drag in GIMP's Paths tool.
 - The reply has a small picture of the image it drew on.
+
+## Fills areas
+
+- `fill` paints one color into the selection, or the whole layer when nothing is selected.
+- With `select_by_color` it works like the paint bucket; with `select_region` it fills boxes and circles.
+- It paints on a new layer unless given `layer_id`; "transparent" erases a hole in that layer.
+- The last two hex digits make paint see-through in every tool: `#ff000080` is half see-through red.
 
 ## Adds text
 

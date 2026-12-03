@@ -204,6 +204,15 @@ Verified on 3.2.6 (`verify_gimp_api.py` checks "Files", "Selections", "Transform
 - `image.resize(w, h, offset_x, offset_y)` changes the canvas only: layers move by the offset and keep their size.
 - `Gimp.Font.get_by_name("No such")` returns **None**; `Gimp.fonts_get_list(word)` finds close names. `Gimp.TextLayer.new(image, text, font, size, Gimp.Unit.pixel())` then `insert_layer`; `set_color(Gegl.Color)`, `set_justification(TextJustification.X)`, `resize(w, h)` = fixed box (text wraps).
 
+## Fill, erase and see-through paint
+
+Verified on 3.2.6 (`verify_gimp_api.py` check "Fill"; used by `fill`, `draw_shape`, `create_canvas`):
+
+- `drawable.edit_fill(Gimp.FillType.FOREGROUND)` fills the selection, or the whole drawable when nothing is selected.
+- **A color's alpha is ignored when painting**: `#ff000080` fills and strokes solid red, even on an RGBA layer. The see-through amount is `Gimp.context_set_opacity(0-100)` (50 gives alpha `80`); `context_pop` restores it. Read a color's alpha with `Gegl.Color.get_rgba()[3]` (0-1).
+- `layer.fill(FillType.FOREGROUND)` ignores the opacity completely: use `edit_fill` when opacity matters.
+- `drawable.edit_clear()` on a layer **without alpha** paints the background color; call `layer.add_alpha()` first to erase to transparent.
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).
