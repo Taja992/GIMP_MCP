@@ -1,4 +1,4 @@
-"""Tools that paint on a layer (gimp_mcp/tools/draw.py): draw_shape.
+"""Tools that add things to an image (gimp_mcp/tools/draw.py): draw_shape, add_text.
 
 (tests/test_draw.py is gimp-agent's draw.py.)
 """
@@ -6,7 +6,7 @@
 import pytest
 from helpers import ToolCaller, json_text_of
 from mcp.types import ImageContent
-from mock_bridge import DRAW_SHAPE_RESULT, JsonDict, error_reply, replying_to
+from mock_bridge import CANNED_RESULTS, DRAW_SHAPE_RESULT, JsonDict, error_reply, replying_to
 
 from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.geometry import smooth_controls
@@ -112,3 +112,33 @@ async def test_straight_shapes_get_no_control_points(call_tool: ToolCaller):
     _, requests = await call_tool("draw_shape", polygon)
 
     assert "controls" not in requests[0]["args"]
+
+
+# --- add_text ---
+
+
+async def test_add_text_sends_its_defaults_and_shows_the_image(call_tool: ToolCaller):
+    result, requests = await call_tool("add_text", {"text": "Hello", "y": 40})
+
+    assert requests[0]["args"] == {
+        "text": "Hello",
+        "size": 48,
+        "color": "#000000",
+        "font": "Sans-serif",
+        "y": 40,  # x left out: the bridge centers it
+        "align": "left",
+    }
+    assert requests[1]["args"] == {"image_id": 1}
+    assert isinstance(result.content[0], ImageContent)
+    assert json_text_of(result)["result"] == CANNED_RESULTS["add_text"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"text": ""}, {"size": 0}, {"color": "black"}, {"align": "justify"}, {"box_width": 0}],
+)
+async def test_add_text_refuses_bad_values_before_gimp(call_tool: ToolCaller, bad: JsonDict):
+    result, requests = await call_tool("add_text", {"text": "Hi", **bad})
+
+    assert result.is_error
+    assert requests == []

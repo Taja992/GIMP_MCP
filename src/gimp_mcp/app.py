@@ -79,6 +79,14 @@ server = MCPServer(
 )
 
 
+def given_args(**values: object) -> JsonDict:
+    """The tool arguments the model gave: everything except the ones left as None.
+
+    The bridge then applies its own defaults and checks which arguments fit together.
+    """
+    return {name: value for name, value in values.items() if value is not None}
+
+
 def error_result(error_type: str, message: str, hint: str) -> JsonDict:
     """Build the standard error result the model sees."""
     return {"ok": False, "error": {"type": error_type, "message": message, "hint": hint}}

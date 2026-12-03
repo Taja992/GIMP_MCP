@@ -79,14 +79,14 @@ No new features; same behavior, same test names (compared before and after each 
 
 Shared:
 - [x] `create_canvas` (protocol 6; hex or transparent background, opens a window; verified end to end against headless GIMP)
-- [ ] `open_image`, `export_image`, `list_images`, `set_active_image`
+- [x] `open_image`, `export_image` (protocol 9; export never overwrites unless `overwrite=true`; `list_images`/`set_active_image` dropped: `get_image_state` lists images, every tool takes `image_id`)
 - [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
-- [ ] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color`
+- [x] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color` (protocol 9; replace/add/subtract/intersect; reply = selection box, no picture)
 - [x] Draw: `draw_shape` rectangle/ellipse/line/polygon (protocol 7; a new layer per shape, 512 px picture back; verified end to end against headless GIMP)
 - [x] Draw: `draw_shape` curves: `curve` / `closed_curve` through points, handles from `geometry.smooth_controls` (protocol 8; verified end to end against headless GIMP; no `arc`: points cover it, angles confuse small models)
 - [ ] Draw: `fill` (fg/bg/pattern/color), `draw_gradient`, `stroke_path`
-- [ ] Text: `add_text` (font, size, color, alignment, box)
-- [ ] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas`
+- [x] Text: `add_text` (font, size, color, alignment, box) (protocol 9; editable text layer, centered when x/y left out, unknown font lists close names)
+- [x] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas` (protocol 9; all verified end to end against headless GIMP)
 - [ ] Adjust: `adjust_colors` (levels, curves, hue-sat, brightness-contrast, desaturate)
 - [ ] Filters: `apply_filter(name, params)` over a curated GEGL whitelist (blur, noise, emboss, etc.)
 - [ ] All mutating tools wrapped in undo groups

@@ -1,14 +1,14 @@
-"""Tools that paint on a layer: draw_shape (later also fill, gradients and paths)."""
+"""Tools that add things to an image: draw_shape and add_text (later fill, gradients)."""
 
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import HEX_COLOR_PATTERN, AppContext, JsonDict, call_bridge, server
+from gimp_mcp.app import HEX_COLOR_PATTERN, AppContext, JsonDict, given_args, server
 from gimp_mcp.geometry import smooth_controls
 from gimp_mcp.tools.image import MAX_CANVAS_SIZE
-from gimp_mcp.tools.look import reply_with_picture
+from gimp_mcp.tools.look import run_and_show
 
 MAX_STROKE_WIDTH = 500  # px (the bridge checks the same limit)
 HexColor = Annotated[str, Field(pattern=HEX_COLOR_PATTERN)]
@@ -83,27 +83,80 @@ async def draw_shape(
     "result": {"image_id", "layer_id", "layer_name", "shape", "box" ({"x", "y",
     "width", "height"})}, "preview", "next"}. Errors return {"ok": false, ...}.
     """
-    given = {
-        "shape": shape,
-        "x": x,
-        "y": y,
-        "width": width,
-        "height": height,
-        "points": points,
-        "fill_color": fill_color,
-        "stroke_color": stroke_color,
-        "stroke_width": stroke_width,
-        "name": name,
-        "layer_id": layer_id,
-        "image_id": image_id,
-    }
     # Only what the model gave: the bridge checks which arguments fit which shape.
-    args = {key: value for key, value in given.items() if value is not None}
+    args = given_args(
+        shape=shape,
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        points=points,
+        fill_color=fill_color,
+        stroke_color=stroke_color,
+        stroke_width=stroke_width,
+        name=name,
+        layer_id=layer_id,
+        image_id=image_id,
+    )
     if shape in ("curve", "closed_curve") and points is not None:
         # GIMP draws curves from control points; work out the smooth handles here.
         args["controls"] = smooth_controls(points, closed=shape == "closed_curve")
-    reply = await call_bridge(ctx, "draw_shape", args)
-    if not reply["ok"]:
-        return reply
-    # Unlike execute_python, we know which image changed: show that one.
-    return await reply_with_picture(ctx, reply, image_id=reply["result"]["image_id"])
+    return await run_and_show(ctx, "draw_shape", args)
+
+
+@server.tool()
+async def add_text(
+    ctx: Context[AppContext],
+    text: Annotated[str, Field(min_length=1, description="The text; \\n starts a new line.")],
+    size: Annotated[float, Field(ge=1, le=2000, description="Font size in pixels.")] = 48,
+    color: Annotated[HexColor, Field(description='Text color, e.g. "#000000".')] = "#000000",
+    font: Annotated[str, Field(min_length=1, description='Font name, e.g. "Serif".')] = (
+        "Sans-serif"
+    ),
+    x: Annotated[int | None, Field(description="Left edge. Leave out to center.")] = None,
+    y: Annotated[int | None, Field(description="Top edge. Leave out to center.")] = None,
+    align: Annotated[
+        Literal["left", "center", "right"], Field(description="Line alignment.")
+    ] = "left",
+    box_width: Annotated[
+        int | None, Field(ge=1, le=MAX_CANVAS_SIZE, description="Wrap text in a box this wide.")
+    ] = None,
+    box_height: Annotated[
+        int | None, Field(ge=1, le=MAX_CANVAS_SIZE, description="Height of that box.")
+    ] = None,
+    name: Annotated[
+        str | None, Field(min_length=1, max_length=100, description="Layer name.")
+    ] = None,
+    image_id: Annotated[
+        int | None, Field(description="Image to add it to. Leave out for the newest.")
+    ] = None,
+) -> list[Image | str] | JsonDict:
+    """Add text as a new text layer at the top (still editable in GIMP).
+
+    x, y is the top-left corner of the text; leave either out to center the text
+    on the canvas that way (both out = in the middle). box_width + box_height
+    give a fixed box the text wraps inside (text past the bottom is cut off).
+    Unknown fonts are refused with a list of close names; "Sans-serif",
+    "Serif" and "Monospace" always exist.
+
+    Example (a centered title near the top of a 1024 x 512 banner):
+        add_text(text="Hello", size=96, color="#ffffff", y=40, name="title")
+
+    Replies with a small picture plus JSON text: {"ok": true, "result":
+    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "font"}};
+    "width"/"height" are the text's real size.
+    """
+    args = given_args(
+        text=text,
+        size=size,
+        color=color,
+        font=font,
+        x=x,
+        y=y,
+        align=align,
+        box_width=box_width,
+        box_height=box_height,
+        name=name,
+        image_id=image_id,
+    )
+    return await run_and_show(ctx, "add_text", args)

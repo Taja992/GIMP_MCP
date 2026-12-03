@@ -12,6 +12,7 @@ Script-Fu Server. That only blocks this plug-in's process; GIMP stays usable.
 import contextlib
 import io
 import json
+import math
 import platform
 import re
 import select
@@ -41,7 +42,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 8  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 9  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -354,11 +355,7 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
         image.delete()  # don't leave a half-made image behind
         raise
 
-    try:
-        Gimp.Display.new(image)  # a window, so the user can watch the work
-        window = "opened"
-    except TypeError:  # GIMP without a screen (headless) can't open windows
-        window = "no screen"
+    window = open_window(image)  # a window, so the user can watch the work
     Gimp.displays_flush()
     return {
         "image_id": image.get_id(),
@@ -649,6 +646,351 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
     }
 
 
+# ---------------------------------------------------------------- shared helpers
+
+
+def open_window(image: Gimp.Image) -> str:
+    """Show the image in a new GIMP window; "no screen" when GIMP runs headless."""
+    try:
+        Gimp.Display.new(image)
+    except TypeError:  # GIMP without a screen (headless) can't open windows
+        return "no screen"
+    return "opened"
+
+
+def require_choice(value: object, name: str, choices: tuple[str, ...]) -> str:
+    """Return `value` if it is one of `choices`, else raise InvalidArgument."""
+    if value not in choices:
+        raise CommandError(
+            "InvalidArgument",
+            f"'{name}' must be one of {', '.join(choices)}, not {value!r}",
+            f'e.g. {{"{name}": "{choices[0]}"}}',
+        )
+    return str(value)
+
+
+def require_path(value: object, name: str) -> Path:
+    """An absolute file path, or InvalidArgument."""
+    if not isinstance(value, str) or not value.strip() or not Path(value).is_absolute():
+        raise CommandError(
+            "InvalidArgument",
+            f"'{name}' must be a full file path, not {value!r}",
+            'e.g. {"' + name + '": "C:/Users/me/Pictures/photo.png"}',
+        )
+    return Path(value)
+
+
+@contextlib.contextmanager
+def one_undo_step(image: Gimp.Image) -> Generator[None]:
+    """Everything inside becomes one undo step, and GIMP's windows show it after."""
+    image.undo_group_start()
+    try:
+        yield
+    finally:
+        image.undo_group_end()
+        Gimp.displays_flush()
+
+
+# ---------------------------------------------------------------- files
+
+EXPORT_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".xcf")
+
+
+def handle_open_image(args: JsonDict) -> JsonDict:
+    """Open an image file in GIMP, in a new window."""
+    path = require_path(args.get("path"), "path")
+    if not path.is_file():  # file_load doesn't raise for a missing file (verified)
+        raise CommandError(
+            "InvalidArgument",
+            f"no file at {path}",
+            "Check the path; it must be a full path to an existing image file.",
+        )
+    image = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(path)))
+    if image is None or not image.is_valid():
+        raise CommandError("OpenFailed", f"GIMP could not open {path}", "Is it an image file?")
+    window = open_window(image)
+    Gimp.displays_flush()
+    return {
+        "image_id": image.get_id(),
+        "name": image.get_name(),
+        "width": image.get_width(),
+        "height": image.get_height(),
+        "layer_count": len(image.get_layers()),
+        "window": window,
+    }
+
+
+def handle_export_image(args: JsonDict) -> JsonDict:
+    """Save an image to a file; the format follows the extension (visible layers merged)."""
+    path = require_path(args.get("path"), "path")
+    if path.suffix.lower() not in EXPORT_TYPES:
+        raise CommandError(
+            "InvalidArgument",
+            f"can't export to {path.suffix or 'a file without an extension'}",
+            f"Use one of: {', '.join(EXPORT_TYPES)}.",
+        )
+    if not path.parent.is_dir():
+        raise CommandError(
+            "InvalidArgument", f"the folder {path.parent} doesn't exist", "Use an existing folder."
+        )
+    if path.exists() and args.get("overwrite") is not True:
+        raise CommandError(
+            "FileExists",
+            f"{path} already exists",
+            "Pick another name, or pass overwrite=true if replacing it is really wanted.",
+        )
+    image = find_image(args)
+    if not Gimp.file_save(
+        Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
+    ):
+        raise CommandError("ExportFailed", f"GIMP could not write {path}")
+    return {
+        "image_id": image.get_id(),
+        "path": str(path),
+        "bytes": path.stat().st_size,
+        "width": image.get_width(),
+        "height": image.get_height(),
+    }
+
+
+# ---------------------------------------------------------------- selection
+
+CHANNEL_OPS = {
+    "replace": Gimp.ChannelOps.REPLACE,
+    "add": Gimp.ChannelOps.ADD,
+    "subtract": Gimp.ChannelOps.SUBTRACT,
+    "intersect": Gimp.ChannelOps.INTERSECT,
+}
+REGION_SHAPES = ("rectangle", "ellipse", "all", "none", "invert")
+
+
+def read_operation(args: JsonDict) -> Gimp.ChannelOps:
+    """How a new selection combines with the current one (default: replace it)."""
+    return CHANNEL_OPS[
+        require_choice(args.get("operation", "replace"), "operation", (*CHANNEL_OPS,))
+    ]
+
+
+def handle_select_region(args: JsonDict) -> JsonDict:
+    """Select a rectangle or ellipse (top-left box), everything, nothing, or the opposite."""
+    shape = require_choice(args.get("shape"), "shape", REGION_SHAPES)
+    image = find_image(args)
+    with one_undo_step(image):
+        if shape in ("rectangle", "ellipse"):
+            x, y = (require_int(args.get(k), k, example=10) for k in ("x", "y"))
+            width = require_size(args.get("width"), "width")
+            height = require_size(args.get("height"), "height")
+            operation = read_operation(args)
+            select = image.select_rectangle if shape == "rectangle" else image.select_ellipse
+            with user_context_kept():
+                Gimp.context_set_antialias(True)
+                select(operation, x, y, width, height)
+        elif shape == "all":
+            Gimp.Selection.all(image)
+        elif shape == "none":
+            Gimp.Selection.none(image)
+        else:
+            Gimp.Selection.invert(image)
+    return {"image_id": image.get_id(), "selection": selection_box(image)}
+
+
+def handle_select_by_color(args: JsonDict) -> JsonDict:
+    """Select pixels of one color: everywhere ("color"), or the connected area at x, y."""
+    color = args.get("color")
+    has_point = args.get("x") is not None or args.get("y") is not None
+    if (color is None) == (not has_point):
+        raise CommandError(
+            "InvalidArgument",
+            "give either 'color' (every pixel of that color) or 'x' and 'y' (the connected"
+            " area around that point, like the magic wand), not both or neither",
+            'e.g. {"color": "#ffffff"} or {"x": 5, "y": 5}',
+        )
+    if color is not None and not is_hex_color(color):
+        raise CommandError(
+            "InvalidArgument", f"'color' must be a hex color, not {color!r}", "e.g. '#ffffff'"
+        )
+    threshold = require_int(args.get("threshold", 15), "threshold", example=15)
+    if not 0 <= threshold <= 255:
+        raise CommandError(
+            "InvalidArgument", f"'threshold' must be 0 to 255, not {threshold}", "e.g. 15"
+        )
+    operation = read_operation(args)
+    layer_id = args.get("layer_id")
+    if layer_id is not None:
+        layer = find_layer(layer_id)
+        image, sample_merged = layer.get_image(), False
+    else:  # look at the whole visible image, like GIMP's "Sample merged"
+        image = find_image(args)
+        layers = image.get_layers()
+        if not layers:
+            raise CommandError("NothingVisible", f"image {image.get_id()} has no layers")
+        layer, sample_merged = layers[0], True
+    with one_undo_step(image), user_context_kept():
+        Gimp.context_set_antialias(True)
+        Gimp.context_set_sample_threshold_int(threshold)
+        Gimp.context_set_sample_merged(sample_merged)
+        if color is not None:
+            image.select_color(operation, layer, Gegl.Color.new(color))
+        else:
+            x = require_int(args.get("x"), "x", example=5)
+            y = require_int(args.get("y"), "y", example=5)
+            image.select_contiguous_color(operation, layer, x, y)
+    return {"image_id": image.get_id(), "selection": selection_box(image)}
+
+
+# ---------------------------------------------------------------- transform
+
+TRANSFORMS = ("scale", "rotate", "flip", "crop")
+
+
+def transform_step(layer: Gimp.Layer, operation: str, args: JsonDict) -> Callable[[], Gimp.Layer]:
+    """Check one transform's arguments now; return the function that does it later.
+
+    Splitting "check" from "do" means GIMP is only touched once every argument is
+    fine, so a bad value can't leave a half-done change. The function returns the
+    layer afterwards (GIMP's transform calls hand back the transformed layer).
+    """
+    _, old_x, old_y = layer.get_offsets()
+    if operation == "scale":
+        width = require_size(args.get("width"), "width")
+        height = require_size(args.get("height"), "height")
+
+        def scale() -> Gimp.Layer:
+            layer.scale(width, height, True)  # GIMP scales about the center...
+            layer.set_offsets(old_x, old_y)  # ...so put the top-left corner back
+            return layer
+
+        return scale
+    if operation == "rotate":
+        angle = args.get("angle")
+        if not isinstance(angle, int | float) or isinstance(angle, bool):
+            raise CommandError(
+                "InvalidArgument", "'angle' must be a number of degrees", 'e.g. {"angle": 90}'
+            )
+        radians = math.radians(angle)  # positive = clockwise on screen (verified)
+        return lambda: layer.transform_rotate(radians, True, 0.0, 0.0)
+    if operation == "flip":
+        direction = require_choice(args.get("direction"), "direction", ("horizontal", "vertical"))
+        orientation = (
+            Gimp.OrientationType.HORIZONTAL
+            if direction == "horizontal"
+            else Gimp.OrientationType.VERTICAL
+        )
+        return lambda: layer.transform_flip_simple(orientation, True, 0.0)
+    # crop: keep the box x, y, width, height (image pixels) of the layer
+    x, y = (require_int(args.get(k), k, example=10) for k in ("x", "y"))
+    width = require_size(args.get("width"), "width")
+    height = require_size(args.get("height"), "height")
+
+    def crop() -> Gimp.Layer:
+        # Gimp.Layer.resize, not layer.resize: a text layer's own resize(width, height)
+        # (its text box) hides the 4-argument one (verified).
+        Gimp.Layer.resize(layer, width, height, old_x - x, old_y - y)  # top-left lands on x, y
+        return layer
+
+    return crop
+
+
+def handle_transform_layer(args: JsonDict) -> JsonDict:
+    """Scale (top-left stays put), rotate (clockwise, about its center), flip or crop a layer."""
+    layer = find_layer(args.get("layer_id"))
+    operation = require_choice(args.get("operation"), "operation", TRANSFORMS)
+    change = transform_step(layer, operation, args)
+    image = layer.get_image()
+    with one_undo_step(image), user_context_kept():
+        Gimp.context_set_interpolation(Gimp.InterpolationType.CUBIC)
+        Gimp.context_set_transform_resize(Gimp.TransformResize.ADJUST)  # grow to fit, no cut
+        layer = change()
+    return changed_layer(layer)
+
+
+def handle_resize_canvas(args: JsonDict) -> JsonDict:
+    """Change the canvas size; layers keep their size and move by offset_x, offset_y."""
+    image = find_image(args)
+    width = require_size(args.get("width"), "width")
+    height = require_size(args.get("height"), "height")
+    offset_x = require_int(args.get("offset_x", 0), "offset_x", example=0)
+    offset_y = require_int(args.get("offset_y", 0), "offset_y", example=0)
+    with one_undo_step(image):
+        image.resize(width, height, offset_x, offset_y)
+    return {"image_id": image.get_id(), "width": width, "height": height}
+
+
+# ---------------------------------------------------------------- text
+
+JUSTIFY = {
+    "left": Gimp.TextJustification.LEFT,
+    "center": Gimp.TextJustification.CENTER,
+    "right": Gimp.TextJustification.RIGHT,
+}
+
+
+def find_font(name: object) -> Gimp.Font:
+    """The installed font with this exact name, or InvalidArgument listing close names."""
+    font = Gimp.Font.get_by_name(name) if isinstance(name, str) and name else None
+    if font is None:
+        word = name.split()[0] if isinstance(name, str) and name.strip() else ""
+        close = [f.get_name() for f in Gimp.fonts_get_list(word)][:10] if word else []
+        raise CommandError(
+            "InvalidArgument",
+            f"no font named {name!r}",
+            f"Close names: {', '.join(close)}." if close else 'Try "Sans-serif" or "Serif".',
+        )
+    return font
+
+
+def handle_add_text(args: JsonDict) -> JsonDict:
+    """Add a text layer. x/y left out = centered on the canvas that way."""
+    text = args.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise CommandError("InvalidArgument", "'text' must be some text", 'e.g. {"text": "Hello"}')
+    size = args.get("size", 48)
+    if not isinstance(size, int | float) or isinstance(size, bool) or not 1 <= size <= 2000:
+        raise CommandError(
+            "InvalidArgument", "'size' must be 1 to 2000 pixels", 'e.g. {"size": 48}'
+        )
+    color = args.get("color", "#000000")
+    if not is_hex_color(color):
+        raise CommandError(
+            "InvalidArgument", f"'color' must be hex, not {color!r}", "e.g. '#000000'"
+        )
+    font = find_font(args.get("font", "Sans-serif"))
+    align = require_choice(args.get("align", "left"), "align", (*JUSTIFY,))
+    box_width, box_height = args.get("box_width"), args.get("box_height")
+    if (box_width is None) != (box_height is None):
+        raise CommandError(
+            "InvalidArgument",
+            "give both 'box_width' and 'box_height' (text wraps inside the box) or neither",
+            'e.g. {"box_width": 300, "box_height": 120}',
+        )
+    box = None
+    if box_width is not None:
+        box = (require_size(box_width, "box_width"), require_size(box_height, "box_height"))
+    x, y = args.get("x"), args.get("y")
+    x = None if x is None else require_int(x, "x", example=10)
+    y = None if y is None else require_int(y, "y", example=10)
+    name = args.get("name")
+    if name is not None and (not isinstance(name, str) or not 0 < len(name) <= MAX_NAME_LENGTH):
+        raise CommandError("InvalidArgument", "'name' must be 1 to 100 characters", "e.g. 'title'")
+    image = find_image(args)
+
+    with one_undo_step(image):  # everything is checked: nothing below should fail halfway
+        layer = Gimp.TextLayer.new(image, text, font, float(size), Gimp.Unit.pixel())
+        image.insert_layer(layer, None, 0)
+        layer.set_color(Gegl.Color.new(color))
+        layer.set_justification(JUSTIFY[align])
+        if box is not None:
+            layer.resize(float(box[0]), float(box[1]))  # a fixed box: the text wraps inside
+        if x is None:  # centered, now that the text's size is known
+            x = (image.get_width() - layer.get_width()) // 2
+        if y is None:
+            y = (image.get_height() - layer.get_height()) // 2
+        layer.set_offsets(x, y)
+        if name is not None:
+            layer.set_name(name)
+    return {**changed_layer(layer), "font": font.get_name()}
+
+
 def handle_get_image_state(args: JsonDict) -> JsonDict:
     """Describe an image as JSON: size, layers, selection, colors. Changes nothing."""
     image = find_image(args)
@@ -675,6 +1017,20 @@ def handle_get_image_state(args: JsonDict) -> JsonDict:
             }
             for i in Gimp.get_images()  # newest first
         ],
+    }
+
+
+def changed_layer(layer: Gimp.Layer) -> JsonDict:
+    """The reply for a command that made or changed one layer: same key names as draw_shape's."""
+    _, x, y = layer.get_offsets()
+    return {
+        "image_id": layer.get_image().get_id(),
+        "layer_id": layer.get_id(),
+        "layer_name": layer.get_name(),
+        "x": x,
+        "y": y,
+        "width": layer.get_width(),
+        "height": layer.get_height(),
     }
 
 
@@ -719,6 +1075,13 @@ HANDLERS: dict[str, Callable[[JsonDict], JsonDict]] = {
     "get_image_state": handle_get_image_state,
     "create_canvas": handle_create_canvas,
     "draw_shape": handle_draw_shape,
+    "open_image": handle_open_image,
+    "export_image": handle_export_image,
+    "select_region": handle_select_region,
+    "select_by_color": handle_select_by_color,
+    "transform_layer": handle_transform_layer,
+    "resize_canvas": handle_resize_canvas,
+    "add_text": handle_add_text,
 }
 
 

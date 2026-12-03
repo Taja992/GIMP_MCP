@@ -12,6 +12,7 @@ Prints PASS/FAIL for each check and writes experiments/out/verify_result.png
 (a blurred red square on white).
 """
 
+import math
 import struct
 import traceback
 from collections.abc import Callable
@@ -384,6 +385,148 @@ def check_curve_path() -> str:
     return "order is (before, anchor, after); curve middle at y 30; path -> selection works"
 
 
+def new_rgba_image(width: int, height: int) -> tuple[Gimp.Image, Gimp.Layer]:
+    """A transparent RGBA image with one layer (new RGBA layers start transparent)."""
+    image = Gimp.Image.new(width, height, Gimp.ImageBaseType.RGB)
+    layer = Gimp.Layer.new(
+        image, "Layer", width, height, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+    )
+    image.insert_layer(layer, None, 0)
+    return image, layer
+
+
+def selection_bounds(image: Gimp.Image) -> tuple[int, int, int, int] | None:
+    """The selection box as (x1, y1, x2, y2), or None when nothing is selected."""
+    _, non_empty, x1, y1, x2, y2 = Gimp.Selection.bounds(image)
+    return (x1, y1, x2, y2) if non_empty else None
+
+
+def check_files() -> str:
+    """What open_image/export_image rely on: save merges layers, bad input is quiet."""
+    image, _ = new_rgba_image(20, 10)
+    top = Gimp.Layer.new(
+        image, "Top", 20, 10, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+    )
+    image.insert_layer(top, None, 0)
+    path = OUT_DIR / "verify_files.png"
+    try:
+        OUT_DIR.mkdir(exist_ok=True)
+        path.unlink(missing_ok=True)
+        if not Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(path)), None
+        ):
+            raise RuntimeError("file_save of a 2-layer PNG returned False")
+        bad = OUT_DIR / "verify_files.nope"
+        if Gimp.file_save(
+            Gimp.RunMode.NONINTERACTIVE, image, Gio.File.new_for_path(str(bad)), None
+        ):
+            raise RuntimeError("file_save with an unknown extension returned True")
+        loaded = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(path)))
+        try:
+            size = (loaded.get_width(), loaded.get_height(), len(loaded.get_layers()))
+            if size != (20, 10, 1):
+                raise RuntimeError(f"loaded PNG is {size}, expected (20, 10, 1)")
+        finally:
+            loaded.delete()
+        missing = Gimp.file_load(
+            Gimp.RunMode.NONINTERACTIVE, Gio.File.new_for_path(str(OUT_DIR / "no_such_file.png"))
+        )
+        if missing is not None and missing.is_valid():
+            raise RuntimeError("file_load of a missing file returned an image")
+    finally:
+        image.delete()
+    return "PNG save merges 2 layers into 1; unknown extension -> False; missing file -> no image"
+
+
+def check_selections() -> str:
+    """What select_region/select_by_color rely on: boxes, invert, color and contiguous picks."""
+    image, layer = new_rgba_image(40, 40)
+    try:
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 10, 10, 10, 10)
+        Gimp.context_set_foreground(Gegl.Color.new("#ff0000"))
+        layer.edit_fill(Gimp.FillType.FOREGROUND)  # a red square at 10..20
+        got = selection_bounds(image)
+        if got != (10, 10, 20, 20):
+            raise RuntimeError(f"rectangle bounds {got}")
+        image.select_ellipse(Gimp.ChannelOps.ADD, 30, 30, 5, 5)
+        if selection_bounds(image) != (10, 10, 35, 35):
+            raise RuntimeError(f"add ellipse bounds {selection_bounds(image)}")
+        Gimp.Selection.none(image)
+        if selection_bounds(image) is not None:
+            raise RuntimeError("none left a selection")
+        Gimp.context_set_sample_threshold_int(15)
+        Gimp.context_set_sample_merged(True)
+        image.select_color(Gimp.ChannelOps.REPLACE, layer, Gegl.Color.new("#ff0000"))
+        if selection_bounds(image) != (10, 10, 20, 20):
+            raise RuntimeError(f"select_color bounds {selection_bounds(image)}")
+        image.select_contiguous_color(Gimp.ChannelOps.REPLACE, layer, 15.0, 15.0)
+        if selection_bounds(image) != (10, 10, 20, 20):
+            raise RuntimeError(f"contiguous bounds {selection_bounds(image)}")
+        Gimp.Selection.invert(image)
+        if selection_bounds(image) != (0, 0, 40, 40):
+            raise RuntimeError(f"invert bounds {selection_bounds(image)}")
+    finally:
+        image.delete()
+    return "rect/ellipse/add/none boxes right; color + contiguous pick the red square; invert works"
+
+
+def check_transforms() -> str:
+    """What transform_layer/resize_canvas rely on: scale center, crop offsets, rotate growth."""
+    image, layer = new_rgba_image(100, 100)
+    try:
+        Gimp.Layer.resize(
+            layer, 40, 20, -10, -10
+        )  # crop to 40x20 at (10, 10): offsets are old - new
+        if (layer.get_width(), layer.get_height(), layer.get_offsets()[1:]) != (40, 20, (10, 10)):
+            raise RuntimeError(
+                f"crop gave {layer.get_width()}x{layer.get_height()} at {layer.get_offsets()[1:]}"
+            )
+        layer.scale(80, 40, True)  # local origin: keeps the center, so the top-left moves
+        if layer.get_offsets()[1:] != (-10, 0):
+            raise RuntimeError(f"scale about the center put the layer at {layer.get_offsets()[1:]}")
+        layer.set_offsets(10, 10)
+        Gimp.context_set_transform_resize(Gimp.TransformResize.ADJUST)
+        rotated = layer.transform_rotate(math.pi / 2, True, 0.0, 0.0)
+        if (rotated.get_width(), rotated.get_height()) != (40, 80):
+            raise RuntimeError(f"90 deg rotate gave {rotated.get_width()}x{rotated.get_height()}")
+        image.resize(120, 110, 10, 5)  # canvas grows; layers move by the offset, keep their size
+        if (image.get_width(), image.get_height()) != (120, 110):
+            raise RuntimeError("canvas resize didn't take")
+        if (rotated.get_width(), rotated.get_height()) != (40, 80):
+            raise RuntimeError("canvas resize changed the layer size")
+    finally:
+        image.delete()
+    return "crop offsets old-new; scale keeps the center; 90 deg rotate swaps sides; canvas resize keeps layers"
+
+
+def check_text() -> str:
+    """What add_text relies on: font lookup, a text layer, a fixed box."""
+    if Gimp.Font.get_by_name("No Such Font 123") is not None:
+        raise RuntimeError("an unknown font name returned a font")
+    font = Gimp.Font.get_by_name("Sans-serif")
+    if font is None:
+        raise RuntimeError("'Sans-serif' not found")
+    image, _ = new_rgba_image(300, 100)
+    try:
+        layer = Gimp.TextLayer.new(image, "Hello", font, 32.0, Gimp.Unit.pixel())
+        image.insert_layer(layer, None, 0)
+        layer.set_color(Gegl.Color.new("#ff0000"))
+        layer.set_justification(Gimp.TextJustification.CENTER)
+        auto = (layer.get_width(), layer.get_height())
+        layer.resize(200.0, 80.0)
+        if (layer.get_width(), layer.get_height()) != (200, 80):
+            raise RuntimeError(f"text box resize gave {layer.get_width()}x{layer.get_height()}")
+        if layer.get_text() != "Hello" or color_hex(layer.get_color()) != "ff0000ff":
+            raise RuntimeError("text or color didn't stick")
+        layer.set_offsets(20, 10)
+        Gimp.Layer.resize(layer, 30, 20, -5, -5)  # layer.resize takes only 2 args on text
+        if (layer.get_width(), layer.get_height(), layer.get_offsets()[1:]) != (30, 20, (25, 15)):
+            raise RuntimeError("Gimp.Layer.resize didn't crop the text layer")
+    finally:
+        image.delete()
+    return f"unknown font -> None; text layer {auto[0]}x{auto[1]}, box resize 200x80; color kept; Gimp.Layer.resize crops text"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -427,6 +570,10 @@ def main() -> None:
         ("New canvas", check_new_canvas),
         ("Draw shapes", check_draw_shapes),
         ("Curve path", check_curve_path),
+        ("Files", check_files),
+        ("Selections", check_selections),
+        ("Transforms", check_transforms),
+        ("Text", check_text),
     ]
     results = [run_check(name, check) for name, check in checks]
 

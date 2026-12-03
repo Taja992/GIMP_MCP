@@ -191,6 +191,19 @@ Verified on 3.2.6 (used by `get_image_state`):
 - `Gimp.Selection.bounds(image)` returns **`(ok, non_empty, x1, y1, x2, y2)`**; with no selection `non_empty` is False and the box is the whole image.
 - Color → exact hex: `bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()` (needs `gi.require_version("Babl", "0.1")`); `#ffa500` round-trips to `ffa500ff`. `get_bytes` returns a `GLib.Bytes`, so call `.get_data()`.
 
+## Files, selections, transforms, text
+
+Verified on 3.2.6 (`verify_gimp_api.py` checks "Files", "Selections", "Transforms", "Text"; used by the protocol 9 tools):
+
+- `Gimp.file_load(RunMode.NONINTERACTIVE, Gio.File.new_for_path(p))` returns **no image and no error** for a missing file: check `Path.is_file()` first. A loaded PNG has one layer and a name like `"[start] (imported)"`.
+- `Gimp.file_save(RunMode.NONINTERACTIVE, image, file, None)` merges the visible layers into the file (format from the extension) and returns **False**, not an error, for an unknown extension.
+- `image.select_rectangle/select_ellipse(Gimp.ChannelOps.X, x, y, w, h)`, `Gimp.Selection.all/none/invert(image)`. `image.select_color(op, drawable, Gegl.Color)` = every pixel of that color; `image.select_contiguous_color(op, drawable, x, y)` = the connected area. Both read `context_set_sample_threshold_int(0–255)` and `context_set_sample_merged(bool)`.
+- Crop a layer: `Gimp.Layer.resize(layer, w, h, old_x - x, old_y - y)` puts the box's top-left at x, y. **On a text layer `layer.resize` is `TextLayer.resize(w, h)`** (the text box, 2 arguments), so call it through `Gimp.Layer` (guard in `test_gimp_traps.py`).
+- `layer.scale(w, h, True)` (local origin) keeps the layer's **center**: put the offsets back to keep the top-left.
+- `layer.transform_rotate(radians, True, 0, 0)` with `context_set_transform_resize(TransformResize.ADJUST)` grows the layer to fit; positive radians = clockwise on screen; returns the same layer (same id). `layer.transform_flip_simple(OrientationType.X, True, 0.0)`.
+- `image.resize(w, h, offset_x, offset_y)` changes the canvas only: layers move by the offset and keep their size.
+- `Gimp.Font.get_by_name("No such")` returns **None**; `Gimp.fonts_get_list(word)` finds close names. `Gimp.TextLayer.new(image, text, font, size, Gimp.Unit.pixel())` then `insert_layer`; `set_color(Gegl.Color)`, `set_justification(TextJustification.X)`, `resize(w, h)` = fixed box (text wraps).
+
 ## Cleanup
 
 `image.delete()` frees an image that has no display (always do this for temporary images).

@@ -129,7 +129,7 @@ def test_every_tool_file_is_registered():
 
 
 def test_the_registration_guard_catches_a_forgotten_file(tmp_path: Path):
-    for name in ("__init__", "core", "draw", "image", "look", "forgotten"):
+    for name in ("__init__", "core", "draw", "image", "layers", "look", "select", "forgotten"):
         (tmp_path / f"{name}.py").write_text("", encoding="utf-8")
 
     assert unlisted_tool_files(tmp_path, TOOL_MODULES) == ["forgotten"]

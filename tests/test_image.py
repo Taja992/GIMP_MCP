@@ -1,9 +1,10 @@
-"""Tools for whole images (gimp_mcp/tools/image.py): create_canvas."""
+"""Tools for whole images (gimp_mcp/tools/image.py)."""
 
 import pytest
-from helpers import ToolCaller
+from helpers import ToolCaller, json_text_of
 from mcp import Client
-from mock_bridge import JsonDict, MockBridge, create_canvas_result, error_reply
+from mcp.types import ImageContent
+from mock_bridge import CANNED_RESULTS, JsonDict, MockBridge, create_canvas_result, error_reply
 
 pytestmark = pytest.mark.anyio
 
@@ -66,3 +67,61 @@ async def test_create_canvas_passes_on_gimp_errors(call_tool: ToolCaller):
     result, _ = await call_tool("create_canvas", {"width": 64, "height": 64}, reply=refuse)
 
     assert result.structured_content == {"ok": False, "error": error}
+
+
+# --- open_image, export_image, resize_canvas ---
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("open_image", {"path": "C:/pics/photo.png"}),
+        ("resize_canvas", {"width": 612, "height": 612, "offset_x": 50, "offset_y": 50}),
+    ],
+)
+async def test_tools_that_change_the_image_show_it(
+    call_tool: ToolCaller, tool: str, args: JsonDict
+):
+    result, requests = await call_tool(tool, args)
+
+    assert requests[0]["cmd"] == tool
+    assert requests[0]["args"] == args
+    assert requests[1]["cmd"] == "export_preview"
+    assert requests[1]["args"] == {"image_id": CANNED_RESULTS[tool]["image_id"]}
+    assert isinstance(result.content[0], ImageContent)
+    assert json_text_of(result)["result"] == CANNED_RESULTS[tool]
+
+
+async def test_export_image_never_overwrites_unless_told(call_tool: ToolCaller):
+    result, requests = await call_tool("export_image", {"path": "C:/out/logo.png"})
+
+    assert requests[0]["args"] == {"path": "C:/out/logo.png", "overwrite": False}
+    assert len(requests) == 1  # no picture: exporting doesn't change the image
+    assert result.structured_content == {"ok": True, "result": CANNED_RESULTS["export_image"]}
+
+
+async def test_export_errors_are_passed_on(call_tool: ToolCaller):
+    error = {"type": "FileExists", "message": "C:/out/logo.png already exists", "hint": "..."}
+
+    async def refuse(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    result, _ = await call_tool("export_image", {"path": "C:/out/logo.png"}, reply=refuse)
+
+    assert result.structured_content == {"ok": False, "error": error}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("open_image", {"path": ""}),
+        ("export_image", {"path": ""}),
+        ("resize_canvas", {"width": 0, "height": 10}),
+        ("resize_canvas", {"width": 10}),
+    ],
+)
+async def test_bad_values_are_refused_before_gimp(call_tool: ToolCaller, tool: str, args: JsonDict):
+    result, requests = await call_tool(tool, args)
+
+    assert result.is_error
+    assert requests == []

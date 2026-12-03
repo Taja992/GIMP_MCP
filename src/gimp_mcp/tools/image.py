@@ -1,11 +1,19 @@
-"""Tools for whole images: create_canvas (later also open, export and resize)."""
+"""Tools for whole images: create_canvas, open_image, export_image, resize_canvas."""
 
 from typing import Annotated
 
-from mcp.server.mcpserver import Context
+from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import COLOR_OR_TRANSPARENT_PATTERN, AppContext, JsonDict, call_bridge, server
+from gimp_mcp.app import (
+    COLOR_OR_TRANSPARENT_PATTERN,
+    AppContext,
+    JsonDict,
+    call_bridge,
+    given_args,
+    server,
+)
+from gimp_mcp.tools.look import run_and_show
 
 MAX_CANVAS_SIZE = 8192  # px per side; 8K Blender textures fit (the bridge checks the same limit)
 
@@ -38,3 +46,67 @@ async def create_canvas(
     """
     args = {"width": width, "height": height, "background": background}
     return await call_bridge(ctx, "create_canvas", args)
+
+
+@server.tool()
+async def open_image(
+    ctx: Context[AppContext],
+    path: Annotated[str, Field(min_length=1, description="Full path of the image file.")],
+) -> list[Image | str] | JsonDict:
+    """Open an image file (PNG, JPEG, WebP, TIFF, XCF, ...) in a new GIMP window.
+
+    It becomes the newest image. Replies with a small picture plus JSON text:
+    {"ok": true, "result": {"image_id", "name", "width", "height",
+    "layer_count", "window"}}. Example: open_image(path="C:/Users/me/photo.jpg").
+    """
+    return await run_and_show(ctx, "open_image", {"path": path})
+
+
+@server.tool()
+async def export_image(
+    ctx: Context[AppContext],
+    path: Annotated[
+        str, Field(min_length=1, description="Full path to write; the extension picks the format.")
+    ],
+    image_id: Annotated[
+        int | None, Field(description="Image to export. Leave out for the newest.")
+    ] = None,
+    overwrite: Annotated[
+        bool, Field(description="Replace the file if it exists. Only if the user wants that.")
+    ] = False,
+) -> JsonDict:
+    """Save an image to a file: .png, .jpg/.jpeg, .webp, .tif/.tiff, .bmp or .xcf.
+
+    The visible layers are merged in the file (except .xcf, which keeps layers);
+    the image in GIMP is unchanged. Transparency is kept in PNG and WebP. An
+    existing file is never replaced unless overwrite=true. Returns {"ok": true,
+    "result": {"image_id", "path", "bytes", "width", "height"}}.
+    Example: export_image(path="C:/Users/me/Pictures/logo.png").
+    """
+    args = given_args(path=path, image_id=image_id, overwrite=overwrite)
+    return await call_bridge(ctx, "export_image", args)
+
+
+@server.tool()
+async def resize_canvas(
+    ctx: Context[AppContext],
+    width: Annotated[int, Field(ge=1, le=MAX_CANVAS_SIZE, description="New width in pixels.")],
+    height: Annotated[int, Field(ge=1, le=MAX_CANVAS_SIZE, description="New height in pixels.")],
+    offset_x: Annotated[int, Field(description="Move every layer right by this much.")] = 0,
+    offset_y: Annotated[int, Field(description="Move every layer down by this much.")] = 0,
+    image_id: Annotated[
+        int | None, Field(description="Image to resize. Leave out for the newest.")
+    ] = None,
+) -> list[Image | str] | JsonDict:
+    """Change the canvas size without scaling anything (like Image > Canvas Size).
+
+    Layers keep their size; offset_x/offset_y move them (to grow a 512 canvas
+    to 612 with an even 50 px border, use offset_x=50, offset_y=50). New area
+    no layer covers is transparent; parts pushed off the canvas are kept, just
+    hidden. Replies with a small picture plus JSON text:
+    {"ok": true, "result": {"image_id", "width", "height"}}.
+    """
+    args = given_args(
+        width=width, height=height, offset_x=offset_x, offset_y=offset_y, image_id=image_id
+    )
+    return await run_and_show(ctx, "resize_canvas", args)

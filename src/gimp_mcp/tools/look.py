@@ -116,6 +116,20 @@ async def reply_with_picture(
     return [Image(data=preview.png, format="png"), json.dumps(reply)]
 
 
+async def run_and_show(
+    ctx: Context[AppContext], command: str, args: JsonDict
+) -> list[Image | str] | JsonDict:
+    """Run a bridge command that changes an image, then reply with a picture of it.
+
+    The bridge's result must name the changed image ("image_id"). Errors come back
+    as they are, without a picture.
+    """
+    reply = await call_bridge(ctx, command, args)
+    if not reply["ok"]:
+        return reply
+    return await reply_with_picture(ctx, reply, image_id=reply["result"]["image_id"])
+
+
 @server.tool()
 async def get_preview(
     ctx: Context[AppContext],

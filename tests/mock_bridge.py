@@ -133,6 +133,41 @@ DRAW_SHAPE_RESULT: JsonDict = {
 }
 
 
+# What the real bridge returns for these commands (same fields as on GIMP 3.2.6).
+# CHANGED_LAYER: the reply for a command that made or changed one layer.
+CHANGED_LAYER: JsonDict = {
+    "image_id": 1,
+    "layer_id": 9,
+    "layer_name": "Hello",
+    "x": 226,
+    "y": 232,
+    "width": 61,
+    "height": 48,
+}
+CANNED_RESULTS: dict[str, JsonDict] = {
+    "open_image": {
+        "image_id": 3,
+        "name": "photo.png",
+        "width": 640,
+        "height": 480,
+        "layer_count": 1,
+        "window": "opened",
+    },
+    "export_image": {
+        "image_id": 1,
+        "path": "C:/out/logo.png",
+        "bytes": 2048,
+        "width": 512,
+        "height": 512,
+    },
+    "select_region": {"image_id": 1, "selection": {"x": 10, "y": 20, "width": 30, "height": 40}},
+    "select_by_color": {"image_id": 1, "selection": {"x": 0, "y": 0, "width": 512, "height": 512}},
+    "transform_layer": CHANGED_LAYER,
+    "resize_canvas": {"image_id": 1, "width": 612, "height": 612},
+    "add_text": {**CHANGED_LAYER, "font": "Sans-serif"},
+}
+
+
 def ok_reply(request: JsonDict, result: JsonDict) -> bytes:
     """The reply line for a command that worked, answering `request`."""
     return json.dumps({"id": request["id"], "ok": True, "result": result}).encode()
@@ -160,6 +195,8 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, create_canvas_result(request["args"]))
     if request["cmd"] == "draw_shape":
         return ok_reply(request, DRAW_SHAPE_RESULT)
+    if request["cmd"] in CANNED_RESULTS:
+        return ok_reply(request, CANNED_RESULTS[request["cmd"]])
     error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
     return error_reply(request, error)
 

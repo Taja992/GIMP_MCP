@@ -18,6 +18,10 @@ How each feature works, in plain words. One heading per feature.
 - [Describes an image](#describes-an-image)
 - [Makes a new image](#makes-a-new-image)
 - [Draws shapes](#draws-shapes)
+- [Adds text](#adds-text)
+- [Opens and exports files](#opens-and-exports-files)
+- [Selects areas](#selects-areas)
+- [Transforms layers](#transforms-layers)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -162,6 +166,34 @@ How each feature works, in plain words. One heading per feature.
 - Your colors, brush settings and selection come back afterwards; one call is one undo step.
 - Curves pass through every point given; our code places the handles you'd drag in GIMP's Paths tool.
 - The reply has a small picture of the image it drew on.
+
+## Adds text
+
+- `add_text` puts text on its own new text layer; you can still edit it in GIMP.
+- Leave out x or y and the text is centered that way.
+- A box (width and height together) makes long text wrap inside it.
+- An unknown font is refused with a list of close names; "Sans-serif" always works.
+
+## Opens and exports files
+
+- `open_image` opens any file GIMP can read and shows it in a window.
+- `export_image` saves the visible layers to PNG, JPG, WebP, TIFF, BMP or XCF, picked by the extension.
+- It never overwrites a file unless the model says `overwrite=true`.
+- Exporting doesn't change the image, so no picture comes back.
+
+## Selects areas
+
+- `select_region` selects a rectangle or ellipse, everything, nothing, or flips the selection.
+- `select_by_color` picks every pixel of a color, or the connected area at a point (like the magic wand).
+- Each can replace, add to, subtract from, or intersect the current selection.
+- A selection limits later edits; the reply is just its box, no picture.
+
+## Transforms layers
+
+- `transform_layer` scales, rotates (clockwise), flips or crops one layer; one undo step.
+- Scaling keeps the top-left corner; rotating grows the layer so nothing is cut off.
+- `resize_canvas` makes the canvas bigger or smaller; layers keep their size and move by the offset.
+- Both send back a small picture of the image.
 
 ## Checks its own work
 
