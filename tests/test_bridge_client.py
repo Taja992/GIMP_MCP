@@ -43,39 +43,27 @@ async def test_slow_reply_raises_timeout():
         await asyncio.sleep(0.5)
         return None
 
-    bridge = MockBridge(slow_reply)
-    await bridge.start()
-    try:
+    async with MockBridge(slow_reply) as bridge:
         with pytest.raises(BridgeTimeoutError):
             await BridgeClient(port=bridge.port).send("ping", timeout=0.05)
-    finally:
-        await bridge.stop()
 
 
 async def test_hang_up_without_reply_raises_reply_error():
     async def hang_up(request: JsonDict) -> bytes | None:
         return None
 
-    bridge = MockBridge(hang_up)
-    await bridge.start()
-    try:
+    async with MockBridge(hang_up) as bridge:
         with pytest.raises(BridgeReplyError):
             await BridgeClient(port=bridge.port).send("ping")
-    finally:
-        await bridge.stop()
 
 
 async def test_reply_for_another_request_raises_reply_error():
     async def wrong_id(request: JsonDict) -> bytes | None:
         return b'{"id": "someone-else", "ok": true, "result": {}}'
 
-    bridge = MockBridge(wrong_id)
-    await bridge.start()
-    try:
+    async with MockBridge(wrong_id) as bridge:
         with pytest.raises(BridgeReplyError):
             await BridgeClient(port=bridge.port).send("ping")
-    finally:
-        await bridge.stop()
 
 
 async def test_client_recovers_when_bridge_restarts(bridge: MockBridge, client: BridgeClient):

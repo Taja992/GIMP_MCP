@@ -2,35 +2,21 @@ import json
 from pathlib import Path
 
 import pytest
+from helpers import ToolCaller, point_server_at, read_events
 from mcp import Client
-from mock_bridge import MockBridge, free_port
+from mock_bridge import free_port
 
 from gimp_mcp.activity import MAX_TEXT_LENGTH, SCHEMA_VERSION, outcome
+from gimp_mcp.config import ACTIVITY_LOG_SETTING, ALLOW_PYTHON_SETTING
 from gimp_mcp.server import server
 
 pytestmark = pytest.mark.anyio
 
-
-def read_events(path: Path) -> list[dict]:
-    """Every event in the activity log, oldest first."""
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+# Each call_tool runs a fresh server, which writes the log and closes it when done.
 
 
-async def call(tool: str, arguments: dict) -> None:
-    """Call one tool on a fresh in-memory server (which writes the log, then closes it)."""
-    async with Client(server, raise_exceptions=True) as client:
-        await client.call_tool(tool, arguments)
-
-
-@pytest.fixture
-def with_bridge(bridge: MockBridge, monkeypatch: pytest.MonkeyPatch) -> MockBridge:
-    """Point the server at the mock bridge."""
-    monkeypatch.setenv("GIMP_MCP_PORT", str(bridge.port))
-    return bridge
-
-
-async def test_successful_call_is_logged(with_bridge: MockBridge, activity_log: Path):
-    await call("ping_gimp", {})
+async def test_successful_call_is_logged(call_tool: ToolCaller, activity_log: Path):
+    await call_tool("ping_gimp", {})
 
     [event] = read_events(activity_log)  # exactly one line: listing tools etc. isn't logged
     assert event["schema"] == SCHEMA_VERSION
@@ -45,8 +31,9 @@ async def test_successful_call_is_logged(with_bridge: MockBridge, activity_log: 
 
 
 async def test_bridge_error_is_logged(monkeypatch: pytest.MonkeyPatch, activity_log: Path):
-    monkeypatch.setenv("GIMP_MCP_PORT", str(free_port()))  # no GIMP listening
-    await call("ping_gimp", {})
+    point_server_at(monkeypatch, free_port())  # no GIMP listening
+    async with Client(server, raise_exceptions=True) as client:
+        await client.call_tool("ping_gimp", {})
 
     [event] = read_events(activity_log)
     assert event["ok"] is False
@@ -54,26 +41,26 @@ async def test_bridge_error_is_logged(monkeypatch: pytest.MonkeyPatch, activity_
 
 
 async def test_refused_call_is_logged(
-    with_bridge: MockBridge, monkeypatch: pytest.MonkeyPatch, activity_log: Path
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch, activity_log: Path
 ):
-    monkeypatch.setenv("GIMP_MCP_ALLOW_PYTHON", "0")
-    await call("execute_python", {"code": "print(1)"})
+    monkeypatch.setenv(ALLOW_PYTHON_SETTING, "0")
+    await call_tool("execute_python", {"code": "print(1)"})
 
     [event] = read_events(activity_log)
     assert event["error_type"] == "PythonDisabled"  # never reached GIMP, still logged
 
 
-async def test_bad_arguments_are_logged(with_bridge: MockBridge, activity_log: Path):
-    await call("execute_python", {"code": "x = 1", "timeout_seconds": 0})
+async def test_bad_arguments_are_logged(call_tool: ToolCaller, activity_log: Path):
+    await call_tool("execute_python", {"code": "x = 1", "timeout_seconds": 0})
 
     [event] = read_events(activity_log)
     assert event["ok"] is False
     assert event["error_type"] == "ToolError"  # the SDK rejected it before our code ran
 
 
-async def test_long_text_arguments_are_shortened(with_bridge: MockBridge, activity_log: Path):
+async def test_long_text_arguments_are_shortened(call_tool: ToolCaller, activity_log: Path):
     code = "x = 1\n" * 100  # 600 characters
-    await call("execute_python", {"code": code})
+    await call_tool("execute_python", {"code": code})
 
     [event] = read_events(activity_log)
     logged = event["args"]["code"]
@@ -82,10 +69,10 @@ async def test_long_text_arguments_are_shortened(with_bridge: MockBridge, activi
 
 
 async def test_log_can_be_turned_off(
-    with_bridge: MockBridge, monkeypatch: pytest.MonkeyPatch, activity_log: Path
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch, activity_log: Path
 ):
-    monkeypatch.setenv("GIMP_MCP_ACTIVITY_LOG", "off")
-    await call("ping_gimp", {})
+    monkeypatch.setenv(ACTIVITY_LOG_SETTING, "off")
+    await call_tool("ping_gimp", {})
 
     assert not activity_log.exists()
 

@@ -11,6 +11,15 @@ import httpx2
 VISION_MODEL = ["completion", "vision", "tools"]  # capabilities of a model that fits
 
 
+def unreachable() -> httpx2.MockTransport:
+    """A transport that can't connect, like an Ollama that isn't running."""
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection refused", request=request)
+
+    return httpx2.MockTransport(refuse)
+
+
 class FakeOllama:
     """Knows some models (name -> capabilities); pull and create add more."""
 

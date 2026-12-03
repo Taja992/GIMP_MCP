@@ -1,11 +1,10 @@
 """The judge step with a fake model (FunctionModel): no Ollama needed."""
 
 import json
-import subprocess
-import sys
 from typing import Any
 
 import pytest
+from fake_models import fake_verdict
 from pydantic_ai import BinaryContent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -26,13 +25,8 @@ CAN_THINK = ModelProfile(
 
 
 def answer(failed: dict[str, str] | None = None) -> dict[str, Any]:
-    """A judge answer: every check passes, except the ones in `failed` (name -> reason)."""
-    failed = failed or {}
-    checks = {
-        name: {"reason": failed.get(name, "looks right"), "passed": name not in failed}
-        for name, _ in CHECKS
-    }
-    return {"description": "a red circle in the middle", "differences": [], **checks}
+    """A judge answer that passes everything except `failed` (name -> reason)."""
+    return fake_verdict(failed, description=REQUEST)
 
 
 def fake_judge(reply: dict[str, Any], seen: list[Any] | None = None) -> FunctionModel:
@@ -116,14 +110,3 @@ async def test_answer_missing_a_check_is_retried():
     verdict = await judge_picture(REQUEST, PICTURE, FunctionModel(respond))
     assert verdict.failed() == {}
     assert replies == []  # both answers were used: the first was sent back
-
-
-def test_command_does_not_import_the_extra_packages():
-    # cli.py must start without the `agent` extra (PydanticAI, python-dotenv), so it can
-    # tell users to add --extra agent. It imports settings.py, so that must not import
-    # dotenv at the top either. A fresh Python process: this one has imported both.
-    code = "import sys, gimp_agent.cli; print(sorted({'pydantic_ai', 'dotenv'} & set(sys.modules)))"
-    output = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
-    ).stdout
-    assert output.strip() == "[]"

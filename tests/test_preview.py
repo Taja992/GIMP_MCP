@@ -1,16 +1,19 @@
 import base64
 import io
-import json
 from pathlib import Path
 
 import pytest
+from helpers import ToolCaller, json_text_of
 from mcp import Client
-from mcp.types import ImageContent, TextContent
+from mcp.types import ImageContent
 from mock_bridge import (
     PREVIEW_SIZE,
     JsonDict,
     MockBridge,
+    ReplyFunction,
+    error_reply,
     export_preview_result,
+    ok_reply,
     write_temp_png,
 )
 from PIL import Image
@@ -23,7 +26,7 @@ from gimp_mcp.imaging import (
     grid_step,
     make_preview,
 )
-from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, MAX_ROUNDS, server
+from gimp_mcp.server import DEFAULT_PREVIEW_SIZE, MAX_ROUNDS
 
 pytestmark = pytest.mark.anyio
 
@@ -123,33 +126,13 @@ def test_grid_is_in_image_pixels_not_preview_pixels():
 # ---------------------------------------------------------------- get_preview tool
 
 
-@pytest.fixture
-async def mcp_client(bridge: MockBridge, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("GIMP_MCP_PORT", str(bridge.port))
-    async with Client(server, raise_exceptions=True) as client:
-        yield client
+def exporting(path: Path, size: tuple[int, int]) -> ReplyFunction:
+    """A bridge whose export_preview says it saved `path`, an image of `size`."""
 
+    async def reply(request: JsonDict) -> bytes:
+        return ok_reply(request, export_preview_result(path, size))
 
-async def preview_against(reply_result: JsonDict, monkeypatch: pytest.MonkeyPatch, **arguments):
-    """Call get_preview against a mock bridge that answers export_preview with `reply_result`."""
-
-    async def reply(request: JsonDict) -> bytes | None:
-        return json.dumps({"id": request["id"], **reply_result}).encode()
-
-    plugin = MockBridge(reply)
-    await plugin.start()
-    try:
-        monkeypatch.setenv("GIMP_MCP_PORT", str(plugin.port))
-        async with Client(server, raise_exceptions=True) as client:
-            return await client.call_tool("get_preview", arguments)
-    finally:
-        await plugin.stop()
-
-
-def info_of(result) -> JsonDict:
-    """The JSON info text block of a get_preview result."""
-    [text] = [block for block in result.content if isinstance(block, TextContent)]
-    return json.loads(text.text)
+    return reply
 
 
 async def test_returns_a_picture_and_info(mcp_client: Client):
@@ -159,7 +142,7 @@ async def test_returns_a_picture_and_info(mcp_client: Client):
     assert isinstance(image_block, ImageContent)
     assert image_block.mime_type == "image/png"
     assert open_png(base64.b64decode(image_block.data)).size == PREVIEW_SIZE  # 400 px < 768
-    assert info_of(result) == {
+    assert json_text_of(result) == {
         "ok": True,
         "result": {
             "image_id": 1,
@@ -176,7 +159,7 @@ async def test_returns_a_picture_and_info(mcp_client: Client):
 async def test_max_size_shrinks_and_reports_scale(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"max_size": 100})
 
-    info = info_of(result)["result"]
+    info = json_text_of(result)["result"]
     assert (info["preview_width"], info["preview_height"]) == (100, 50)
     assert info["scale"] == 4.0  # preview point (25, 10) is image point (100, 40)
 
@@ -184,21 +167,21 @@ async def test_max_size_shrinks_and_reports_scale(mcp_client: Client):
 async def test_grid_adds_grid_step_to_info(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"grid": True})
 
-    assert info_of(result)["result"]["grid_step"] == 50  # mock image is 400x200
+    assert json_text_of(result)["result"]["grid_step"] == 50  # mock image is 400x200
 
 
 async def test_layer_id_is_sent_and_reported(bridge: MockBridge, mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {"layer_id": 4})
 
     assert bridge.requests[0]["args"] == {"layer_id": 4}
-    assert info_of(result)["result"]["layer_id"] == 4
+    assert json_text_of(result)["result"]["layer_id"] == 4
     assert isinstance(result.content[0], ImageContent)
 
 
 async def test_whole_image_preview_has_no_layer_id(mcp_client: Client):
     result = await mcp_client.call_tool("get_preview", {})
 
-    assert "layer_id" not in info_of(result)["result"]
+    assert "layer_id" not in json_text_of(result)["result"]
 
 
 async def test_image_id_is_sent_only_when_given(bridge: MockBridge, mcp_client: Client):
@@ -209,51 +192,45 @@ async def test_image_id_is_sent_only_when_given(bridge: MockBridge, mcp_client: 
     assert bridge.requests[1]["args"] == {"image_id": 3}
 
 
-async def test_default_size_is_used(monkeypatch: pytest.MonkeyPatch):
+async def test_default_size_is_used(call_tool: ToolCaller):
     big = (2000, 1000)
-    result = await preview_against(
-        {"ok": True, "result": export_preview_result(write_temp_png(big), big)}, monkeypatch
-    )
+    result, _ = await call_tool("get_preview", {}, reply=exporting(write_temp_png(big), big))
 
-    assert info_of(result)["result"]["preview_width"] == DEFAULT_PREVIEW_SIZE
+    assert json_text_of(result)["result"]["preview_width"] == DEFAULT_PREVIEW_SIZE
 
 
-async def test_temp_file_is_deleted(monkeypatch: pytest.MonkeyPatch):
+async def test_temp_file_is_deleted(call_tool: ToolCaller):
     path = write_temp_png((10, 10))
-    await preview_against(
-        {"ok": True, "result": export_preview_result(path, (10, 10))}, monkeypatch
-    )
+    await call_tool("get_preview", {}, reply=exporting(path, (10, 10)))
 
     assert not path.exists()
 
 
-async def test_bridge_error_comes_back_as_text(monkeypatch: pytest.MonkeyPatch):
+async def test_bridge_error_comes_back_as_text(call_tool: ToolCaller):
     error = {"type": "NoImage", "message": "no image is open in GIMP", "hint": "Create one."}
-    result = await preview_against({"ok": False, "error": error}, monkeypatch)
+
+    async def no_image(request: JsonDict) -> bytes:
+        return error_reply(request, error)
+
+    result, _ = await call_tool("get_preview", {}, reply=no_image)
 
     assert not any(isinstance(block, ImageContent) for block in result.content)
-    assert info_of(result) == {"ok": False, "error": error}
+    assert json_text_of(result) == {"ok": False, "error": error}
 
 
-async def test_missing_file_is_a_clear_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+async def test_missing_file_is_a_clear_error(call_tool: ToolCaller, tmp_path: Path):
     missing = tmp_path / "gone.png"
-    result = await preview_against(
-        {"ok": True, "result": export_preview_result(missing, (10, 10))}, monkeypatch
-    )
+    result, _ = await call_tool("get_preview", {}, reply=exporting(missing, (10, 10)))
 
-    assert info_of(result)["error"]["type"] == "PreviewFailed"
+    assert json_text_of(result)["error"]["type"] == "PreviewFailed"
 
 
-async def test_file_that_is_not_an_image_is_a_clear_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
+async def test_file_that_is_not_an_image_is_a_clear_error(call_tool: ToolCaller, tmp_path: Path):
     junk = tmp_path / "junk.png"
     junk.write_text("not a png")
-    result = await preview_against(
-        {"ok": True, "result": export_preview_result(junk, (10, 10))}, monkeypatch
-    )
+    result, _ = await call_tool("get_preview", {}, reply=exporting(junk, (10, 10)))
 
-    assert info_of(result)["error"]["type"] == "PreviewFailed"
+    assert json_text_of(result)["error"]["type"] == "PreviewFailed"
     assert not junk.exists()  # cleaned up even though it failed
 
 

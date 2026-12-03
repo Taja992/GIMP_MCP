@@ -1,7 +1,6 @@
 """gimp-agent --setup against a fake Ollama: download if needed, make the -16k copy."""
 
-import httpx2
-from fake_ollama import VISION_MODEL, FakeOllama
+from fake_ollama import VISION_MODEL, FakeOllama, unreachable
 
 from gimp_agent.model_check import CONTEXT_TOKENS
 from gimp_agent.settings import DEFAULT_URL
@@ -57,9 +56,6 @@ def test_unknown_model_gives_ollamas_error_and_makes_no_copy():
 
 
 def test_ollama_not_running():
-    def refuse(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("connection refused", request=request)
-
-    result = setup_model(MODEL, DEFAULT_URL, print, httpx2.MockTransport(refuse))
+    result = setup_model(MODEL, DEFAULT_URL, print, unreachable())
     assert not result.ok
     assert "Can't reach Ollama" in result.message

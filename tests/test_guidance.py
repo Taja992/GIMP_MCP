@@ -5,19 +5,12 @@ from mcp import Client
 
 from gimp_mcp import server as server_module
 from gimp_mcp.guidance import CHECKS, auto_preview_text, checklist_text, instructions_text
-from gimp_mcp.server import server
 
 pytestmark = pytest.mark.anyio
 
 # A snake_case word not right after a dot: "get_preview" or "layer_id", but not the
 # GIMP method in "image.undo_group_start()".
 SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
-
-
-@pytest.fixture
-async def mcp_client():
-    async with Client(server, raise_exceptions=True) as client:
-        yield client
 
 
 # --- the texts (the GIMP_MCP_MAX_ROUNDS setting itself: test_config.py) ---

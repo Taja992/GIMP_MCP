@@ -37,7 +37,7 @@ def run_request(request: str) -> int:
     """Draw `request` in GIMP with the review loop; returns the exit code.
 
     Imported here, not at the top: loop.py needs PydanticAI, and this file must start
-    without it so it can print INSTALL_HINT (test_judge.py checks this).
+    without it so it can print INSTALL_HINT (test_cli.py checks this).
     """
     from gimp_agent.loop import drive  # lazy on purpose, see above
 

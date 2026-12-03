@@ -70,6 +70,7 @@ select = [
     "ANN", # type hints on function signatures (so Pyright can check them)
     "D",   # pydocstyle: docstrings on public code
     "RUF", # Ruff's own extra checks
+    "TID", # tidy imports: the banned imports listed below
 ]
 ignore = [
     "D100", # module docstring: optional, not every file needs one
@@ -81,6 +82,11 @@ ignore = [
 
 [tool.ruff.lint.pydocstyle]
 convention = "google" # "Args:" / "Returns:" style docstrings
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# pytest loads conftest.py itself; importing it too can load it twice (two copies of every
+# fixture and constant). Shared test code goes in a plain module.
+"conftest".msg = "Put shared test code in tests/helpers.py (or mock_bridge / fake_models) and import it from there."
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN"] # tests explain themselves through their names

@@ -112,27 +112,48 @@ IMAGE_STATE_RESULT: JsonDict = {
 }
 
 
+def ok_reply(request: JsonDict, result: JsonDict) -> bytes:
+    """The reply line for a command that worked, answering `request`."""
+    return json.dumps({"id": request["id"], "ok": True, "result": result}).encode()
+
+
+def error_reply(request: JsonDict, error: JsonDict) -> bytes:
+    """The reply line for a command that failed, answering `request`."""
+    return json.dumps({"id": request["id"], "ok": False, "error": error}).encode()
+
+
 async def standard_reply(request: JsonDict) -> bytes | None:
     """Answer like the real bridge would, with canned results."""
     if request["cmd"] == "ping":
-        reply = {"id": request["id"], "ok": True, "result": PING_RESULT}
-    elif request["cmd"] == "execute_python":
-        reply = {"id": request["id"], "ok": True, "result": {"output": "hi\n", "result": 42}}
-    elif request["cmd"] == "export_preview":
+        return ok_reply(request, PING_RESULT)
+    if request["cmd"] == "execute_python":
+        return ok_reply(request, {"output": "hi\n", "result": 42})
+    if request["cmd"] == "export_preview":
         result = export_preview_result(write_temp_png(PREVIEW_SIZE), PREVIEW_SIZE)
         if "layer_id" in request["args"]:  # the real bridge echoes the layer it exported
             result["layer_id"] = request["args"]["layer_id"]
-        reply = {"id": request["id"], "ok": True, "result": result}
-    elif request["cmd"] == "get_image_state":
-        reply = {"id": request["id"], "ok": True, "result": IMAGE_STATE_RESULT}
-    else:
-        error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
-        reply = {"id": request["id"], "ok": False, "error": error}
-    return json.dumps(reply).encode()
+        return ok_reply(request, result)
+    if request["cmd"] == "get_image_state":
+        return ok_reply(request, IMAGE_STATE_RESULT)
+    error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
+    return error_reply(request, error)
+
+
+def replying_to(command: str, reply: ReplyFunction) -> ReplyFunction:
+    """Answer `command` with `reply` and every other command like standard_reply."""
+
+    async def answer(request: JsonDict) -> bytes | None:
+        return await (reply if request["cmd"] == command else standard_reply)(request)
+
+    return answer
 
 
 class MockBridge:
-    """Listens on 127.0.0.1 and answers each request line using `reply`."""
+    """Listens on 127.0.0.1 and answers each request line using `reply`.
+
+    Use it with `async with MockBridge(reply) as bridge:` (like `await using` in C#):
+    it starts listening on entry and always stops on exit, even if the test fails.
+    """
 
     def __init__(self, reply: ReplyFunction = standard_reply) -> None:
         self.reply = reply
@@ -151,6 +172,13 @@ class MockBridge:
             self._server.close()
             await self._server.wait_closed()
             self._server = None
+
+    async def __aenter__(self) -> "MockBridge":
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.stop()
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
