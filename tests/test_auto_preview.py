@@ -14,8 +14,9 @@ from mock_bridge import (
 )
 
 from gimp_mcp.app import MAX_ROUNDS
+from gimp_mcp.config import DEFAULT_PREVIEW_SIZE
 from gimp_mcp.guidance import auto_preview_text
-from gimp_mcp.tools.look import AUTO_PREVIEW_SIZE
+from gimp_mcp.tools.look import auto_preview_size
 
 pytestmark = pytest.mark.anyio
 
@@ -46,7 +47,10 @@ async def test_big_image_is_shrunk_to_the_small_size(call_tool: ToolCaller):
     )
 
     preview = json_text_of(result)["preview"]
-    assert (preview["preview_width"], preview["preview_height"]) == (AUTO_PREVIEW_SIZE, 256)
+    assert (preview["preview_width"], preview["preview_height"]) == (
+        auto_preview_size(DEFAULT_PREVIEW_SIZE),
+        256,
+    )
     assert preview["scale"] == 4.0
 
 

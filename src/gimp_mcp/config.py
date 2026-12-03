@@ -9,8 +9,8 @@ Rules for a bad value:
 - empty or unset: the default, always.
 - the port or an on/off switch: stop with a clear error. A quiet fallback could reach the
   wrong GIMP, or leave Python on after a typo like "flase".
-- the rounds number: a warning and the default. A wrong number is harmless, and a server
-  that won't start just looks broken in some apps.
+- a number (rounds, preview size, timeout): a warning and the default. A wrong number is
+  harmless, and a server that won't start just looks broken in some apps.
 """
 
 import logging
@@ -28,6 +28,14 @@ ACTIVITY_LOG_SETTING = "GIMP_MCP_ACTIVITY_LOG"
 ROUNDS_SETTING = "GIMP_MCP_MAX_ROUNDS"
 DEFAULT_ROUNDS = 3  # each round adds a preview image to the chat; small contexts fill fast
 ROUNDS_LIMIT = 10  # the most rounds the setting allows
+
+PREVIEW_SIZE_SETTING = "GIMP_MCP_PREVIEW_SIZE"
+DEFAULT_PREVIEW_SIZE = 768  # px, get_preview's default; local vision models pay by image size
+PREVIEW_SIZE_LIMITS = (128, 2048)
+
+TIMEOUT_SETTING = "GIMP_MCP_TIMEOUT"
+DEFAULT_TIMEOUT = 30  # seconds to wait for GIMP's reply; filters on big images can be slow
+TIMEOUT_LIMITS = (5, 600)
 
 ON_WORDS = {"1", "true", "yes", "on"}
 OFF_WORDS = {"0", "false", "no", "off"}
@@ -102,26 +110,37 @@ def log_path_from_env() -> Path | None:
     return Path(value) if value else default_log_path()
 
 
-def max_rounds_from_env() -> int:
-    """GIMP_MCP_MAX_ROUNDS: a whole number from 1 to ROUNDS_LIMIT, default 3.
+def whole_number_from_env(name: str, default: int, low: int, high: int) -> int:
+    """A whole-number setting from low to high; empty = default.
 
     A bad value falls back to the default with a warning on stderr (the app's log).
     "5.0" counts as 5, in case an app writes numbers that way.
     """
-    value = text_from_env(ROUNDS_SETTING)
+    value = text_from_env(name)
     if not value:
-        return DEFAULT_ROUNDS
+        return default
     try:
         number = float(value)
     except ValueError:
-        number = 0.0  # not a number at all: treated like any other bad value
-    if number.is_integer() and 1 <= number <= ROUNDS_LIMIT:
+        number = 0.5  # not a number at all: treated like any other bad value
+    if number.is_integer() and low <= number <= high:
         return int(number)
     logger.warning(
-        "%s=%r is not a whole number from 1 to %d; using %d.",
-        ROUNDS_SETTING,
-        value,
-        ROUNDS_LIMIT,
-        DEFAULT_ROUNDS,
+        "%s=%r is not a whole number from %d to %d; using %d.", name, value, low, high, default
     )
-    return DEFAULT_ROUNDS
+    return default
+
+
+def max_rounds_from_env() -> int:
+    """GIMP_MCP_MAX_ROUNDS: review rounds, 1 to ROUNDS_LIMIT, default 3."""
+    return whole_number_from_env(ROUNDS_SETTING, DEFAULT_ROUNDS, 1, ROUNDS_LIMIT)
+
+
+def preview_size_from_env() -> int:
+    """GIMP_MCP_PREVIEW_SIZE: get_preview's default longest side in px, default 768."""
+    return whole_number_from_env(PREVIEW_SIZE_SETTING, DEFAULT_PREVIEW_SIZE, *PREVIEW_SIZE_LIMITS)
+
+
+def timeout_from_env() -> int:
+    """GIMP_MCP_TIMEOUT: seconds to wait for GIMP's reply, default 30."""
+    return whole_number_from_env(TIMEOUT_SETTING, DEFAULT_TIMEOUT, *TIMEOUT_LIMITS)

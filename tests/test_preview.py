@@ -19,6 +19,7 @@ from mock_bridge import (
 from PIL import Image
 
 from gimp_mcp.app import MAX_ROUNDS
+from gimp_mcp.config import DEFAULT_PREVIEW_SIZE, PREVIEW_SIZE_SETTING
 from gimp_mcp.guidance import checklist_text
 from gimp_mcp.imaging import (
     CHECKER_DARK,
@@ -29,7 +30,7 @@ from gimp_mcp.imaging import (
     make_comparison,
     make_preview,
 )
-from gimp_mcp.tools.look import DEFAULT_PREVIEW_SIZE
+from gimp_mcp.tools.look import auto_preview_size
 
 pytestmark = pytest.mark.anyio
 
@@ -322,6 +323,35 @@ async def test_default_size_is_used(call_tool: ToolCaller):
     result, _ = await call_tool("get_preview", {}, reply=exporting(write_temp_png(big), big))
 
     assert json_text_of(result)["result"]["preview_width"] == DEFAULT_PREVIEW_SIZE
+
+
+async def test_the_preview_size_setting_changes_the_default(
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(PREVIEW_SIZE_SETTING, "300")
+    big = (2000, 1000)
+
+    result, _ = await call_tool("get_preview", {}, reply=exporting(write_temp_png(big), big))
+
+    assert json_text_of(result)["result"]["preview_width"] == 300
+
+
+async def test_max_size_still_beats_the_setting(
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(PREVIEW_SIZE_SETTING, "300")
+    big = (2000, 1000)
+
+    result, _ = await call_tool(
+        "get_preview", {"max_size": 1000}, reply=exporting(write_temp_png(big), big)
+    )
+
+    assert json_text_of(result)["result"]["preview_width"] == 1000
+
+
+def test_automatic_pictures_are_two_thirds_of_the_preview_size():
+    assert auto_preview_size(DEFAULT_PREVIEW_SIZE) == 512  # the size before the setting existed
+    assert auto_preview_size(300) == 200
 
 
 async def test_temp_file_is_deleted(call_tool: ToolCaller):

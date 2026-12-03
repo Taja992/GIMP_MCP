@@ -20,12 +20,14 @@ from mcp.server.mcpserver import Context
 from pydantic import Field
 
 from gimp_mcp.activity import ActivityLog, log_tool_calls
-from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, BridgeClient, BridgeError
+from gimp_mcp.bridge_client import BridgeClient, BridgeError
 from gimp_mcp.config import (
     allow_python_from_env,
     log_path_from_env,
     max_rounds_from_env,
     port_from_env,
+    preview_size_from_env,
+    timeout_from_env,
 )
 from gimp_mcp.guidance import instructions_text
 
@@ -47,6 +49,7 @@ class AppContext:
 
     bridge: BridgeClient
     allow_python: bool  # may execute_python run code in GIMP?
+    preview_size: int  # get_preview's default longest side, px (GIMP_MCP_PREVIEW_SIZE)
     activity: ActivityLog | None  # where tool calls are recorded; None = log turned off
 
 
@@ -54,9 +57,9 @@ class AppContext:
 async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     """Set up shared things at startup; code after `yield` would run at shutdown.
 
-    Settings come from config.py: the port, allow-python and the activity log are read
-    here, each time a client connects (tests rely on that); the round count is read
-    once at import into MAX_ROUNDS, because the instructions need it.
+    Settings come from config.py: the port, timeout, allow-python, preview size and the
+    activity log are read here, each time a client connects (tests rely on that); the
+    round count is read once at import into MAX_ROUNDS, because the instructions need it.
     """
     # Settings first: a bad value stops the server before it opens the log file.
     port, allow_python = port_from_env(), allow_python_from_env()
@@ -64,8 +67,9 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     activity = ActivityLog(log_path) if log_path else None
     try:
         yield AppContext(
-            bridge=BridgeClient(port=port),
+            bridge=BridgeClient(port=port, timeout=timeout_from_env()),
             allow_python=allow_python,
+            preview_size=preview_size_from_env(),
             activity=activity,
         )
     finally:  # server shutting down: close the log file
@@ -98,7 +102,7 @@ async def call_bridge(
     ctx: Context[AppContext],
     command: str,
     args: JsonDict | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = None,
 ) -> JsonDict:
     """Run a bridge command; turn connection problems into the standard error shape.
 

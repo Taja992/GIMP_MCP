@@ -7,8 +7,8 @@ from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
 from gimp_mcp.app import AppContext, JsonDict, call_bridge, error_result, server
-from gimp_mcp.bridge_client import DEFAULT_TIMEOUT, PROTOCOL_VERSION
-from gimp_mcp.config import ALLOW_PYTHON_SETTING
+from gimp_mcp.bridge_client import PROTOCOL_VERSION
+from gimp_mcp.config import ALLOW_PYTHON_SETTING, TIMEOUT_LIMITS
 from gimp_mcp.tools.look import reply_with_picture
 
 SERVER_VERSION = version("gimp-mcp")  # from pyproject.toml, via the installed package
@@ -59,8 +59,13 @@ async def execute_python(
     ctx: Context[AppContext],
     code: Annotated[str, Field(description="Python code to run inside GIMP.")],
     timeout_seconds: Annotated[
-        float, Field(ge=1, le=300, description="Seconds to wait for GIMP to finish.")
-    ] = DEFAULT_TIMEOUT,
+        float | None,
+        Field(
+            ge=1,
+            le=TIMEOUT_LIMITS[1],
+            description="Seconds to wait for GIMP to finish. Leave out for the usual timeout.",
+        ),
+    ] = None,
 ) -> list[Image | str] | JsonDict:
     """Run Python code inside GIMP 3.2 for anything the other tools don't cover.
 

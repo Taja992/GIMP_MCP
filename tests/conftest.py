@@ -15,7 +15,7 @@ from mcp.types import CallToolResult
 from mock_bridge import JsonDict, MockBridge, ReplyFunction, standard_reply
 
 from gimp_mcp.bridge_client import BridgeClient
-from gimp_mcp.config import ACTIVITY_LOG_SETTING
+from gimp_mcp.config import ACTIVITY_LOG_SETTING, DEFAULT_TIMEOUT
 from gimp_mcp.server import server
 
 if TYPE_CHECKING:  # for type hints only: the server tests must run without PydanticAI
@@ -50,7 +50,7 @@ async def bridge() -> AsyncIterator[MockBridge]:
 @pytest.fixture
 def client(bridge: MockBridge) -> BridgeClient:
     """A bridge client pointed at the mock bridge."""
-    return BridgeClient(port=bridge.port)
+    return BridgeClient(port=bridge.port, timeout=DEFAULT_TIMEOUT)
 
 
 @pytest.fixture

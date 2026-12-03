@@ -118,7 +118,8 @@ How each feature works, in plain words. One heading per feature.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
-- Settings are environment variables, all read in `config.py`; a typo stops the server with a clear message.
+- Settings are environment variables, all read in `config.py`; a typo in the port or an on/off word stops the server.
+- `GIMP_MCP_TIMEOUT` (30 s) and `GIMP_MCP_PREVIEW_SIZE` (768 px): a bad number just warns and uses the default.
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
 
 ## Connect an LLM app
@@ -145,7 +146,7 @@ How each feature works, in plain words. One heading per feature.
 - Bridge command `export_preview` saves a copy to a temporary PNG; the real image and undo history never change.
 - Visible layers are merged and grown back to full canvas size, so pixels match image coordinates.
 - No `image_id` means the newest open image; a wrong id gets a hint listing open ids.
-- The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default 768).
+- The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default `GIMP_MCP_PREVIEW_SIZE`, 768).
 - Transparent areas get a grey checkerboard, because many vision models show transparency as black.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 - `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.
@@ -335,7 +336,7 @@ How each feature works, in plain words. One heading per feature.
 
 - Any normal request should loop: change the image, look, check, fix; no menu to pick.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
-- After `execute_python` or `draw_shape`, the reply includes a small (512 px) picture, so the model sees its work.
+- After `execute_python` or `draw_shape`, the reply includes a smaller picture (two thirds of the preview size, 512 px), so the model sees its work.
 - That picture and every preview reply carry the checklist, since every app shows tool replies.
 - Checks: brief, layout, colors, edges, fit, PASS or FAIL each; fix only fails, stop at all PASS or the limit.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.

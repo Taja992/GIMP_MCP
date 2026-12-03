@@ -11,16 +11,24 @@ from gimp_mcp.config import (
     ACTIVITY_LOG_SETTING,
     ALLOW_PYTHON_SETTING,
     DEFAULT_PORT,
+    DEFAULT_PREVIEW_SIZE,
     DEFAULT_ROUNDS,
+    DEFAULT_TIMEOUT,
     PORT_SETTING,
+    PREVIEW_SIZE_LIMITS,
+    PREVIEW_SIZE_SETTING,
     ROUNDS_LIMIT,
     ROUNDS_SETTING,
+    TIMEOUT_LIMITS,
+    TIMEOUT_SETTING,
     allow_python_from_env,
     default_log_path,
     flag_from_env,
     log_path_from_env,
     max_rounds_from_env,
     port_from_env,
+    preview_size_from_env,
+    timeout_from_env,
 )
 
 ROOT = Path(__file__).parent.parent
@@ -210,3 +218,39 @@ def test_empty_rounds_setting_means_default_without_warning(
     with caplog.at_level(logging.WARNING):
         assert max_rounds_from_env() == DEFAULT_ROUNDS
     assert not caplog.text
+
+
+# --- GIMP_MCP_PREVIEW_SIZE and GIMP_MCP_TIMEOUT (same rules as the rounds) ---
+
+NUMBER_SETTINGS = [
+    (PREVIEW_SIZE_SETTING, preview_size_from_env, DEFAULT_PREVIEW_SIZE, PREVIEW_SIZE_LIMITS),
+    (TIMEOUT_SETTING, timeout_from_env, DEFAULT_TIMEOUT, TIMEOUT_LIMITS),
+]
+
+
+@pytest.mark.parametrize(("name", "read", "default", "limits"), NUMBER_SETTINGS)
+def test_number_settings_default_and_limits(
+    monkeypatch: pytest.MonkeyPatch, name, read, default, limits
+):
+    monkeypatch.delenv(name, raising=False)
+    assert read() == default
+    for edge in limits:  # both ends are allowed
+        monkeypatch.setenv(name, str(edge))
+        assert read() == edge
+
+
+@pytest.mark.parametrize(("name", "read", "default", "limits"), NUMBER_SETTINGS)
+def test_bad_number_settings_fall_back_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, name, read, default, limits
+):
+    low, high = limits
+    for value in [str(low - 1), str(high + 1), "12.5", "big"]:
+        monkeypatch.setenv(name, value)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            assert read() == default
+        assert name in caplog.text
+
+
+def test_defaults_match_the_sizes_before_the_settings():
+    assert (DEFAULT_PREVIEW_SIZE, DEFAULT_TIMEOUT) == (768, 30)

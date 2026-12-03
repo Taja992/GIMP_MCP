@@ -6,7 +6,9 @@
       "env": {
         "GIMP_MCP_ALLOW_PYTHON": "1",
         "GIMP_MCP_PORT": "10008",
-        "GIMP_MCP_MAX_ROUNDS": "3"
+        "GIMP_MCP_MAX_ROUNDS": "3",
+        "GIMP_MCP_TIMEOUT": "30",
+        "GIMP_MCP_PREVIEW_SIZE": "768"
       }
     }
   }

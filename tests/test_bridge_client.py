@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from mock_bridge import PING_RESULT, JsonDict, MockBridge, free_port
@@ -9,6 +10,7 @@ from gimp_mcp.bridge_client import (
     BridgeReplyError,
     BridgeTimeoutError,
 )
+from gimp_mcp.config import DEFAULT_TIMEOUT
 
 pytestmark = pytest.mark.anyio  # run every async test in this file with anyio
 
@@ -29,7 +31,7 @@ async def test_error_reply_is_returned_not_raised(client: BridgeClient):
 
 
 async def test_no_bridge_raises_not_connected_with_hint():
-    client = BridgeClient(port=free_port())
+    client = BridgeClient(port=free_port(), timeout=DEFAULT_TIMEOUT)
 
     with pytest.raises(BridgeNotConnectedError) as caught:
         await client.send("ping")
@@ -45,7 +47,19 @@ async def test_slow_reply_raises_timeout():
 
     async with MockBridge(slow_reply) as bridge:
         with pytest.raises(BridgeTimeoutError):
-            await BridgeClient(port=bridge.port).send("ping", timeout=0.05)
+            await BridgeClient(port=bridge.port, timeout=0.05).send("ping")
+
+
+async def test_a_call_can_wait_longer_than_the_client_timeout():
+    async def slowish_reply(request: JsonDict) -> bytes | None:
+        await asyncio.sleep(0.1)
+        return json.dumps({"id": request["id"], "ok": True, "result": {}}).encode()
+
+    async with MockBridge(slowish_reply) as bridge:
+        client = BridgeClient(port=bridge.port, timeout=0.05)
+        reply = await client.send("ping", timeout=DEFAULT_TIMEOUT)  # e.g. execute_python's own
+
+    assert reply["ok"] is True
 
 
 async def test_hang_up_without_reply_raises_reply_error():
@@ -54,7 +68,7 @@ async def test_hang_up_without_reply_raises_reply_error():
 
     async with MockBridge(hang_up) as bridge:
         with pytest.raises(BridgeReplyError):
-            await BridgeClient(port=bridge.port).send("ping")
+            await BridgeClient(port=bridge.port, timeout=DEFAULT_TIMEOUT).send("ping")
 
 
 async def test_reply_for_another_request_raises_reply_error():
@@ -63,7 +77,7 @@ async def test_reply_for_another_request_raises_reply_error():
 
     async with MockBridge(wrong_id) as bridge:
         with pytest.raises(BridgeReplyError):
-            await BridgeClient(port=bridge.port).send("ping")
+            await BridgeClient(port=bridge.port, timeout=DEFAULT_TIMEOUT).send("ping")
 
 
 async def test_client_recovers_when_bridge_restarts(bridge: MockBridge, client: BridgeClient):

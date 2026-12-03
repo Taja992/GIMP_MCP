@@ -31,6 +31,8 @@ from gimp_mcp.config import (
     log_path_from_env,
     max_rounds_from_env,
     port_from_env,
+    preview_size_from_env,
+    timeout_from_env,
 )
 
 ROOT = Path(__file__).parent.parent
@@ -65,6 +67,8 @@ def test_example_values_are_the_code_defaults(monkeypatch: pytest.MonkeyPatch):
             thinking_from_env(),
             max_rounds_from_env(),
             port_from_env(),
+            timeout_from_env(),
+            preview_size_from_env(),
             log_path_from_env(),
         )
 

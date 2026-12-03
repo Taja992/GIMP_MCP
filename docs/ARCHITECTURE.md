@@ -61,8 +61,8 @@ Planned, not built yet: `resources/` (markdown knowledge as MCP resources).
 ## Settings
 
 - Server settings are environment variables set by the client app (`manifest.json`, `examples/mcp_config.json`). Only `config.py` reads them; `tests/test_config.py` fails if any other file reads the environment or spells a setting name or the port 10008.
-- The lifespan reads port, allow-python and the log path **each time a client connects**; `GIMP_MCP_MAX_ROUNDS` is read once at import, because the server instructions are fixed when `server` is created.
-- Bad values: an empty port means 10008; a non-port, or an on/off word outside `1/true/yes/on` and `0/false/no/off`, raises `ValueError` with a clear message (a quiet fallback could do the opposite of what was meant). A bad rounds value falls back to 3 with a warning (harmless).
+- The lifespan reads port, timeout (`GIMP_MCP_TIMEOUT`, into `BridgeClient(timeout=...)`), allow-python, preview size (`GIMP_MCP_PREVIEW_SIZE`, into `AppContext.preview_size`; automatic pictures are `look.auto_preview_size` = two thirds) and the log path **each time a client connects**; `GIMP_MCP_MAX_ROUNDS` is read once at import, because the server instructions are fixed when `server` is created.
+- Bad values: an empty port means 10008; a non-port, or an on/off word outside `1/true/yes/on` and `0/false/no/off`, raises `ValueError` with a clear message (a quiet fallback could do the opposite of what was meant). A bad number (rounds, preview size, timeout) falls back to its default with a warning (harmless; `config.whole_number_from_env`).
 - gimp-agent reads `.env` (python-dotenv, imported lazily) into the environment, then the same readers; a terminal value wins. Its child server gets a copy of the environment with `GIMP_MCP_ALLOW_PYTHON=1`.
 
 ## Wire protocol v1

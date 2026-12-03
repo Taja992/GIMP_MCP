@@ -16,7 +16,9 @@
       "args": ["run", "--directory", "${__dirname}", "gimp-mcp"],
       "env": {
         "GIMP_MCP_ALLOW_PYTHON": "${user_config.allow_python}",
-        "GIMP_MCP_MAX_ROUNDS": "${user_config.max_rounds}"
+        "GIMP_MCP_MAX_ROUNDS": "${user_config.max_rounds}",
+        "GIMP_MCP_TIMEOUT": "${user_config.timeout}",
+        "GIMP_MCP_PREVIEW_SIZE": "${user_config.preview_size}"
       }
     }
   },
@@ -34,6 +36,22 @@
       "default": 3,
       "min": 1,
       "max": 10
+    },
+    "timeout": {
+      "type": "number",
+      "title": "GIMP timeout (seconds)",
+      "description": "How long to wait for GIMP to answer before giving up (5 to 600). Raise it if big images or slow filters time out.",
+      "default": 30,
+      "min": 5,
+      "max": 600
+    },
+    "preview_size": {
+      "type": "number",
+      "title": "Preview size (pixels)",
+      "description": "Longest side of the pictures the model gets (128 to 2048); the pictures after each change are two thirds of it. Smaller pictures cost the model fewer tokens.",
+      "default": 768,
+      "min": 128,
+      "max": 2048
     }
   },
   "compatibility": {

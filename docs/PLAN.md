@@ -119,7 +119,7 @@ Order agreed (step 51): checkpoints first (the safety net), then `compare`, then
 - [x] Checkpoints (step 51, protocol 21): `checkpoint(name?, image_id?)` saves an XCF of a *copy* in a temp folder per port (name optional, default 1, 2, 3; same name replaces; 10 per image, oldest dropped); `restore(name, image_id?)` rebuilds the same image in place as one undo step (size, mode, layers with names, paths, selection; layers get new ids, listed in the reply, plus a picture); `get_image_state` lists them (no `list_checkpoints` tool). They last until the bridge stops
 - ~~`undo(steps)` / `redo(steps)`~~ replaced by checkpoints: GIMP 3.2 has no undo or redo a plug-in can call (only undo-group/enable/freeze procedures; probed again in step 51)
 - [x] Compare (step 52, protocol 22): `get_preview(compare="<checkpoint>")`, an option, not a tool (owner's choice; tool count stays 32): the checkpoint and the image now in one labelled picture within `max_size`, side by side or stacked (whichever shows them bigger), plus `changed_box` (image pixels around every visible change; null = none; left out when sizes differ). Checkpoint vs now only (no two-checkpoint compare). Bridge: `export_preview(checkpoint=...)`
-- [ ] Config (env vars, all in `config.py`): port (`GIMP_MCP_PORT` ✓), host, preview max size (the one preview-size setting; Phase 5's lite profile sets it smaller), allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
+- [x] Config (step 55, all in `config.py`): port (`GIMP_MCP_PORT`), allow_python (`GIMP_MCP_ALLOW_PYTHON`), `GIMP_MCP_TIMEOUT` (seconds, default 30, 5-600; `execute_python`'s `timeout_seconds` still overrides it per call) and `GIMP_MCP_PREVIEW_SIZE` (get_preview's default, 768, 128-2048; automatic pictures are two thirds; a model can still ask for up to 2048 with `max_size`). This is the one preview-size setting Phase 5's lite profile turns down. ~~host~~ dropped (owner's choice): the bridge listens on this computer only, so a bridge host could never point elsewhere
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 - [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
 
@@ -131,7 +131,7 @@ Order agreed (step 51): checkpoints first (the safety net), then `compare`, then
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
 - [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI); our own agent program is Phase 2b
 - [ ] Simple frontend: live activity view (reads the activity log's JSON lines)
-- [ ] HTTP transport option (`streamable-http`) alongside stdio, so network-based clients (Open WebUI natively, or via `mcpo`) can connect
+- [ ] HTTP transport option (`streamable-http`) alongside stdio (needs its own setting for where the *server* listens; not the bridge host, which was dropped in step 55), so network-based clients (Open WebUI natively, or via `mcpo`) can connect
 - [ ] Remote access for cloud clients (e.g. ChatGPT): HTTPS via a tunnel, authentication required, `execute_python` off by default when remote; decide about `call_procedure` too (it can save files anywhere and run any visible plug-in)
 - [ ] README: install, client configs, troubleshooting
 

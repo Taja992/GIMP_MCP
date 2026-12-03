@@ -8,12 +8,27 @@ import json
 import tomllib
 from pathlib import Path
 
+from gimp_mcp.config import (
+    ALLOW_PYTHON_SETTING,
+    PORT_SETTING,
+    PREVIEW_SIZE_SETTING,
+    ROUNDS_SETTING,
+    TIMEOUT_SETTING,
+)
+
 ROOT = Path(__file__).parent.parent
 MANIFEST = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
-# Environment variables the server reads (see lifespan() in src/gimp_mcp/server.py).
-SERVER_SETTINGS = {"GIMP_MCP_ALLOW_PYTHON", "GIMP_MCP_PORT", "GIMP_MCP_MAX_ROUNDS"}
+# Settings the chat app may pass (read by gimp_mcp/config.py). The activity log is left
+# to its default in the extension, so it isn't offered there.
+SERVER_SETTINGS = {
+    ALLOW_PYTHON_SETTING,
+    PORT_SETTING,
+    ROUNDS_SETTING,
+    TIMEOUT_SETTING,
+    PREVIEW_SIZE_SETTING,
+}
 
 
 def test_has_required_fields():

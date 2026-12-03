@@ -16,7 +16,6 @@ JsonDict = dict[str, Any]
 DEFAULT_HOST = "127.0.0.1"
 PROTOCOL_VERSION = 24  # the bridge protocol this server speaks; must match the plug-in's
 CONNECT_TIMEOUT = 3.0  # seconds; the bridge is on this computer, so it answers fast or not at all
-DEFAULT_TIMEOUT = 30.0  # seconds to wait for a reply; filters on big images can be slow
 MAX_REPLY_BYTES = 16 * 1024 * 1024  # asyncio's default line limit (64 KiB) is too small
 
 
@@ -44,23 +43,26 @@ class BridgeReplyError(BridgeError):
 class BridgeClient:
     """Sends commands to the GIMP bridge and returns its replies.
 
-    The port has no default on purpose: callers pass config.port_from_env() (or a
-    test's mock port), so the GIMP_MCP_PORT setting can't be skipped by accident.
+    The port and timeout have no default on purpose: callers pass config.port_from_env()
+    and config.timeout_from_env() (or a test's values), so the GIMP_MCP_PORT and
+    GIMP_MCP_TIMEOUT settings can't be skipped by accident.
     """
 
     def __init__(
         self,
-        *,  # keyword-only, like named arguments in C#: BridgeClient(port=10008)
+        *,  # keyword-only, like named arguments in C#: BridgeClient(port=10008, timeout=30)
         port: int,
+        timeout: float,
         host: str = DEFAULT_HOST,
         connect_timeout: float = CONNECT_TIMEOUT,
     ) -> None:
         self.host = host
         self.port = port
+        self.timeout = timeout
         self.connect_timeout = connect_timeout
 
     async def send(
-        self, command: str, args: JsonDict | None = None, timeout: float = DEFAULT_TIMEOUT
+        self, command: str, args: JsonDict | None = None, timeout: float | None = None
     ) -> JsonDict:
         """Run one bridge command and return its full reply.
 
@@ -70,7 +72,7 @@ class BridgeClient:
         Args:
             command: The bridge command name, e.g. "ping".
             args: The command's arguments (default: none).
-            timeout: Seconds to wait for the reply.
+            timeout: Seconds to wait for the reply (default: the client's timeout).
 
         Returns:
             The reply dict: {"id", "ok", "result"} or {"id", "ok", "error"}.
@@ -80,6 +82,7 @@ class BridgeClient:
             BridgeTimeoutError: No reply within `timeout` seconds.
             BridgeReplyError: The bridge hung up or sent something unreadable.
         """
+        timeout = self.timeout if timeout is None else timeout
         request_id = uuid.uuid4().hex[:8]
         request = {"id": request_id, "cmd": command, "args": args or {}}
         reader, writer = await self._connect()
@@ -92,7 +95,8 @@ class BridgeClient:
             raise BridgeTimeoutError(
                 f"GIMP did not reply to {command!r} within {timeout:g} s",
                 "GIMP may still be working (big image, slow filter) or be stuck on a dialog."
-                " Check the GIMP window, then retry with a longer timeout.",
+                " Check the GIMP window, then retry. If big images often run out of time,"
+                " the user can raise the GIMP_MCP_TIMEOUT setting.",
             ) from error
         except (OSError, ValueError) as error:  # ValueError: reply longer than MAX_REPLY_BYTES
             raise BridgeReplyError(

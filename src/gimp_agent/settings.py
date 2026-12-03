@@ -28,7 +28,9 @@ from gimp_mcp.config import (
     ACTIVITY_LOG_SETTING,
     ALLOW_PYTHON_SETTING,
     PORT_SETTING,
+    PREVIEW_SIZE_SETTING,
     ROUNDS_SETTING,
+    TIMEOUT_SETTING,
     flag_from_env,
     port_from_env,
     text_from_env,
@@ -55,6 +57,8 @@ SETTINGS = (
     THINKING_SETTING,
     ROUNDS_SETTING,
     PORT_SETTING,
+    TIMEOUT_SETTING,
+    PREVIEW_SIZE_SETTING,
     ACTIVITY_LOG_SETTING,
 )
 

@@ -26,8 +26,13 @@ from gimp_mcp.app import (
 from gimp_mcp.guidance import auto_preview_text, checklist_text, texture_check_text
 from gimp_mcp.imaging import Comparison, Panel, make_comparison, make_preview
 
-DEFAULT_PREVIEW_SIZE = 768  # px; local vision models pay tokens by image size (DECISIONS.md)
-AUTO_PREVIEW_SIZE = 512  # px; the picture execute_python adds after every run, kept small
+
+def auto_preview_size(preview_size: int) -> int:
+    """The automatic picture after a change: two thirds of get_preview's (768 -> 512 px).
+
+    Smaller because one comes with every change and each stays in the chat.
+    """
+    return preview_size * 2 // 3
 
 
 class PreviewError(Exception):
@@ -204,7 +209,8 @@ async def reply_with_picture(
     """
     args = given_args(image_id=image_id, layer_id=layer_id)
     try:
-        preview = await render_preview(ctx, args, AUTO_PREVIEW_SIZE, grid=False)
+        size = auto_preview_size(ctx.request_context.lifespan_context.preview_size)
+        preview = await render_preview(ctx, args, size, grid=False)
     except PreviewError as error:  # nothing to show (e.g. no image open): not an error
         reply["no_preview"] = str(error)
         return reply
@@ -240,8 +246,13 @@ async def get_preview(
         int | None, Field(description="Image to show. Leave out for the newest open image.")
     ] = None,
     max_size: Annotated[
-        int, Field(ge=64, le=2048, description="Longest side of the preview, in pixels.")
-    ] = DEFAULT_PREVIEW_SIZE,
+        int | None,
+        Field(
+            ge=64,
+            le=2048,
+            description="Longest side of the preview, in pixels. Leave out for the usual size.",
+        ),
+    ] = None,
     grid: Annotated[
         bool, Field(description="Draw lines labeled in real image pixels, to read positions.")
     ] = False,
@@ -316,6 +327,8 @@ async def get_preview(
             "Compare the whole image first; then a separate get_preview for the grid, tiles"
             " or one layer.",
         )
+    if max_size is None:
+        max_size = ctx.request_context.lifespan_context.preview_size  # GIMP_MCP_PREVIEW_SIZE
     try:
         if compare is None:
             args = given_args(image_id=image_id, layer_id=layer_id)
