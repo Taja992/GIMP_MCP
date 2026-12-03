@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import httpx2
 
 MODEL_SETTING = "GIMP_AGENT_MODEL"
+JUDGE_MODEL_SETTING = "GIMP_AGENT_JUDGE_MODEL"  # empty: the drawing model judges too
 DEFAULT_MODEL = "qwen3-vl:8b-instruct"  # sees pictures, calls tools, answers without thinking
 URL_SETTING = "GIMP_AGENT_OLLAMA_URL"
 DEFAULT_URL = "http://localhost:11434"  # Ollama's own address, without /v1
@@ -24,11 +25,13 @@ TIMEOUT_SECONDS = 10
 CONTEXT_TOKENS = 16384  # plenty for one draw step: a 512 px picture is ~256 tokens for Qwen3-VL
 SETUP_COMMAND = "uv run --extra agent gimp-agent --setup"
 
-# What the agent needs from the model: Ollama's capability name -> why, in plain words.
-NEEDED_CAPABILITIES = {
+# What a model must be able to do: Ollama's capability name -> why, in plain words.
+Needs = dict[str, str]
+NEEDED_CAPABILITIES: Needs = {  # the drawing model
     "vision": "see the GIMP preview pictures",
     "tools": "call the GIMP tools",
 }
+JUDGE_NEEDS: Needs = {"vision": NEEDED_CAPABILITIES["vision"]}  # the judge never calls tools
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,22 @@ class ModelCheck:
 def model_from_env() -> str:
     """The Ollama model to use: GIMP_AGENT_MODEL, default qwen3-vl:8b-instruct."""
     return os.environ.get(MODEL_SETTING, "").strip() or DEFAULT_MODEL
+
+
+def judge_model_from_env() -> str:
+    """The Ollama model that judges: GIMP_AGENT_JUDGE_MODEL, default the drawing model."""
+    return os.environ.get(JUDGE_MODEL_SETTING, "").strip() or model_from_env()
+
+
+def models_from_env() -> list[tuple[str, Needs]]:
+    """The models to set up and check, each with what it must do.
+
+    The drawing model, plus the judge if it's a different model.
+    """
+    drawer, judge = model_from_env(), judge_model_from_env()
+    if judge == drawer:
+        return [(drawer, NEEDED_CAPABILITIES)]
+    return [(drawer, NEEDED_CAPABILITIES), (judge, JUDGE_NEEDS)]
 
 
 def ollama_url_from_env() -> str:
@@ -78,14 +97,18 @@ def cant_reach(ollama_url: str) -> ModelCheck:
 
 
 def check_model(
-    model: str, ollama_url: str, transport: httpx2.BaseTransport | None = None
+    model: str,
+    ollama_url: str,
+    transport: httpx2.BaseTransport | None = None,
+    needs: Needs = NEEDED_CAPABILITIES,
 ) -> ModelCheck:
-    """Ask Ollama whether the copy of `model` is set up and can see pictures and call tools.
+    """Ask Ollama whether the copy of `model` is set up and can do what `needs` lists.
 
     Args:
         model: The chosen Ollama model, e.g. "qwen3-vl:8b-instruct" (not the -16k copy).
         ollama_url: Ollama's address, e.g. "http://localhost:11434".
         transport: Tests pass a fake one; None means real network requests.
+        needs: What the model must do: NEEDED_CAPABILITIES to draw, JUDGE_NEEDS to judge.
     """
     copy = context_copy_name(model)
     try:
@@ -109,15 +132,15 @@ def check_model(
         )
 
     capabilities = response.json().get("capabilities") or []
-    missing = [why for name, why in NEEDED_CAPABILITIES.items() if name not in capabilities]
+    missing = [why for name, why in needs.items() if name not in capabilities]
     if missing:
         return ModelCheck(
             ok=False,
-            message=f"{model} can't {' or '.join(missing)}. Use a model that does both, "
-            f"e.g. {DEFAULT_MODEL}: set {MODEL_SETTING} to it and run `{SETUP_COMMAND}`.",
+            message=f"{model} can't {' or '.join(missing)}. Pick a model that can "
+            f"(e.g. {DEFAULT_MODEL}) and run `{SETUP_COMMAND}`.",
         )
     return ModelCheck(
         ok=True,
-        message=f"{copy} is ready: it can {' and '.join(NEEDED_CAPABILITIES.values())}, "
+        message=f"{copy} is ready: it can {' and '.join(needs.values())}, "
         f"with {CONTEXT_TOKENS} tokens of context.",
     )

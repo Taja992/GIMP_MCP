@@ -102,6 +102,17 @@ async def test_drawing_shows_up_in_the_activity_log(server: MCPToolset, activity
     assert tool_calls[1]["args"]["code"] == CODE
 
 
+async def test_agents_server_always_allows_python(
+    bridge: MockBridge, monkeypatch: pytest.MonkeyPatch
+):
+    # The agent draws with execute_python, so a terminal "off" mustn't reach its server.
+    monkeypatch.setenv("GIMP_MCP_PORT", str(bridge.port))
+    monkeypatch.setenv("GIMP_MCP_ALLOW_PYTHON", "0")
+    async with gimp_server() as server:
+        await server.client.call_tool("execute_python", {"code": CODE}, raise_on_error=False)
+    assert bridge.requests[0]["cmd"] == "execute_python"  # reached GIMP
+
+
 async def test_runaway_model_is_stopped_by_the_tool_call_cap(server: MCPToolset):
     def always_draw(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ToolCallPart("execute_python", {"code": CODE})])

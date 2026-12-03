@@ -115,6 +115,24 @@ async def test_images_open_before_the_run_get_no_second_window(
     assert not [r for r in bridge.requests if r["cmd"] == "execute_python"]
 
 
+async def test_separate_judge_model_judges_and_drawer_only_draws(server: MCPToolset):
+    drawer = FakeModel([])  # no verdicts: being asked to judge would fail (pop from empty)
+    judge = FakeModel([OFF_CENTER, {}])
+    rounds = await run_loop(
+        REQUEST,
+        server,
+        drawer.model,
+        max_rounds=3,
+        report=lambda line: None,
+        judge_model=judge.model,
+    )
+
+    assert [r.failed for r in rounds] == [OFF_CENTER, {}]
+    assert len(drawer.draw_prompts) == 2  # the drawer drew both rounds
+    assert judge.draw_prompts == []  # the judge never drew
+    assert judge.verdicts == []  # and gave both verdicts
+
+
 async def test_stops_at_the_round_limit_and_says_what_still_fails(server: MCPToolset):
     fake = FakeModel([OFF_CENTER, OFF_CENTER])
     rounds = await run_loop(REQUEST, server, fake.model, max_rounds=2, report=lambda line: None)

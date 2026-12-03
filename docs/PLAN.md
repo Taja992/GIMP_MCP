@@ -59,7 +59,8 @@ Steps:
   - [x] README: how to run it, and its settings
 - [x] Step 23 — Real full runs in headless GIMP (qwen3-vl:8b-instruct-16k): red circle passed in round 1 (36 s); blue square + yellow circle on black passed in round 1 (48 s, picture checked: right); smiley face took 3 rounds (91 s): the judge rightly failed "off-center" and "straight line, not a smile", then **wrongly passed** a face with the eyes outside it and a flat oval for a mouth
 - [x] Step 24 — Stricter judge, measured: `experiments/judge_eval.py` scores the real judge on saved pictures with known answers; the judge now writes a `description` and a `differences` list first, and code turns listed differences into a failed brief. Eval went from 4/5 to 5/5; a real smiley run then produced a new wrong face (straight bar mouth) that the judge passed, added to the eval: **5/6**
-- [ ] Judge still misses some wrong shapes (bar mouth passed as a smile). Next lever: a stronger or separate judging model, compared with `judge_eval.py` (thinking is not an option: the instruct model has none)
+- [x] Step 26 — Separate judging model: setting `GIMP_AGENT_JUDGE_MODEL` (default: the drawing model; needs vision only); `--setup` / `--check` / the loop / `judge_eval.py` handle both models. Tried gemma3:12b: **4/6** (passed both wrong smileys, ~10 s per picture) against qwen3-vl:8b-instruct's **5/6** (~4 s). Kept one model; the judge still misses the bar mouth
+- [x] Step 27 — Settings file: gimp-agent reads every setting from `.env` (made by `--setup` from the committed `.env.example`; every line required; a terminal value wins for that run). Chat apps keep their own config; the server never reads `.env`
 - [x] Step 25 — Fix the same image: from round 2 the prompt names the image the judge saw (`image = Gimp.Image.get_by_id(N)`, `layer = image.get_layers()[0]`); earlier attempts stay open as history (owner's choice); at the end code opens a GIMP window for the final image if this run made it (headless: skipped). Real runs: all rounds drew on one image. Also fixed a crash found there: one runaway answer filled the 16k context, so answers are now capped at 2000 tokens and a cut-off answer is a note, not a crash
 - [ ] Later: a live page showing each round (like Research Agent's Streamlit page; see Phase 5 frontend)
 - [ ] Later: compare models (a bigger one, or separate drawing and judging models) with fixed test requests (see "Eval set" under Later / ideas)
@@ -95,6 +96,7 @@ Logo/brand:
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
 - [ ] Config (env vars): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
+- [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
 
 ## Phase 5 — Knowledge & multi-client
 - [ ] MCP resources: GIMP 3 Python cheatsheet, filter catalog, texture workflow guide, logo workflow guide

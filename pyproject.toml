@@ -23,6 +23,7 @@ gimp-agent = "gimp_agent.cli:main"
 agent = [
     "httpx2>=2.16",                          # HTTP to Ollama (already comes with mcp)
     "pydantic-ai-slim[mcp,openai]>=2.78,<3", # talks to Ollama via its OpenAI-style API
+    "python-dotenv>=1.2",                    # reads gimp-agent's .env settings file
 ]
 
 # How to build our code into an installable package (like a .csproj producing

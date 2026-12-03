@@ -22,7 +22,9 @@ from gimp_agent.judge import Verdict, judge_picture
 from gimp_agent.model_check import (
     check_model,
     context_copy_name,
+    judge_model_from_env,
     model_from_env,
+    models_from_env,
     ollama_url_from_env,
     thinking_from_env,
 )
@@ -135,16 +137,18 @@ async def run_loop(
     max_rounds: int,
     thinking: bool = False,
     report: Report = print,
+    judge_model: Model | None = None,
 ) -> list[Round]:
     """Draw, look and judge until every check passes or `max_rounds` is reached.
 
     Args:
         request: What the user asked for.
         server: Our MCP server, already opened with `async with`.
-        model: The model that draws and judges.
+        model: The model that draws (and judges, unless `judge_model` is given).
         max_rounds: Stop after this many rounds even if checks still fail.
         thinking: Let the model think before drawing and judging (slower).
         report: Called with each progress line.
+        judge_model: A separate model for judging; None means `model` judges too.
     """
     rounds: list[Round] = []
     fails: dict[str, str] = {}
@@ -159,7 +163,7 @@ async def run_loop(
         if preview is not None:
             picture, image_id = preview
             report("  judging...")
-            verdict = await judge_picture(request, picture, model, thinking)
+            verdict = await judge_picture(request, picture, judge_model or model, thinking)
         done = Round(number, note, verdict, time.perf_counter() - started, image_id)
         rounds.append(done)
         log_round(done, request, max_rounds)
@@ -196,12 +200,14 @@ def summary(rounds: list[Round], max_rounds: int) -> str:
 async def drive(request: str) -> int:
     """The whole gimp-agent run for one request; returns the exit code (0 = all passed)."""
     pydantic_ai.BANNER_ENABLED = False  # our own output only (PydanticAI's documented switch)
-    model_name, ollama_url = model_from_env(), ollama_url_from_env()
-    ready = check_model(model_name, ollama_url)
-    if not ready.ok:
-        print(f"Problem: {ready.message}")
-        return 1
-    model = ollama_model(context_copy_name(model_name), ollama_url)
+    ollama_url = ollama_url_from_env()
+    for name, needs in models_from_env():
+        ready = check_model(name, ollama_url, needs=needs)
+        if not ready.ok:
+            print(f"Problem: {ready.message}")
+            return 1
+    model = ollama_model(context_copy_name(model_from_env()), ollama_url)
+    judge = ollama_model(context_copy_name(judge_model_from_env()), ollama_url)
     max_rounds = max_rounds_from_env()
 
     async with gimp_server() as server:
@@ -220,6 +226,7 @@ async def drive(request: str) -> int:
             max_rounds,
             thinking_from_env(),
             lambda line: print(line, flush=True),
+            judge_model=judge,
         )
         final = rounds[-1].image_id
         if await show_result(server, final, before):

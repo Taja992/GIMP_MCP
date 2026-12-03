@@ -90,13 +90,16 @@ Each round, the model draws in GIMP, the agent takes a picture of the result, an
 
 The model judges its own work, and an 8B model is sometimes too kind: look at the result in GIMP yourself.
 
-Settings (environment variables, all optional):
+Settings live in the `.env` file in the repo folder. `--setup` makes it the first time, as a copy of `.env.example`, which explains each setting and its default. Change a setting by editing `.env`:
 
-- **GIMP_AGENT_MODEL**: the Ollama model to use, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
+- **GIMP_AGENT_MODEL**: the Ollama model that draws, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
+- **GIMP_AGENT_JUDGE_MODEL**: the Ollama model that judges the pictures, the same model by default. It only needs to see pictures; run `--setup` after changing it. Two different models may not both fit in video memory, so Ollama swaps them each round (a few seconds).
 - **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
-- **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10); the same setting chat apps use.
-- **GIMP_AGENT_THINKING**: `1` lets the model think before drawing and judging. Off by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
+- **GIMP_AGENT_THINKING**: `1` lets the models think before drawing and judging. `0` by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
+- **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10).
 - **GIMP_MCP_PORT**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above.
+
+Every setting must stay in `.env`: if one is missing, gimp-agent stops and names it. A setting set in the terminal wins over `.env` for that run, which is handy for a quick try, e.g. in Git Bash `GIMP_AGENT_JUDGE_MODEL=gemma3:12b uv run --extra agent gimp-agent --check`, or in PowerShell `$env:GIMP_AGENT_JUDGE_MODEL = "gemma3:12b"` first (until you close the window). `.env` is only for gimp-agent: chat apps keep using their own config.
 
 ### Other apps
 

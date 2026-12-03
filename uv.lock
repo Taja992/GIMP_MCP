@@ -568,6 +568,7 @@ dependencies = [
 agent = [
     { name = "httpx2" },
     { name = "pydantic-ai-slim", extra = ["mcp", "openai"] },
+    { name = "python-dotenv" },
 ]
 
 [package.dev-dependencies]
@@ -586,6 +587,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.13" },
     { name = "pydantic-ai-slim", extras = ["mcp", "openai"], marker = "extra == 'agent'", specifier = ">=2.78,<3" },
+    { name = "python-dotenv", marker = "extra == 'agent'", specifier = ">=1.2" },
 ]
 provides-extras = ["agent"]
 

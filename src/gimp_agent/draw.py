@@ -85,11 +85,11 @@ def gimp_server() -> MCPToolset:
     """Our MCP server, started as a child process when the toolset is opened.
 
     Use it with `async with gimp_server() as server:`. It gets a copy of this process's
-    environment, so settings like GIMP_MCP_PORT reach it.
+    environment, so settings like GIMP_MCP_PORT reach it. Python in GIMP is always allowed:
+    the agent draws with execute_python.
     """
-    transport = StdioTransport(
-        command=sys.executable, args=["-m", "gimp_mcp.server"], env=dict(os.environ)
-    )
+    env = {**os.environ, "GIMP_MCP_ALLOW_PYTHON": "1"}
+    transport = StdioTransport(command=sys.executable, args=["-m", "gimp_mcp.server"], env=env)
     return MCPToolset(transport, process_tool_call=without_checklist)
 
 

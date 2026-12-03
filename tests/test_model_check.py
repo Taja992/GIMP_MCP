@@ -1,20 +1,29 @@
 """The model check and the command, against a fake Ollama: no Ollama needed."""
 
+import shutil
+from pathlib import Path
+
 import httpx2
 import pytest
+from dotenv import dotenv_values
 from fake_ollama import VISION_MODEL, FakeOllama
 
-from gimp_agent import cli
+from gimp_agent import cli, settings
 from gimp_agent.model_check import (
     DEFAULT_MODEL,
     DEFAULT_URL,
+    JUDGE_MODEL_SETTING,
+    JUDGE_NEEDS,
     MODEL_SETTING,
+    NEEDED_CAPABILITIES,
     THINKING_SETTING,
     URL_SETTING,
     ModelCheck,
     check_model,
     context_copy_name,
+    judge_model_from_env,
     model_from_env,
+    models_from_env,
     ollama_url_from_env,
     thinking_from_env,
 )
@@ -92,6 +101,22 @@ def test_thinking_setting(monkeypatch, value, expected):
     assert thinking_from_env() is expected
 
 
+def protect_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set every setting through monkeypatch, so values cli.main loads are undone after the test."""
+    for name, value in dotenv_values(settings.EXAMPLE_FILE).items():
+        monkeypatch.setenv(name, value or "")
+
+
+@pytest.fixture
+def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary .env with the defaults, which cli.main reads instead of the real one."""
+    path = tmp_path / ".env"
+    shutil.copyfile(settings.EXAMPLE_FILE, path)
+    monkeypatch.setattr(settings, "ENV_FILE", path)
+    protect_settings(monkeypatch)
+    return path
+
+
 def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):
     monkeypatch.setattr(cli, "extras_installed", lambda: False)
     assert cli.main(["--check"]) == 1
@@ -99,20 +124,86 @@ def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize(("ok", "exit_code"), [(True, 0), (False, 1)])
+@pytest.mark.usefixtures("env_file")
 def test_cli_check_prints_result_and_exit_code(monkeypatch, capsys, ok, exit_code):
     monkeypatch.setattr(cli, "extras_installed", lambda: True)
-    monkeypatch.setattr(cli, "check_model", lambda model, url: ModelCheck(ok, "message"))
+    monkeypatch.setattr(cli, "check_model", lambda model, url, needs: ModelCheck(ok, "message"))
     assert cli.main(["--check"]) == exit_code
     assert capsys.readouterr().out.startswith("OK: " if ok else "Problem: ")
 
 
+@pytest.mark.usefixtures("env_file")
 def test_cli_setup_runs_setup(monkeypatch, capsys):
     monkeypatch.setattr(cli, "extras_installed", lambda: True)
 
-    def fake_setup(model, url, report):
+    def fake_setup(model, url, report, needs):
         report("Downloading...")  # progress lines go straight to the screen
         return ModelCheck(True, "set up")
 
     monkeypatch.setattr(cli, "setup_model", fake_setup)
     assert cli.main(["--setup"]) == 0
     assert capsys.readouterr().out.splitlines() == ["Downloading...", "OK: set up"]
+
+
+def test_judge_model_defaults_to_the_drawing_model(monkeypatch):
+    monkeypatch.setenv(MODEL_SETTING, "llava:13b")
+    monkeypatch.delenv(JUDGE_MODEL_SETTING, raising=False)
+    assert judge_model_from_env() == "llava:13b"
+    assert models_from_env() == [("llava:13b", NEEDED_CAPABILITIES)]  # set up once, not twice
+
+
+def test_separate_judge_model_only_needs_vision(monkeypatch):
+    monkeypatch.setenv(MODEL_SETTING, "qwen3-vl:8b-instruct")
+    monkeypatch.setenv(JUDGE_MODEL_SETTING, " gemma3:12b ")
+    assert models_from_env() == [
+        ("qwen3-vl:8b-instruct", NEEDED_CAPABILITIES),
+        ("gemma3:12b", JUDGE_NEEDS),
+    ]
+    assert JUDGE_NEEDS.keys() == {"vision"}  # the judge never calls tools
+
+
+def test_judge_model_without_tools_is_ready():
+    ollama = FakeOllama({"gemma3:12b-16k": ["completion", "vision"]})
+    result = check_model("gemma3:12b", DEFAULT_URL, ollama.transport, JUDGE_NEEDS)
+    assert result.ok
+    assert "call the GIMP tools" not in result.message
+
+
+@pytest.mark.usefixtures("env_file")
+def test_cli_check_checks_both_models(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    monkeypatch.setenv(MODEL_SETTING, "qwen3-vl:8b-instruct")
+    monkeypatch.setenv(JUDGE_MODEL_SETTING, "gemma3:12b")
+    checked = []
+
+    def fake_check(model, url, needs):
+        checked.append((model, needs))
+        return ModelCheck(model == "qwen3-vl:8b-instruct", f"{model} message")
+
+    monkeypatch.setattr(cli, "check_model", fake_check)
+    assert cli.main(["--check"]) == 1  # one of the two isn't ready
+    assert checked == [("qwen3-vl:8b-instruct", NEEDED_CAPABILITIES), ("gemma3:12b", JUDGE_NEEDS)]
+    assert capsys.readouterr().out.splitlines() == [
+        "OK: qwen3-vl:8b-instruct message",
+        "Problem: gemma3:12b message",
+    ]
+
+
+def test_cli_without_env_file_says_to_run_setup(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")  # not there
+    assert cli.main(["--check"]) == 1
+    assert capsys.readouterr().out.startswith("Problem: No .env")
+
+
+def test_cli_setup_makes_the_env_file_first(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")
+    protect_settings(monkeypatch)
+    monkeypatch.setattr(
+        cli, "setup_model", lambda model, url, report, needs: ModelCheck(True, "ok")
+    )
+
+    assert cli.main(["--setup"]) == 0
+    assert (tmp_path / ".env").exists()
+    assert capsys.readouterr().out.splitlines()[0].startswith("Made .env from .env.example")

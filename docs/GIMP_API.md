@@ -167,6 +167,27 @@ p.run(c)
 
 `print()` output shows in the terminal.
 
+### A test bridge on port 10009 (end-to-end tests without touching the owner's GIMP)
+
+The owner's GUI GIMP may already have a bridge on 10008. For real runs (server or gimp-agent against GIMP), start a second, headless GIMP with its own settings folder and a bridge on 10009:
+
+1. Make an empty folder (e.g. in the scratchpad), and in it `plug-ins/gimp_mcp_bridge/gimp_mcp_bridge.py`: a copy of the repo's plug-in with `PORT = 10009`. GIMP fills in the rest (gimprc etc.) on first start. Re-copy after bridge code changes.
+2. A start script, e.g. `start_bridge.py`:
+   ```python
+   import gi
+   gi.require_version("Gimp", "3.0")
+   from gi.repository import Gimp
+   proc = Gimp.get_pdb().lookup_procedure("python-fu-mcp-start-bridge")
+   config = proc.create_config()
+   config.set_property("run-mode", Gimp.RunMode.NONINTERACTIVE)
+   proc.run(config)
+   ```
+3. Start it in the background with `GIMP3_DIRECTORY` set to the folder, then the batch command above with that script. It blocks while the bridge runs; the first start takes a while (GIMP registers plug-ins).
+4. Wait until `GIMP_MCP_PORT=10009 uv run python experiments/ping_bridge.py ping` answers, then run things with `GIMP_MCP_PORT=10009` (and `GIMP_MCP_ACTIVITY_LOG` pointing at a scratch file to keep the real log clean).
+5. Stop with `GIMP_MCP_PORT=10009 uv run python experiments/ping_bridge.py stop`; ping first to be sure it's the test bridge. Never stop 10008.
+
+Headless GIMP has no screen: `Gimp.Display.new` raises `TypeError` (see Windows above).
+
 ## Running code sent to the bridge (`execute_python`)
 
 Verified headless on 3.2.6 through the bridge:

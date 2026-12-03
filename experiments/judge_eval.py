@@ -1,10 +1,12 @@
 """Judge eval: does the real judge get known pictures right? Needs Ollama, not GIMP.
 
 Unit tests use a fake model, so they can't tell a lenient judge from a strict one.
-This runs the real model (GIMP_AGENT_MODEL's -16k copy) on a few saved pictures with
-known answers and prints a score. Run it before and after changing the judge or model:
+This runs the real judge (the -16k copy of GIMP_AGENT_JUDGE_MODEL from .env) on a
+few saved pictures with known answers and prints a score. Run it before and after
+changing the judge or model:
 
     uv run python experiments/judge_eval.py
+    GIMP_AGENT_JUDGE_MODEL=gemma3:12b uv run python experiments/judge_eval.py  # another judge, this run only
 
 Each case expects either "all checks pass" or "at least one of these checks fails".
 Both kinds matter: a judge that fails everything would also catch the bad pictures.
@@ -19,8 +21,9 @@ from pathlib import Path
 import pydantic_ai
 
 from gimp_agent.judge import judge_picture
-from gimp_agent.model_check import context_copy_name, model_from_env, ollama_url_from_env
+from gimp_agent.model_check import context_copy_name, judge_model_from_env, ollama_url_from_env
 from gimp_agent.ollama import ollama_model
+from gimp_agent.settings import load_settings
 
 PICTURES = Path(__file__).parent / "judge_eval"
 CIRCLE = "a red circle in the middle of a white 512x512 image"
@@ -56,7 +59,11 @@ CASES = (
 async def main() -> int:
     """Judge every case and print right/wrong; exit code 0 only if all are right."""
     pydantic_ai.BANNER_ENABLED = False
-    name = context_copy_name(model_from_env())
+    problem = load_settings()  # the same .env as gimp-agent
+    if problem:
+        print(f"Problem: {problem}")
+        return 1
+    name = context_copy_name(judge_model_from_env())
     model = ollama_model(name, ollama_url_from_env())
     print(f"Judge eval with {name}\n")
     right = 0

@@ -1,0 +1,123 @@
+"""gimp-agent's .env settings file. Temporary files only: the real .env is never touched."""
+
+import re
+from pathlib import Path
+
+import pytest
+from dotenv import dotenv_values
+
+from gimp_agent import settings
+from gimp_agent.model_check import (
+    judge_model_from_env,
+    model_from_env,
+    ollama_url_from_env,
+    thinking_from_env,
+)
+from gimp_agent.settings import EXAMPLE_FILE, SETTINGS, load_settings, make_env_file
+from gimp_mcp.activity import log_path_from_env
+from gimp_mcp.bridge_client import DEFAULT_PORT
+from gimp_mcp.guidance import max_rounds_from_env
+
+ROOT = Path(__file__).parent.parent
+SETTING_NAME = re.compile(r"GIMP_(?:AGENT|MCP)_[A-Z_]+")
+# The agent sets this one itself: it always draws with execute_python.
+NOT_IN_ENV_FILE = {"GIMP_MCP_ALLOW_PYTHON"}
+
+
+def example_values() -> dict[str, str | None]:
+    return dotenv_values(EXAMPLE_FILE)
+
+
+def write_env(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / ".env"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+# --- Guards: .env.example can't drift from the code ---
+
+
+def test_example_lists_exactly_the_settings_in_order():
+    assert list(example_values()) == list(SETTINGS)
+
+
+def test_example_values_are_the_code_defaults(monkeypatch: pytest.MonkeyPatch):
+    def read_all():
+        return (
+            model_from_env(),
+            judge_model_from_env(),
+            ollama_url_from_env(),
+            thinking_from_env(),
+            max_rounds_from_env(),
+            log_path_from_env(),
+        )
+
+    for name in SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    defaults = read_all()
+    for name, value in example_values().items():
+        monkeypatch.setenv(name, value or "")
+    assert read_all() == defaults
+    assert int(example_values()["GIMP_MCP_PORT"] or 0) == DEFAULT_PORT
+
+
+def test_every_setting_the_code_reads_is_in_the_env_file():
+    in_code = {
+        name
+        for path in (ROOT / "src").rglob("*.py")
+        for name in SETTING_NAME.findall(path.read_text(encoding="utf-8"))
+    }
+    assert in_code - NOT_IN_ENV_FILE == set(SETTINGS)
+
+
+# --- Loading ---
+
+
+def test_settings_are_loaded(tmp_path: Path):
+    environ: dict[str, str] = {}
+    assert load_settings(write_env(tmp_path, EXAMPLE_FILE.read_text("utf-8")), environ) is None
+    assert environ["GIMP_AGENT_MODEL"] == "qwen3-vl:8b-instruct"
+    assert environ["GIMP_MCP_ACTIVITY_LOG"] == ""  # empty is allowed: the usual place
+
+
+def test_terminal_value_wins_over_the_file(tmp_path: Path):
+    environ = {"GIMP_AGENT_JUDGE_MODEL": "gemma3:12b"}  # typed in the terminal
+    load_settings(write_env(tmp_path, EXAMPLE_FILE.read_text("utf-8")), environ)
+    assert environ["GIMP_AGENT_JUDGE_MODEL"] == "gemma3:12b"
+    assert environ["GIMP_AGENT_MODEL"] == "qwen3-vl:8b-instruct"  # the rest from the file
+
+
+def test_no_env_file_says_to_run_setup(tmp_path: Path):
+    problem = load_settings(tmp_path / ".env", {})
+    assert problem is not None
+    assert "No .env" in problem
+    assert "gimp-agent --setup" in problem
+
+
+def test_every_line_is_required(tmp_path: Path):
+    text = EXAMPLE_FILE.read_text("utf-8")
+    text = text.replace("GIMP_AGENT_JUDGE_MODEL=qwen3-vl:8b-instruct\n", "")
+    text = text.replace("GIMP_MCP_PORT=10008\n", "GIMP_MCP_PORT\n")  # no "=": like missing
+    environ: dict[str, str] = {}
+
+    problem = load_settings(write_env(tmp_path, text), environ)
+    assert problem == (
+        "Add GIMP_AGENT_JUDGE_MODEL, GIMP_MCP_PORT to .env "
+        "(.env.example shows each one with its default)."
+    )
+    assert environ == {}  # nothing half-loaded
+
+
+def test_setup_makes_the_env_file_once(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    assert make_env_file(env_file, EXAMPLE_FILE) is True
+    assert env_file.read_text("utf-8") == EXAMPLE_FILE.read_text("utf-8")
+
+    env_file.write_text("GIMP_AGENT_MODEL=mine\n", encoding="utf-8")
+    assert make_env_file(env_file, EXAMPLE_FILE) is False  # never overwrites your settings
+    assert env_file.read_text("utf-8") == "GIMP_AGENT_MODEL=mine\n"
+
+
+def test_defaults_point_at_the_repo_folder():
+    assert ROOT.resolve() / ".env" == settings.ENV_FILE
+    assert EXAMPLE_FILE.exists()

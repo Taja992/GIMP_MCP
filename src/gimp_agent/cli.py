@@ -6,13 +6,14 @@
 
 Its packages (PydanticAI) are optional, so plain server users don't download them:
 if they're missing, the command says how to run it instead of failing on an import.
+Settings come from `.env` in the repo folder (see settings.py); --setup makes it.
 """
 
 import argparse
 import asyncio
 import importlib.util
 
-from gimp_agent.model_check import check_model, model_from_env, ollama_url_from_env
+from gimp_agent.model_check import check_model, models_from_env, ollama_url_from_env
 from gimp_agent.setup import setup_model
 
 INSTALL_HINT = (
@@ -51,12 +52,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--setup",
         action="store_true",
-        help="download the model if needed and make its bigger-context copy (run once)",
+        help="download the models if needed and make their bigger-context copies (run once)",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="check that the model is set up and can see pictures and call tools",
+        help="check that the models are set up and can do their jobs",
     )
     args = parser.parse_args(argv)
     if sum([bool(args.request), args.setup, args.check]) > 1:
@@ -65,18 +66,31 @@ def main(argv: list[str] | None = None) -> int:
     if not extras_installed():
         print(INSTALL_HINT)
         return 1
-    if args.request:
-        return run_request(args.request)
-    if args.setup:
-        # flush: show each progress line at once, even when output goes to a file or pipe
-        result = setup_model(
-            model_from_env(), ollama_url_from_env(), lambda line: print(line, flush=True)
-        )
-    elif args.check:
-        result = check_model(model_from_env(), ollama_url_from_env())
-    else:
+    if not (args.request or args.setup or args.check):
         parser.print_help()
         return 0
 
-    print(("OK: " if result.ok else "Problem: ") + result.message)
-    return 0 if result.ok else 1
+    # Lazy like run_request: python-dotenv comes with the extra, checked just above.
+    from gimp_agent.settings import load_settings, make_env_file
+
+    if args.setup and make_env_file():
+        print("Made .env from .env.example: your gimp-agent settings live there.")
+    problem = load_settings()
+    if problem:
+        print(f"Problem: {problem}")
+        return 1
+    if args.request:
+        return run_request(args.request)
+
+    all_ok = True
+    for model, needs in models_from_env():  # the drawer, plus a separate judge if set
+        if args.setup:
+            # flush: show each progress line at once, even when output goes to a file or pipe
+            result = setup_model(
+                model, ollama_url_from_env(), lambda line: print(line, flush=True), needs=needs
+            )
+        else:
+            result = check_model(model, ollama_url_from_env(), needs=needs)
+        print(("OK: " if result.ok else "Problem: ") + result.message)
+        all_ok = all_ok and result.ok
+    return 0 if all_ok else 1

@@ -111,7 +111,7 @@ How each feature works, in plain words. One heading per feature.
 - Claude Desktop: `manifest.json` makes the repo an extension; install it via Install unpacked extension.
 - The extension shows an "Allow Python in GIMP" checkbox and passes it to the server.
 - Either way, the app starts our server itself with `uv run gimp-mcp` in the repo folder.
-- Settings are environment variables set by the app; there's no `.env` file.
+- Settings are environment variables set by the app; the server never reads `.env` (only gimp-agent does).
 - Network apps (Open WebUI, ChatGPT) need an HTTP option, planned for later.
 
 ## Version check
@@ -158,8 +158,8 @@ How each feature works, in plain words. One heading per feature.
 ## Ollama agent
 
 - `uv run --extra agent gimp-agent "request"`: Python forces draw → picture → judge → fix, up to `GIMP_MCP_MAX_ROUNDS` rounds.
-- One model draws and judges: `GIMP_AGENT_MODEL`, default `qwen3-vl:8b-instruct`; it must see pictures and call tools.
-- `--setup` makes a 16k-context copy (`<model>-16k`); `--check` confirms it can see pictures and call tools.
+- Settings live in `.env` (copied from `.env.example` by `--setup`); every line required, the terminal can override.
+- `--setup` makes a 16k-context copy of the drawing and judging models (`<model>-16k`); `--check` confirms they're ready.
 - It starts our MCP server like a chat app; the drawer gets `execute_python` and `get_image_state`, minus the checklist text.
 - The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
 - Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.

@@ -15,8 +15,10 @@ import httpx2
 
 from gimp_agent.model_check import (
     CONTEXT_TOKENS,
+    NEEDED_CAPABILITIES,
     TIMEOUT_SECONDS,
     ModelCheck,
+    Needs,
     cant_reach,
     check_model,
     context_copy_name,
@@ -34,6 +36,7 @@ def setup_model(
     ollama_url: str,
     report: Report = print,
     transport: httpx2.BaseTransport | None = None,
+    needs: Needs = NEEDED_CAPABILITIES,
 ) -> ModelCheck:
     """Download `model` if needed, make its bigger-context copy, then check the copy.
 
@@ -42,6 +45,7 @@ def setup_model(
         ollama_url: Ollama's address, e.g. "http://localhost:11434".
         report: Called with each progress line.
         transport: Tests pass a fake one; None means real network requests.
+        needs: What the model must do (see check_model).
     """
     copy = context_copy_name(model)
     try:
@@ -74,7 +78,7 @@ def setup_model(
                 )
     except httpx2.TransportError:
         return cant_reach(ollama_url)
-    return check_model(model, ollama_url, transport)
+    return check_model(model, ollama_url, transport, needs)
 
 
 def _pull(client: httpx2.Client, model: str, report: Report) -> str | None:
