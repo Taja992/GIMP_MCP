@@ -13,6 +13,7 @@ Prints PASS/FAIL for each check and writes experiments/out/verify_result.png
 """
 
 import math
+import statistics
 import struct
 import traceback
 import warnings
@@ -39,6 +40,11 @@ WANTED_GEGL_OPS = [
     "gegl:simplex-noise",
     "gegl:cell-noise",
     "gegl:plasma",
+    "gegl:noise-solid",
+    "gegl:tile",  # with buffer-source, crop and write-buffer: the tile trick (check_edges)
+    "gegl:buffer-source",
+    "gegl:crop",
+    "gegl:write-buffer",
 ]
 
 
@@ -643,9 +649,9 @@ def check_gradient() -> str:
     return f"custom 3-color gradient, ends {ends[0]} / {ends[1]} (alpha kept); 11 shapes; deleted"
 
 
-def gray_layer(level: str) -> tuple[Gimp.Image, Gimp.Layer]:
-    """A 20 x 20 image whose one layer is filled with the gray '#xxxxxx'."""
-    image, layer = new_rgba_image(20, 20)
+def gray_layer(level: str, size: int = 20) -> tuple[Gimp.Image, Gimp.Layer]:
+    """A size x size image whose one layer is filled with the gray '#xxxxxx'."""
+    image, layer = new_rgba_image(size, size)
     Gimp.context_push()
     Gimp.context_set_foreground(Gegl.Color.new(level))
     layer.fill(Gimp.FillType.FOREGROUND)
@@ -746,6 +752,196 @@ def check_filters() -> str:
     )
 
 
+EDGE_SIZE = 64  # px; small, because seam_ratio reads every pixel in Python
+SEAMLESS = (0.5, 2.0)  # seam ratios that tile without a visible line
+SEAM = 3.0  # above this the wrap edge clearly stands out
+
+
+def layer_bytes(layer: Gimp.Layer, x: int, y: int, width: int, height: int) -> bytes:
+    """An area of a layer as R'G'B'A u8 bytes, read in one call (layer coordinates)."""
+    area = Gegl.Rectangle.new(x, y, width, height)
+    return layer.get_buffer().get(area, 1.0, "R'G'B'A u8", Gegl.AbyssPolicy.NONE)
+
+
+def seam_ratio(layer: Gimp.Layer) -> float:
+    """How much the wrap edge stands out: about 1 tiles cleanly, much more = a seam.
+
+    Compares the jump from the last column to the first (and the last row to the
+    first) with the average jump between neighbouring columns (rows) inside.
+    """
+    w, h = layer.get_width(), layer.get_height()
+    data = layer_bytes(layer, 0, 0, w, h)
+
+    def jump(a: tuple[int, int], b: tuple[int, int]) -> int:
+        i, j = (a[1] * w + a[0]) * 4, (b[1] * w + b[0]) * 4
+        return sum(abs(data[i + c] - data[j + c]) for c in range(3))  # red, green, blue
+
+    wrap_x = statistics.mean(jump((w - 1, y), (0, y)) for y in range(h))
+    inner_x = statistics.mean(jump((x, y), (x + 1, y)) for y in range(h) for x in range(w - 1))
+    wrap_y = statistics.mean(jump((x, h - 1), (x, 0)) for x in range(w))
+    inner_y = statistics.mean(jump((x, y), (x, y + 1)) for x in range(w) for y in range(h - 1))
+    return round(max(wrap_x / max(inner_x, 1e-9), wrap_y / max(inner_y, 1e-9)), 2)
+
+
+def wrapped_filter(layer: Gimp.Layer, operation: str, settings: dict[str, object]) -> None:
+    """Run a filter as if the layer repeated forever, so its edges wrap around.
+
+    The tile trick: layer -> gegl:tile (repeats it endlessly) -> the filter ->
+    crop back to the layer -> the layer's shadow buffer -> merge_shadow, which
+    keeps the selection and makes an undo step, like GIMP's own filters.
+    """
+    w, h = layer.get_width(), layer.get_height()
+    graph = Gegl.Node()
+    source = graph.create_child("gegl:buffer-source")
+    source.set_property("buffer", layer.get_buffer())
+    repeat = graph.create_child("gegl:tile")
+    work = graph.create_child(operation)
+    for key, value in settings.items():
+        work.set_property(key, value)
+    crop = graph.create_child("gegl:crop")
+    for key, number in (("x", 0), ("y", 0), ("width", w), ("height", h)):
+        crop.set_property(key, float(number))
+    shadow = layer.get_shadow_buffer()
+    sink = graph.create_child("gegl:write-buffer")
+    sink.set_property("buffer", shadow)
+    source.link(repeat)
+    repeat.link(work)
+    work.link(crop)
+    crop.link(sink)
+    sink.process()
+    shadow.flush()
+    layer.merge_shadow(True)  # True = undoable
+    layer.update(0, 0, w, h)
+
+
+def ratio_after(change: Callable[[Gimp.Layer], object], start: str = "noise") -> float:
+    """seam_ratio of a fresh EDGE_SIZE layer after `change`.
+
+    start "noise": per-pixel noise on gray, which tiles cleanly by nature;
+    "empty": a transparent layer, for generators that replace everything.
+    """
+    if start == "noise":
+        image, layer = gray_layer("#808080", EDGE_SIZE)
+        run_filter(layer, "gegl:noise-rgb", {"red": 0.4, "green": 0.4, "blue": 0.4})
+    else:
+        image, layer = new_rgba_image(EDGE_SIZE, EDGE_SIZE)
+    try:
+        change(layer)
+        return seam_ratio(layer)
+    finally:
+        image.delete()
+
+
+def expect(found: dict[str, float], name: str, ratio: float, low: float, high: float) -> None:
+    """Record a seam ratio and fail unless it lies between low and high."""
+    found[name] = ratio
+    if not low <= ratio <= high:
+        raise RuntimeError(f"{name}: seam ratio {ratio}, expected {low}..{high}; so far {found}")
+
+
+def check_edges() -> str:
+    """Filters on tileable textures: which ones wrap at the edges, and what makes them.
+
+    A texture repeats, so its right edge meets its left edge. A filter that reads
+    neighbouring pixels (blur) must wrap around there ("loop" abyss), or a seam
+    appears. Measured with seam_ratio on per-pixel noise.
+    """
+    blur: dict[str, object] = {"std-dev-x": 3.0, "std-dev-y": 3.0}
+    size: dict[str, object] = {"width": EDGE_SIZE, "height": EDGE_SIZE}
+    specs = {s.name: s for s in Gegl.Operation.list_properties("gegl:gaussian-blur")}
+    blur_edges = [v.value_nick for v in specs["abyss-policy"].enum_class]
+    if "loop" in blur_edges:
+        raise RuntimeError("gaussian-blur can loop now: the tile trick may not be needed")
+
+    low, high = SEAMLESS
+    found: dict[str, float] = {}
+    expect(found, "noise", ratio_after(lambda layer: None), low, high)
+    expect(
+        found, "blur", ratio_after(lambda la: run_filter(la, "gegl:gaussian-blur", blur)), SEAM, 1e9
+    )
+    expect(
+        found,
+        "blur+tile trick",
+        ratio_after(lambda la: wrapped_filter(la, "gegl:gaussian-blur", blur)),
+        low,
+        high,
+    )
+    expect(
+        found,
+        "oilify+tile trick",
+        ratio_after(lambda la: wrapped_filter(la, "gegl:oilify", {})),
+        low,
+        high,
+    )
+    expect(
+        found,
+        "ripple loop",
+        ratio_after(lambda la: run_filter(la, "gegl:ripple", {"abyss-policy": "loop"})),
+        low,
+        high,
+    )
+    tileable: dict[str, object] = {"tileable": True, **size}
+    expect(
+        found,
+        "solid noise tileable",
+        ratio_after(lambda la: run_filter(la, "gegl:noise-solid", tileable), "empty"),
+        low,
+        high,
+    )
+    no_size: dict[str, object] = {
+        "tileable": True
+    }  # wraps at its default 1024 px, not at the layer edge
+    expect(
+        found,
+        "solid noise tileable, no size",
+        ratio_after(lambda la: run_filter(la, "gegl:noise-solid", no_size), "empty"),
+        SEAM,
+        1e9,
+    )
+    perlin = ratio_after(lambda la: run_filter(la, "gegl:perlin-noise", {}), "empty")
+    expect(found, "perlin", perlin, SEAM, 1e9)
+
+    def perlin_seamless(layer: Gimp.Layer) -> None:
+        run_filter(layer, "gegl:perlin-noise", {})
+        run_filter(layer, "gegl:tile-seamless", {})
+
+    expect(found, "perlin+tile-seamless", ratio_after(perlin_seamless, "empty"), 0, perlin / 2)
+
+    def blur_then_offset(layer: Gimp.Layer) -> None:
+        run_filter(layer, "gegl:gaussian-blur", blur)
+        half = EDGE_SIZE // 2
+        layer.offset(True, Gimp.OffsetType.WRAP_AROUND, Gegl.Color.new("#000000"), half, half)
+
+    expect(found, "blur, then offset by half", ratio_after(blur_then_offset), low, high)
+
+    # The tile trick keeps the layer and only changes the selected area.
+    image, layer = gray_layer("#808080", EDGE_SIZE)
+    try:
+        run_filter(layer, "gegl:noise-rgb", {"red": 0.4, "green": 0.4, "blue": 0.4})
+        half = EDGE_SIZE // 2
+        right_before = layer_bytes(layer, half, 0, half, EDGE_SIZE)
+        layer_id = layer.get_id()
+        image.select_rectangle(Gimp.ChannelOps.REPLACE, 0, 0, half, EDGE_SIZE)
+        wrapped_filter(layer, "gegl:gaussian-blur", blur)
+        if layer_bytes(layer, half, 0, half, EDGE_SIZE) != right_before:
+            raise RuntimeError("the tile trick changed pixels outside the selection")
+        if image.get_layers()[0].get_id() != layer_id:
+            raise RuntimeError("the tile trick replaced the layer")
+        # Some GEGL operations are hidden from DrawableFilter (GIMP prints an error).
+        try:
+            Gimp.DrawableFilter.new(layer, "gegl:linear-gradient", "verify")
+        except TypeError:
+            hidden = "refused (TypeError)"
+        else:
+            raise RuntimeError("gegl:linear-gradient is no longer hidden from DrawableFilter")
+    finally:
+        image.delete()
+    return (
+        f"blur edges {blur_edges} (no loop); seam ratios {found}; tile trick keeps the layer "
+        f"and the selection; linear-gradient {hidden}"
+    )
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -802,6 +998,7 @@ def main() -> None:
         ("Gradient", check_gradient),
         ("Adjustments", check_adjustments),
         ("Filters", check_filters),
+        ("Edges", check_edges),
     ]
     results = [run_check(name, check) for name, check in checks]
 

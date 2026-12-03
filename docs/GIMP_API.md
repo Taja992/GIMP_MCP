@@ -64,7 +64,7 @@ config.set_property("std-dev-y", 12.0)
 layer.merge_filter(blur)  # bake in permanently; append_filter keeps it editable
 ```
 
-Confirmed available: `gegl:gaussian-blur`, `gegl:tile-seamless`, `gegl:normal-map`, `gegl:perlin-noise`, `gegl:simplex-noise`, `gegl:cell-noise`, `gegl:plasma`. Check others with `Gegl.has_operation(name)`.
+Confirmed available: `gegl:gaussian-blur`, `gegl:tile-seamless`, `gegl:normal-map`, `gegl:perlin-noise`, `gegl:simplex-noise`, `gegl:cell-noise`, `gegl:plasma`, `gegl:noise-solid`, `gegl:tile`, `gegl:buffer-source`, `gegl:crop`, `gegl:write-buffer`. Check others with `Gegl.has_operation(name)`; available doesn't mean `DrawableFilter` accepts it (see "Edges of tileable textures").
 
 ## Export
 
@@ -240,6 +240,19 @@ Verified on 3.2.6 (`verify_gimp_api.py` checks "Adjustments" and "Filters"; used
 - **A plug-in must call `Gegl.init(None)`** before `Gegl.Operation.list_properties(op)`: without it the list is empty (batch scripts that call it themselves won't show this). `DrawableFilter` works either way (GIMP's core runs it).
 - `Gegl.Operation.list_properties("gegl:op")` gives pspecs: `spec.name`, `spec.value_type.name` (`gdouble`, `gint`, `guint`, `gboolean`, `GeglColor`, or an enum type), `spec.minimum`/`maximum` (about +-1.8e308 = no limit), `spec.default_value`, `spec.get_blurb()` (may be None: fall back to `get_nick()`). Enum choices: `[v.value_nick for v in spec.enum_class]`.
 - `config.set_property(name, value)` takes an enum setting by its nick (`"triangle"`) and a color as `Gegl.Color`. `merge_filter` bakes the filter in (no filters left on the layer) and only changes the selected area. `gegl:dropshadow` grows the layer to fit the shadow.
+
+## Edges of tileable textures ("abyss")
+
+Verified on 3.2.6 (`verify_gimp_api.py` check "Edges"; groundwork for the Textures tools). A filter that reads neighbouring pixels needs something beyond the layer's edge; GEGL calls that the **abyss** (`Gegl.AbyssPolicy`: `none`, `clamp`, `loop`, `black`, `white`). A tileable texture needs `loop` (the right edge sees the left edge), or a seam appears where copies meet.
+
+- Measure: `seam_ratio(layer)` in the verify script = the jump from the last column to the first (last row to first) / the average jump between neighbours inside. Per-pixel noise (tiles cleanly by nature) scores about 1.2; a seam scores 3 and up.
+- Read a whole layer at once: `layer.get_buffer().get(Gegl.Rectangle.new(x, y, w, h), 1.0, "R'G'B'A u8", Gegl.AbyssPolicy.NONE)` returns `bytes` (layer coordinates).
+- **`gegl:gaussian-blur` can't wrap**: its `abyss-policy` offers only `none`, `clamp`, `black`, `white` (seam ratio 8-11). Of our 19 filters only `gegl:ripple` has a `loop` setting (`abyss-policy: "loop"` gives 1.2; its `tileable` switch alone gives 0: the edge columns come out identical). The rest have no edge setting; blur, motion blur, pixelize, edge-sobel and oilify measurably seam.
+- **The tile trick makes any filter wrap** (`wrapped_filter` in the verify script): a GEGL graph `gegl:buffer-source` (buffer = `layer.get_buffer()`) -> `gegl:tile` (repeats it endlessly) -> the filter -> `gegl:crop` (0, 0, w, h) -> `gegl:write-buffer` (buffer = `layer.get_shadow_buffer()`); `sink.process()`, `shadow.flush()`, `layer.merge_shadow(True)`, `layer.update(0, 0, w, h)`. Blur, noise-spread, oilify, emboss: 1.1-1.3. Same layer id; `merge_shadow` keeps the selection (outside pixels byte-identical) and is undoable; works on a moved layer smaller than the canvas (wraps at the layer's edges). A 2048 px blur took 0.05 s (DrawableFilter: 0.14 s).
+- Generators (as `DrawableFilter`s on an empty layer): **`gegl:noise-solid` with `tileable: true` tiles only if `width`/`height` are set to the layer size** (1.1; without them it wraps at its default size: 63). `gegl:perlin-noise`, `simplex-noise`, `cell-noise`, `plasma` have no tile setting and seam (5-11). `gegl:sinus` measured 1.3 with or without `tiling`.
+- **`gegl:tile-seamless`** (no settings) blends a texture's edges: perlin 5.0 -> 1.7, simplex 11.5 -> 2.5, plasma 10.2 -> 1.7, cells 9.1 -> 1.6. Much better, not perfect.
+- `layer.offset(True, Gimp.OffsetType.WRAP_AROUND, color, dx, dy)` (not deprecated) shifts with wrap-around: by half the size it moves a seam from the edges into the middle (edges then 0.87), where it can be seen and painted over (GIMP's Layer > Transform > Offset).
+- **Some GEGL operations are hidden from `DrawableFilter`**: `Gimp.DrawableFilter.new(layer, "gegl:linear-gradient", ...)` raises `TypeError: constructor returned NULL` (GIMP prints "The filter is hidden"). Check a new operation before relying on it.
 
 ## Cleanup
 

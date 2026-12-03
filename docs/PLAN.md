@@ -102,7 +102,7 @@ Textures (Blender):
 - [ ] `make_seamless` + `get_tiled_preview(tiles=2|3)` so the model can spot seams
 - [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
 - [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
-- [ ] Check GEGL edge handling ("abyss") for filters on tileable textures: blur/noise near edges must wrap, or seams appear (verify in GIMP first)
+- [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the tile trick (`gegl:tile` graph + shadow buffer) makes any filter wrap; `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md). Whether `apply_filter` gets a "wrap edges" option: decide in step 44
 - [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
 
 Logo/brand:

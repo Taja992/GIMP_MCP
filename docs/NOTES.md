@@ -27,6 +27,7 @@ How each feature works, in plain words. One heading per feature.
 - [Transforms layers](#transforms-layers)
 - [Adjusts colors](#adjusts-colors)
 - [Applies filters](#applies-filters)
+- [Tileable edges (textures)](#tileable-edges-textures)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Activity log](#activity-log)
@@ -238,6 +239,15 @@ How each feature works, in plain words. One heading per feature.
 - `describe_filter` lists a filter's settings with ranges and choices, read live from GEGL.
 - A wrong setting name is refused with the list of the right ones.
 - The filter is baked into the pixels and follows the selection.
+
+## Tileable edges (textures)
+
+- A repeating texture's right edge touches its left edge, so filters must wrap around there.
+- Most GEGL filters don't: blur treats the outside as empty or repeats the edge, leaving a seam.
+- The tile trick fixes any filter: repeat the layer endlessly, filter, crop back to the layer.
+- Some generators can tile themselves (solid noise, given the layer's size); perlin, simplex, cells and plasma can't.
+- `tile-seamless` blends a texture's edges together afterwards; it helps a lot but isn't perfect.
+- The verify script measures seams: the jump across the wrap edge compared with normal neighbour jumps.
 
 ## Checks its own work
 
