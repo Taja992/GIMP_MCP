@@ -60,8 +60,8 @@ Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.
 Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 1. Call get_image_state to see the open images and layer ids.
 2. Make the change: create_canvas for a new image, draw_shape for rectangles, \
-ellipses, lines and polygons (each on its own new layer, so one shape can be fixed \
-alone), execute_python for anything else. Colors are hex only, like "#ff8800". In \
+ellipses, lines, polygons and smooth curves through points (each on its own new \
+layer, so one shape can be fixed alone), execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush().
 3. Look at the picture draw_shape or execute_python sends back. For a bigger view or another \

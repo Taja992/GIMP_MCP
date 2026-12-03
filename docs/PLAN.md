@@ -83,7 +83,7 @@ Shared:
 - [ ] Layers: `add_layer`, `update_layer` (rename/opacity/mode/visibility/offset/order), `delete_layer`, `duplicate_layer`, `merge_down`
 - [ ] Selection: `select_region` (rect/ellipse/all/none/invert), `select_by_color`
 - [x] Draw: `draw_shape` rectangle/ellipse/line/polygon (protocol 7; a new layer per shape, 512 px picture back; verified end to end against headless GIMP)
-- [ ] Draw: `draw_shape` curves (arc / smooth curve through points)
+- [x] Draw: `draw_shape` curves: `curve` / `closed_curve` through points, handles from `geometry.smooth_controls` (protocol 8; verified end to end against headless GIMP; no `arc`: points cover it, angles confuse small models)
 - [ ] Draw: `fill` (fg/bg/pattern/color), `draw_gradient`, `stroke_path`
 - [ ] Text: `add_text` (font, size, color, alignment, box)
 - [ ] Transform: `transform_layer` (scale/rotate/flip/crop), `resize_canvas`
@@ -100,6 +100,7 @@ Textures (Blender):
 
 Logo/brand:
 - [ ] Paths: create from points, stroke/fill, export paths to SVG
+- [ ] Consider GIMP 3.2 **vector layers** (`gimp-vector-layer-new`, fill/stroke color, width, dashes): shapes that stay editable in GIMP afterwards; decide when building the logo tools
 - [ ] `export_variants` (sizes list, transparent bg, favicon sizes)
 - [ ] Palette tools: set/apply named brand palette
 

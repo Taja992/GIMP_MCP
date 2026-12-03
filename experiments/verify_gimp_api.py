@@ -346,6 +346,44 @@ def check_draw_shapes() -> str:
     return "names get #1; outline inside the box; 4 px line = 4 rows; selection restored"
 
 
+def check_curve_path() -> str:
+    """Curves for draw_shape: the control point order, and a path as a selection.
+
+    Control points are (handle before, anchor, handle after) per anchor; a closed
+    path becomes a selection that can be filled.
+    """
+    image = Gimp.Image.new(200, 100, Gimp.ImageBaseType.RGB)
+    try:
+        layer = Gimp.Layer.new(
+            image, "curve", 200, 100, Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL
+        )
+        image.insert_layer(layer, None, 0)
+        path = Gimp.Path.new(image, "curve")
+        image.insert_path(path, None, 0)
+        # Anchors (10, 90) and (190, 90); the handle after the first and the handle
+        # before the second both pulled up to y = 10. A cubic curve's middle is then
+        # at y = (90 + 3 * 10 + 3 * 10 + 90) / 8 = 30.
+        controls = [10.0, 90.0, 10.0, 90.0, 10.0, 10.0, 190.0, 10.0, 190.0, 90.0, 190.0, 90.0]
+        path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, controls, False)
+        Gimp.context_push()
+        try:
+            Gimp.context_set_line_width_unit(Gimp.Unit.pixel())
+            Gimp.context_set_line_width(2.0)
+            Gimp.context_set_stroke_method(Gimp.StrokeMethod.LINE)
+            layer.edit_stroke_item(path)
+        finally:
+            Gimp.context_pop()
+        if opaque_rows(layer, 100) not in ([29, 30], [30, 31], [29, 30, 31]):
+            raise RuntimeError(f"curve middle at rows {opaque_rows(layer, 100)}, not ~30")
+        image.select_item(Gimp.ChannelOps.REPLACE, path)  # the path closes itself
+        if tuple(Gimp.Selection.bounds(image)) != (True, True, 10, 30, 190, 90):
+            raise RuntimeError(f"path selection bounds {tuple(Gimp.Selection.bounds(image))}")
+        image.remove_path(path)
+    finally:
+        image.delete()
+    return "order is (before, anchor, after); curve middle at y 30; path -> selection works"
+
+
 def color_hex(color: Gegl.Color) -> str:
     """A color as 'rrggbbaa' (sRGB, 0-255)."""
     return bytes(color.get_bytes(Babl.format("R'G'B'A u8")).get_data()).hex()
@@ -388,6 +426,7 @@ def main() -> None:
         ("One layer alone", check_layer_alone),
         ("New canvas", check_new_canvas),
         ("Draw shapes", check_draw_shapes),
+        ("Curve path", check_curve_path),
     ]
     results = [run_check(name, check) for name, check in checks]
 

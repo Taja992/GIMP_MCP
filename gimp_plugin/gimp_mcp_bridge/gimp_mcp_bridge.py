@@ -41,7 +41,7 @@ SETTINGS_FILE_NAME = "gimp_mcp_bridge.json"  # saved in GIMP's user settings fol
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 7  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 8  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -372,7 +372,9 @@ def handle_create_canvas(args: JsonDict) -> JsonDict:
 # ---------------------------------------------------------------- draw_shape
 
 BOX_SHAPES = ("rectangle", "ellipse")  # placed with x, y, width, height (top-left box)
-POINT_SHAPES = ("line", "polygon")  # placed with points
+POINT_SHAPES = ("line", "polygon", "curve", "closed_curve")  # placed with points
+OPEN_SHAPES = ("line", "curve")  # don't loop back: outline only, no fill
+CURVE_SHAPES = ("curve", "closed_curve")  # come with "controls" (the server works them out)
 BOX_KEYS = ("x", "y", "width", "height")
 MAX_STROKE_WIDTH = 500  # px (the server has the same limit)
 MAX_NAME_LENGTH = 100
@@ -392,25 +394,46 @@ def optional_hex(args: JsonDict, name: str) -> str | None:
     return value
 
 
-def read_points(args: JsonDict, shape: str) -> list[float]:
-    """args["points"] ([[x, y], ...]) as GIMP's flat list [x1, y1, x2, y2, ...]."""
+def is_point(value: object) -> bool:
+    """True for an [x, y] pair of numbers."""
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(v, int | float) and not isinstance(v, bool) for v in value)
+    )
+
+
+def read_points(args: JsonDict, shape: str) -> list[list[float]]:
+    """args["points"]: the [x, y] points a line, polygon or curve goes through."""
     points = args.get("points")
     minimum = 2 if shape == "line" else 3
-
-    def is_pair(point: object) -> bool:
-        return (
-            isinstance(point, list)
-            and len(point) == 2
-            and all(isinstance(v, int | float) and not isinstance(v, bool) for v in point)
-        )
-
-    if not isinstance(points, list) or len(points) < minimum or not all(map(is_pair, points)):
+    if not isinstance(points, list) or len(points) < minimum or not all(map(is_point, points)):
         raise CommandError(
             "InvalidArgument",
             f"a {shape} needs 'points': a list of at least {minimum} [x, y] pairs",
             'e.g. {"points": [[10, 10], [200, 10], [100, 150]]}',
         )
-    return [float(v) for point in points for v in point]
+    return [[float(x), float(y)] for x, y in points]
+
+
+def read_controls(args: JsonDict, points: list[list[float]]) -> list[list[float]]:
+    """args["controls"]: a curve's Bezier control points, 3 per point.
+
+    Each three are (handle before, the point, handle after); the MCP server works
+    them out from the points (geometry.smooth_controls).
+    """
+    controls = args.get("controls")
+    if (
+        not isinstance(controls, list)
+        or len(controls) != 3 * len(points)
+        or not all(map(is_point, controls))
+    ):
+        raise CommandError(
+            "InvalidArgument",
+            f"a curve needs 'controls': 3 [x, y] pairs per point ({3 * len(points)} here)",
+            "The MCP server's draw_shape tool adds them; send curves through it.",
+        )
+    return [[float(x), float(y)] for x, y in controls]
 
 
 def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
@@ -424,11 +447,12 @@ def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
         )
     fill = optional_hex(args, "fill_color")
     stroke = optional_hex(args, "stroke_color")
-    if shape == "line" and (stroke is None or fill is not None):
+    if shape in OPEN_SHAPES and (stroke is None or fill is not None):
         raise CommandError(
             "InvalidArgument",
-            "a line needs 'stroke_color' and no 'fill_color'",
-            'e.g. {"shape": "line", "points": [[0, 0], [100, 50]], "stroke_color": "#000000"}',
+            f"a {shape} needs 'stroke_color' and no 'fill_color' (it doesn't loop back)",
+            f'e.g. {{"shape": "{shape}", "points": [[0, 0], [50, 40], [100, 0]], '
+            '"stroke_color": "#000000"}. To fill, use polygon or closed_curve.',
         )
     if fill is None and stroke is None:
         raise CommandError(
@@ -444,15 +468,18 @@ def read_shape_args(args: JsonDict) -> tuple[str, str | None, str | None, int]:
             'e.g. {"stroke_width": 4}',
         )
     if shape in BOX_SHAPES:
-        wrong_keys = ["points"] if "points" in args else []
+        not_for_shape: tuple[str, ...] = ("points", "controls")
+    elif shape in CURVE_SHAPES:
+        not_for_shape = BOX_KEYS
     else:
-        wrong_keys = [key for key in BOX_KEYS if key in args]
+        not_for_shape = (*BOX_KEYS, "controls")
+    wrong_keys = [key for key in not_for_shape if key in args]
     if wrong_keys:  # e.g. points for an ellipse: say how this shape is placed
         uses = "x, y, width, height" if shape in BOX_SHAPES else "points"
         raise CommandError(
             "InvalidArgument",
             f"a {shape} is placed with {uses}, not {', '.join(wrong_keys)}",
-            "rectangle/ellipse: x, y, width, height; line/polygon: points.",
+            "rectangle/ellipse: x, y, width, height; line/polygon/curve/closed_curve: points.",
         )
     return shape, fill, stroke, width
 
@@ -534,30 +561,37 @@ def draw_box_shape(
 
 
 def draw_point_shape(
-    layer: Gimp.Layer, shape: str, points: list[float], fill: str | None, stroke: str | None
+    layer: Gimp.Layer,
+    shape: str,
+    controls: list[list[float]],
+    fill: str | None,
+    stroke: str | None,
 ) -> None:
-    """A line through the points, or a polygon (closed); outlines are centered on them."""
+    """A line, polygon or curve along a GIMP path; outlines are centered on it.
+
+    `controls` are the path's Bezier control points, 3 per point (handle before, the
+    point, handle after). Closed shapes are filled by turning the path into a selection.
+    """
     image = layer.get_image()
-    if fill is not None:  # polygons only (read_shape_args refuses a filled line)
-        image.select_polygon(Gimp.ChannelOps.REPLACE, points)
-        paint(layer, fill, stroke=False)
-    if stroke is not None:
-        Gimp.Selection.none(image)  # a selection would clip the stroke
-        path = Gimp.Path.new(image, shape)
-        image.insert_path(path, None, 0)
-        try:
-            # A BEZIER stroke takes 3 control points per anchor; all three the same
-            # point gives straight segments.
-            anchors = [v for i in range(0, len(points), 2) for v in points[i : i + 2] * 3]
-            path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, anchors, shape == "polygon")
+    path = Gimp.Path.new(image, shape)
+    image.insert_path(path, None, 0)
+    try:
+        flat = [value for point in controls for value in point]  # GIMP wants x1, y1, x2, ...
+        closed = shape not in OPEN_SHAPES
+        path.stroke_new_from_points(Gimp.PathStrokeType.BEZIER, flat, closed)
+        if fill is not None:  # closed shapes only (read_shape_args refuses the others)
+            image.select_item(Gimp.ChannelOps.REPLACE, path)
+            paint(layer, fill, stroke=False)
+        if stroke is not None:
+            Gimp.Selection.none(image)  # a selection would clip the stroke
             Gimp.context_set_foreground(Gegl.Color.new(stroke))
             layer.edit_stroke_item(path)
-        finally:
-            image.remove_path(path)
+    finally:
+        image.remove_path(path)
 
 
 def handle_draw_shape(args: JsonDict) -> JsonDict:
-    """Draw a rectangle, ellipse, line or polygon on a new layer (or on layer_id).
+    """Draw a rectangle, ellipse, line, polygon or curve on a new layer (or on layer_id).
 
     One undo step. The user's colors, line settings and selection are kept.
     """
@@ -570,10 +604,14 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
             require_size(args.get("width"), "width"),
             require_size(args.get("height"), "height"),
         )
-        points: list[float] = []
+        controls: list[list[float]] = []
     else:
         points = read_points(args, shape)
-        xs, ys = points[0::2], points[1::2]
+        if shape in CURVE_SHAPES:
+            controls = read_controls(args, points)
+        else:  # straight segments: both handles on the point itself
+            controls = [point for point in points for _ in range(3)]
+        xs, ys = [x for x, _ in points], [y for _, y in points]
         box = (round(min(xs)), round(min(ys)), round(max(xs) - min(xs)), round(max(ys) - min(ys)))
     image, layer, name = shape_target(args)
 
@@ -598,7 +636,7 @@ def handle_draw_shape(args: JsonDict) -> JsonDict:
             if shape in BOX_SHAPES:
                 draw_box_shape(layer, shape, box, fill, stroke, width)
             else:
-                draw_point_shape(layer, shape, points, fill, stroke)
+                draw_point_shape(layer, shape, controls, fill, stroke)
     finally:
         image.undo_group_end()
     Gimp.displays_flush()

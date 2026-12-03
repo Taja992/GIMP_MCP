@@ -9,6 +9,7 @@ from mcp.types import ImageContent
 from mock_bridge import DRAW_SHAPE_RESULT, JsonDict, error_reply, replying_to
 
 from gimp_mcp.app import MAX_ROUNDS
+from gimp_mcp.geometry import smooth_controls
 from gimp_mcp.guidance import auto_preview_text
 
 pytestmark = pytest.mark.anyio
@@ -93,3 +94,21 @@ async def test_draw_shape_refuses_bad_values_before_gimp(call_tool: ToolCaller, 
 
     assert result.is_error  # rejected by the SDK's argument check before our code runs
     assert requests == []  # nothing reached GIMP
+
+
+@pytest.mark.parametrize("shape", ["curve", "closed_curve"])
+async def test_curves_come_with_their_control_points(call_tool: ToolCaller, shape: str):
+    smile = [[200, 270], [256, 300], [312, 270]]
+    curve = {"shape": shape, "points": smile, "stroke_color": "#000000"}
+    _, requests = await call_tool("draw_shape", curve)
+
+    sent = requests[0]["args"]
+    assert sent["points"] == smile  # still sent: the bridge checks them and reports the box
+    assert sent["controls"] == smooth_controls(smile, closed=shape == "closed_curve")
+
+
+async def test_straight_shapes_get_no_control_points(call_tool: ToolCaller):
+    polygon = {"shape": "polygon", "points": [[0, 0], [9, 0], [5, 9]], "fill_color": "#fff"}
+    _, requests = await call_tool("draw_shape", polygon)
+
+    assert "controls" not in requests[0]["args"]

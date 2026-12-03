@@ -154,13 +154,13 @@ How each feature works, in plain words. One heading per feature.
 
 ## Draws shapes
 
-- `draw_shape` draws a rectangle, ellipse, line or polygon, filled and/or outlined, in hex colors.
+- `draw_shape` draws rectangles, ellipses, lines, polygons and smooth curves, filled and/or outlined, in hex colors.
 - Rectangles and ellipses use a box: x, y is the top-left corner, like every other tool.
 - Outlines stay inside the box; GIMP would otherwise center them on the edge.
 - Each shape gets its own new layer (named, e.g. "left eye"), so one part can be fixed alone.
 - `layer_id` draws on an existing layer instead, e.g. both eyes on one layer.
 - Your colors, brush settings and selection come back afterwards; one call is one undo step.
-- Lines and polygon outlines are drawn along a GIMP path through the points.
+- Curves pass through every point given; our code places the handles you'd drag in GIMP's Paths tool.
 - The reply has a small picture of the image it drew on.
 
 ## Checks its own work
