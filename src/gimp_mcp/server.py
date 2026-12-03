@@ -83,6 +83,26 @@ def error_result(error_type: str, message: str, hint: str) -> JsonDict:
     return {"ok": False, "error": {"type": error_type, "message": message, "hint": hint}}
 
 
+class PreviewError(Exception):
+    """No preview could be made. Carries the standard error result for the model.
+
+    Our own exception, not the SDK's ToolError: that one would change the reply the
+    model sees, and execute_python treats a missing preview as a note, not a failure.
+    """
+
+    def __init__(self, reply: JsonDict) -> None:
+        super().__init__(reply["error"]["message"])
+        self.reply = reply  # {"ok": false, "error": {"type", "message", "hint"}}
+
+
+@dataclass(frozen=True)
+class RenderedPreview:
+    """A preview ready to send: the PNG and its info (sizes, scale, ...)."""
+
+    png: bytes
+    info: JsonDict
+
+
 async def call_bridge(
     ctx: Context[AppContext],
     command: str,
@@ -199,37 +219,40 @@ async def execute_python(
     # Show the result without being asked: small models often skip calling
     # get_preview and say "done" without looking. Python can't know which image
     # the code changed, so this is the newest one; the "next" text says so.
-    rendered = await render_preview(ctx, {}, AUTO_PREVIEW_SIZE, grid=False)
-    if isinstance(rendered, dict):  # nothing to show (e.g. no image open): not an error
-        reply["no_preview"] = rendered["error"]["message"]
+    try:
+        preview = await render_preview(ctx, {}, AUTO_PREVIEW_SIZE, grid=False)
+    except PreviewError as error:  # nothing to show (e.g. no image open): not an error
+        reply["no_preview"] = str(error)
         return reply
-    png, preview_info = rendered
-    reply["preview"] = preview_info
-    reply["next"] = auto_preview_text(preview_info["image_id"], MAX_ROUNDS)
-    return [Image(data=png, format="png"), json.dumps(reply)]
+    reply["preview"] = preview.info
+    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS)
+    return [Image(data=preview.png, format="png"), json.dumps(reply)]
 
 
 async def render_preview(
     ctx: Context[AppContext], args: JsonDict, max_size: int, grid: bool
-) -> tuple[bytes, JsonDict] | JsonDict:
+) -> RenderedPreview:
     """Export a preview through the bridge and shrink it (used by get_preview and execute_python).
 
-    Returns (png bytes, info) on success, or the standard error dict.
+    Raises:
+        PreviewError: GIMP couldn't export it (e.g. no image open) or the file was bad.
     """
     reply = await call_bridge(ctx, "export_preview", args)
     if not reply["ok"]:
-        return reply
+        raise PreviewError(reply)
 
     exported = reply["result"]
     path = Path(exported["path"])
     try:
         png = path.read_bytes()
     except OSError as error:
-        return error_result(
-            "PreviewFailed",
-            f"could not read the preview file GIMP saved: {error}",
-            "Try again; if it keeps failing, restart the bridge in GIMP.",
-        )
+        raise PreviewError(
+            error_result(
+                "PreviewFailed",
+                f"could not read the preview file GIMP saved: {error}",
+                "Try again; if it keeps failing, restart the bridge in GIMP.",
+            )
+        ) from error
     finally:
         path.unlink(missing_ok=True)  # the temp file is ours to clean up
 
@@ -238,11 +261,13 @@ async def render_preview(
         # server responsive meanwhile (like Task.Run in C#).
         preview = await asyncio.to_thread(make_preview, png, max_size, grid)
     except OSError as error:  # includes Pillow's UnidentifiedImageError (not an image)
-        return error_result(
-            "PreviewFailed",
-            f"the preview file could not be read as an image: {error}",
-            "Try again; if it keeps failing, restart the bridge in GIMP.",
-        )
+        raise PreviewError(
+            error_result(
+                "PreviewFailed",
+                f"the preview file could not be read as an image: {error}",
+                "Try again; if it keeps failing, restart the bridge in GIMP.",
+            )
+        ) from error
 
     result: JsonDict = {
         "image_id": exported["image_id"],
@@ -256,7 +281,7 @@ async def render_preview(
         result["layer_id"] = exported["layer_id"]
     if preview.grid_step is not None:
         result["grid_step"] = preview.grid_step
-    return preview.png, result
+    return RenderedPreview(preview.png, result)
 
 
 @server.tool()
@@ -306,14 +331,14 @@ async def get_preview(
         args["image_id"] = image_id
     if layer_id is not None:
         args["layer_id"] = layer_id
-    rendered = await render_preview(ctx, args, max_size, grid)
-    if isinstance(rendered, dict):
-        return rendered
-    png, result = rendered
+    try:
+        preview = await render_preview(ctx, args, max_size, grid)
+    except PreviewError as error:
+        return error.reply
     # "next" carries the checklist: every app shows tool replies to the model,
     # unlike the server instructions, which some apps never pass on.
-    info = {"ok": True, "result": result, "next": checklist_text(MAX_ROUNDS)}
-    return [Image(data=png, format="png"), json.dumps(info)]
+    info = {"ok": True, "result": preview.info, "next": checklist_text(MAX_ROUNDS)}
+    return [Image(data=preview.png, format="png"), json.dumps(info)]
 
 
 @server.tool()
