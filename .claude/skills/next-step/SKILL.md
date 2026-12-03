@@ -10,6 +10,7 @@ Builds the project one small, understandable piece at a time. The owner is learn
 ## 1. Find the step
 - Read **Current status** in `CLAUDE.md` and the next unchecked item in `docs/PLAN.md`. If the owner named a step, use that one instead.
 - If the step is bigger than about one file or one idea, split it, and only do the first part now.
+- Read the **whole** `docs/PLAN.md`, not just this item: list which later items this step touches (reuses, replaces, conflicts with). Don't build a throwaway version a later item will redo differently. If the step does something a later item planned, update PLAN.md in this step. Flag out-of-date or overlapping plan items to the owner.
 
 ## 2. Say the plan first, then wait
 Before writing anything, tell the owner in a few lines:

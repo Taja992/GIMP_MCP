@@ -45,7 +45,7 @@ Decisions made (details in DECISIONS.md):
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
 - [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
 - [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
-- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter`): its own step, ask the owner first
+- [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, and later texture tools): its own step, ask the owner first
 - [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
 
 Steps:
@@ -101,7 +101,7 @@ Textures (Blender):
 - [ ] Pattern fills (GIMP's built-in patterns), moved here from the Draw line
 - [x] `make_seamless` + tiled preview so the model can spot seams (step 44, protocol 13): `get_preview(tiles=2|3)` (an option, not a separate tool) and `make_seamless(layer_id)` (GIMP's Tile Seamless, whole layer)
 - [x] `apply_filter` `wrap_edges` option via the 3x3 tile trick (step 44b, protocol 14): off by default, centered filters refused, layer must cover the canvas
-- [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL
+- [ ] Procedural generators: noise/clouds/cellular/plasma via GEGL. Reuse, don't duplicate: `require_canvas_sized`, GIMP's Tile Seamless for generators that can't tile (as `make_seamless`). Also here: texture tools' replies add a seam check to their `"next"` text ("look with get_preview(tiles=2)"), replacing the Phase 5 `make_texture` prompt (owner's choice)
 - [ ] `generate_map_set` (height → normal, roughness from desaturate+levels) — `gegl:normal-map` confirmed available
 - [x] Check GEGL edge handling ("abyss") for filters on tileable textures (step 43): most filters don't wrap (blur has no `loop`); the 3x3 tile trick (`gegl:tile` cut to 3 x 3 copies, shadow buffer) makes a filter wrap (corrected in step 44b: the endless version changed nothing); `noise-solid` tiles with its size set; perlin/simplex/cell/plasma need `tile-seamless` (GIMP_API.md)
 - [ ] Enforce/suggest power-of-two sizes; export map set with naming convention `name_albedo.png`, `name_normal.png`…
@@ -117,14 +117,14 @@ Logo/brand:
 - [ ] `checkpoint(name)` / `restore(name)` / `list_checkpoints` (XCF snapshots in a temp dir)
 - [ ] `undo(steps)` / `redo(steps)`
 - [ ] `compare(checkpoint_a, checkpoint_b|current)` → side-by-side image
-- [ ] Config (env vars, all in `config.py`): port (`GIMP_MCP_PORT` ✓), host, preview max size, allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
+- [ ] Config (env vars, all in `config.py`): port (`GIMP_MCP_PORT` ✓), host, preview max size (the one preview-size setting; Phase 5's lite profile sets it smaller), allow_python (`GIMP_MCP_ALLOW_PYTHON` ✓), timeout
 - [ ] Structured error taxonomy + hints (e.g. bridge request missing `cmd` currently replies `KeyError: 'cmd'` → should be `InvalidRequest` with a hint)
 - [ ] gimp-agent: cap the judge's answer too (the drawer has `MAX_ANSWER_TOKENS`; a runaway judge answer would still crash a run with `OutputTokenLimitExceeded`)
 
 ## Phase 5 — Knowledge & multi-client
-- [ ] MCP resources: GIMP 3 Python cheatsheet, filter catalog, texture workflow guide, logo workflow guide
-- [ ] Prompts: `make_texture`, `edit_photo`, `design_logo`
-- [ ] "Lite" tool profile for local models (fewer tools, smaller previews) via `GIMP_MCP_PROFILE=lite`
+- [ ] MCP resources: GIMP 3 Python cheatsheet, texture workflow guide (tiled preview, `make_seamless`, `wrap_edges`, generators, map set), logo workflow guide; each guide has a short "which filter for what" part. No separate filter catalog: `describe_filter` already lists every filter's settings live (owner's choice)
+- ~~Prompts: `make_texture`, `edit_photo`, `design_logo`~~ dropped: MCP prompts only run when the user picks them (why `create_and_refine` was removed in Step A); task-specific checks go into the tools' `"next"` replies instead (textures: with the generators step; photo/logo: with their tools)
+- [ ] "Lite" tool profile for local models (fewer tools, smaller previews via Phase 4's preview-size setting) via `GIMP_MCP_PROFILE=lite`
 - [ ] Test with LM Studio (native MCP client) + a tool-calling vision model (e.g. Qwen-VL family)
 - [ ] Test with Ollama via an MCP-capable front end (e.g. Open WebUI); our own agent program is Phase 2b
 - [ ] Simple frontend: live activity view (reads the activity log's JSON lines)
