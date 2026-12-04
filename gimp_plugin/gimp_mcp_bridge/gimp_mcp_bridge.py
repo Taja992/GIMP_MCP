@@ -20,7 +20,7 @@ from pathlib import Path
 import gi
 from mcp_bridge.adjust import handle_adjust_colors, handle_apply_filter, handle_describe_filter
 from mcp_bridge.checkpoints import clear_checkpoints, handle_checkpoint, handle_restore
-from mcp_bridge.common import HOST, PORT, CommandError, JsonDict
+from mcp_bridge.common import HOST, PORT, CommandError, JsonDict, check_working_image
 from mcp_bridge.core import handle_execute_python, handle_ping
 from mcp_bridge.draw import handle_add_text, handle_draw_gradient, handle_draw_shape, handle_fill
 from mcp_bridge.image import (
@@ -182,6 +182,7 @@ class BridgeServer:
                 self.running = False
                 result: JsonDict = {"stopped": True}
             elif command in HANDLERS:
+                check_working_image(args)  # one check for every command, before it runs
                 result = HANDLERS[command](args)
             else:
                 return error_response(

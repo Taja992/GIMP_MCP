@@ -157,7 +157,7 @@ CANNED_RESULTS: dict[str, JsonDict] = {
         "name": "photo.png",
         "width": 640,
         "height": 480,
-        "layer_count": 1,
+        "layers": [{"layer_id": 7, "name": "photo.png"}],
         "window": "opened",
     },
     "export_image": {

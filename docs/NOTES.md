@@ -16,6 +16,7 @@ How each feature works, in plain words. One heading per feature.
 - [Lite profile (small models)](#lite-profile-small-models)
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
+- [Stays on the right image](#stays-on-the-right-image)
 - [Describes an image](#describes-an-image)
 - [Makes a new image](#makes-a-new-image)
 - [Draws shapes](#draws-shapes)
@@ -165,6 +166,14 @@ How each feature works, in plain words. One heading per feature.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 - `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.
 - `layer_id` shows one layer alone at its real spot, at full strength even if hidden.
+
+## Stays on the right image
+
+- The server remembers the working image: the one the last successful reply was about.
+- A changing tool given a layer from another image is refused before anything changes.
+- The error lists the working image's layer ids and how to switch images.
+- Giving `image_id`, or only reading a layer (preview, export), is never refused.
+- `open_image` lists its layer ids, so the model doesn't have to guess them.
 
 ## Describes an image
 

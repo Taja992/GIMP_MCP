@@ -24,7 +24,7 @@ PORT = 10008
 
 # Reported by "ping" so the server can tell if this plug-in is out of date.
 BRIDGE_VERSION = "0.1.0"  # must equal the version in pyproject.toml (a test checks)
-PROTOCOL_VERSION = 24  # bump when commands or their arguments change (server checks)
+PROTOCOL_VERSION = 25  # bump when commands or their arguments change (server checks)
 
 JsonDict = dict[str, Any]
 
@@ -148,6 +148,58 @@ def find_layer(layer_id: object) -> Gimp.Layer:
             "Call get_image_state to see the layer ids of an image.",
         )
     return layer
+
+
+def top_layers(image: Gimp.Image) -> list[JsonDict]:
+    """The image's top-level layers, top first, as {"layer_id", "name"} (a group counts once)."""
+    return [{"layer_id": layer.get_id(), "name": layer.get_name()} for layer in image.get_layers()]
+
+
+# The server adds this argument (app.py, same name, guarded) to a changing command that
+# names layers but no image: the image the model is working on.
+WORKING_IMAGE_ARG = "working_image_id"
+MAX_LISTED_LAYERS = 10  # layers named in a WrongImage hint; get_image_state lists all
+
+
+def check_working_image(args: JsonDict) -> None:
+    """Refuse a layer from another image than the one the model is working on.
+
+    Small models guess layer ids, and a guess that exists in another open image would
+    change that image without a word. Runs for every command before its handler, and
+    takes working_image_id out of args, so handlers never see it.
+
+    Raises:
+        CommandError: WrongImage, with the working image's layer ids as the hint.
+    """
+    working_id = args.pop(WORKING_IMAGE_ARG, None)
+    if working_id is None:
+        return
+    working = Gimp.Image.get_by_id(require_int(working_id, WORKING_IMAGE_ARG, example=1))
+    if working is None or not working.is_valid():
+        return  # the working image was closed: nothing to compare with
+    for name, value in args.items():
+        if name.endswith("layer_id"):
+            image = find_layer(value).get_image()
+            if image.get_id() != working.get_id():
+                raise wrong_image(f"{name} {value}", image, working)
+
+
+def wrong_image(what: str, image: Gimp.Image, working: Gimp.Image) -> CommandError:
+    """The WrongImage error: where the layer really is, and the working image's layers."""
+    layers = top_layers(working)
+    listed = ", ".join(
+        f'{layer["layer_id"]} "{layer["name"]}"' for layer in layers[:MAX_LISTED_LAYERS]
+    )
+    if len(layers) > MAX_LISTED_LAYERS:
+        listed += f" and {len(layers) - MAX_LISTED_LAYERS} more"
+    other = image.get_id()
+    return CommandError(
+        "WrongImage",
+        f"{what} is in image {other} ({image.get_name()}), not in image {working.get_id()} "
+        f"({working.get_name()}), the one you are working on",
+        f"Layers of image {working.get_id()}: {listed or 'none'}. To change image {other} "
+        f"instead, call get_image_state with image_id={other} first.",
+    )
 
 
 MAX_CANVAS_SIZE = (

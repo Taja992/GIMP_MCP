@@ -59,11 +59,18 @@ SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
 
 
 def bridge_assignment(name: str) -> ast.expr:
-    """The value expression of `NAME = ...` at the top level of any bridge module."""
+    """The value expression of `NAME = ...` (or `NAME: type = ...`) in any bridge module."""
     tree = ast.parse(bridge_source())
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            return node.value
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+            and node.value is not None
         ):
             return node.value
     raise AssertionError(f"{name} not found in the bridge")

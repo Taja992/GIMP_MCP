@@ -14,10 +14,11 @@ descriptions:
 The bridge port comes from .env (GIMP_MCP_PORT); to use a test GIMP instead of your
 own, set it for this run only, e.g. in Git Bash: GIMP_MCP_PORT=10009 uv run python ...
 
-Per request it prints the tool calls, the bad calls (refused by the argument schema,
-or answered {"ok": false}), how many model requests it took, and the input tokens
-Ollama counted: on the first request (tool list + instructions + request) and at the
-peak (how full the context got). The final pictures are saved in a temp folder.
+Per request it prints the tool calls (and how often the model looked again with
+get_preview), the bad calls (refused by the argument schema, or answered
+{"ok": false}), the model's final answer, how many model requests it took, and the
+input tokens Ollama counted: on the first request (tool list + instructions +
+request) and at the peak (how full the context got). The final pictures are saved in a temp folder.
 """
 
 import argparse
@@ -32,7 +33,13 @@ import pydantic_ai
 from fastmcp.client.transports import StdioTransport
 from pydantic_ai import Agent, OutputTokenLimitExceeded, UsageLimitExceeded, capture_run_messages
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -57,6 +64,7 @@ EDIT_SOURCE = Path(__file__).parent / "judge_eval" / "square_and_circle.png"
 # an MCP error; the model is asked to call again.
 REFUSED_OUTCOMES = ("retried", "failed")
 PICTURES = Path(tempfile.gettempdir()) / "gimp_mcp_lite_trial"
+ANSWER_CHARS = 300  # of the model's final answer, printed: does it judge, and how?
 
 
 @dataclass(frozen=True)
@@ -107,6 +115,12 @@ class Calls:
     first_tokens: int | None  # input tokens of the first request; None if not counted
     peak_tokens: int | None  # the most input tokens of any request
     had_instructions: bool  # did the server instructions reach the model?
+    answer: str  # the model's last words to the user ("" if it never answered)
+
+    @property
+    def looks(self) -> int:
+        """How often the model asked for a picture itself (get_preview)."""
+        return self.tools.count("get_preview")
 
 
 def is_failed_reply(content: object) -> bool:
@@ -124,9 +138,12 @@ def count_calls(messages: list[ModelMessage]) -> Calls:
     refused = failed = 0
     tokens: list[int] = []
     had_instructions = False
+    answer = ""
     for message in messages:
         if isinstance(message, ModelResponse):
             tools += [part.tool_name for part in message.parts if isinstance(part, ToolCallPart)]
+            text = "".join(part.content for part in message.parts if isinstance(part, TextPart))
+            answer = text.strip() or answer  # the last thing it said wins
             if message.usage.input_tokens:
                 tokens.append(message.usage.input_tokens)
             continue
@@ -147,6 +164,7 @@ def count_calls(messages: list[ModelMessage]) -> Calls:
         first_tokens=tokens[0] if tokens else None,
         peak_tokens=max(tokens) if tokens else None,
         had_instructions=had_instructions,
+        answer=answer,
     )
 
 
@@ -218,7 +236,7 @@ def describe(profile: str, outcome: Outcome) -> str:
     lines = [
         f"{profile:<5} {outcome.case.name:<7} {outcome.verdict.split(':')[0]:<12}"
         f"{outcome.seconds:4.0f} s  {calls.model_requests} model requests  tokens {tokens}",
-        f"      tools: {', '.join(calls.tools) or '(none)'}",
+        f"      tools: {', '.join(calls.tools) or '(none)'}  ({calls.looks} looks)",
         f"      bad calls: {calls.refused} refused, {calls.failed} failed"
         + ("" if calls.had_instructions else "  (server instructions NOT sent)"),
     ]
@@ -226,6 +244,8 @@ def describe(profile: str, outcome: Outcome) -> str:
         lines.append(f"      {outcome.stopped}")
     if outcome.verdict.startswith("FAIL"):
         lines.append(f"      {outcome.verdict}")
+    answer = " ".join(calls.answer.split())  # one line
+    lines.append(f"      answer: {answer[:ANSWER_CHARS] or '(none)'}")
     return "\n".join(lines)
 
 

@@ -20,6 +20,7 @@ from mcp_bridge.common import (
     require_path,
     require_size,
     set_vector_style,
+    top_layers,
     use_paint_color,
     user_context_kept,
 )
@@ -126,7 +127,7 @@ def handle_open_image(args: JsonDict) -> JsonDict:
         "name": image.get_name(),
         "width": image.get_width(),
         "height": image.get_height(),
-        "layer_count": len(image.get_layers()),
+        "layers": top_layers(image),  # top first: the ids to edit, so nothing is guessed
         "window": window,
     }
 

@@ -40,14 +40,18 @@ def test_counts_calls_bad_calls_and_tokens():
         ModelRequest(
             parts=[ToolReturnPart("draw_shape", ["<picture>", {"ok": False, "error": {}}])]
         ),
-        response(input_tokens=6700),
+        response("get_preview", input_tokens=6800),
+        ModelRequest(parts=[ToolReturnPart("get_preview", ["<picture>", {"ok": True}])]),
+        response(input_tokens=6700),  # TextPart "Done."
     ]
 
     calls = trial.count_calls(messages)
 
-    assert calls.tools == ("create_canvas", "draw_shape", "draw_shape")
+    assert calls.tools == ("create_canvas", "draw_shape", "draw_shape", "get_preview")
+    assert calls.looks == 1
+    assert calls.answer == "Done."
     assert (calls.refused, calls.failed) == (1, 1)  # schema refusal; {"ok": false}
-    assert calls.model_requests == 3
+    assert calls.model_requests == 4
     assert (calls.first_tokens, calls.peak_tokens) == (6200, 6900)
     assert calls.had_instructions
 

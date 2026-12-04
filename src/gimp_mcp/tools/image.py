@@ -57,7 +57,8 @@ async def open_image(
     """Open an image file (PNG, JPEG, WebP, TIFF, XCF, ...) in a new GIMP window.
 
     It becomes the newest image. Replies with a small picture and JSON with the
-    image_id and size. Example: open_image(path="C:/Users/me/photo.jpg").
+    image_id, size and layers (their layer_id, to edit them). Example:
+    open_image(path="C:/Users/me/photo.jpg").
     """
     return await run_and_show(ctx, "open_image", {"path": path})
 

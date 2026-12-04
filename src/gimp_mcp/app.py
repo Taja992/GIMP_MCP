@@ -63,6 +63,9 @@ class AppContext:
     allow_python: bool  # may execute_python run code in GIMP?
     preview_size: int  # get_preview's default longest side, px (GIMP_MCP_PREVIEW_SIZE)
     activity: ActivityLog | None  # where tool calls are recorded; None = log turned off
+    # The image of the last successful reply, like GIMP's active image; None until one
+    # comes back. call_bridge keeps it and the bridge checks layers against it.
+    working_image_id: int | None = None
 
 
 @asynccontextmanager
@@ -113,6 +116,40 @@ def error_result(error_type: str, message: str, hint: str) -> JsonDict:
     return {"ok": False, "error": {"type": error_type, "message": message, "hint": hint}}
 
 
+# The working-image guard. Small models guess layer ids; a guess that exists in another
+# open image would change that image without a word. So a changing command that names
+# layers but no image carries the working image, and the bridge refuses (WrongImage) a
+# layer from any other image. The bridge has the same argument name (guarded).
+WORKING_IMAGE_ARG = "working_image_id"
+# Bridge commands that only read the layers they're given: a layer of any image is fine.
+READS_ONLY_COMMANDS = frozenset(
+    {"export_preview", "export_image", "export_variants", "save_palette"}
+)
+
+
+def with_working_image(
+    command: str, args: JsonDict | None, working_image_id: int | None
+) -> JsonDict | None:
+    """`args`, plus the working image when the bridge should check the layers against it.
+
+    Only for a changing command that names a layer (layer_id, above_layer_id, ...) but no
+    image: an image_id the model gives is explicit and wins.
+    """
+    if working_image_id is None or not args or command in READS_ONLY_COMMANDS:
+        return args
+    if "image_id" in args or not any(name.endswith("layer_id") for name in args):
+        return args
+    return {**args, WORKING_IMAGE_ARG: working_image_id}
+
+
+def image_in(reply: JsonDict) -> int | None:
+    """The image a successful reply is about ("image_id" in its result), or None."""
+    result = reply.get("result")
+    if reply["ok"] and isinstance(result, dict) and isinstance(result.get("image_id"), int):
+        return result["image_id"]
+    return None
+
+
 async def call_bridge(
     ctx: Context[AppContext],
     command: str,
@@ -123,12 +160,16 @@ async def call_bridge(
 
     Always returns {"ok": true, "result": ...} or
     {"ok": false, "error": {"type", "message", "hint"}}, never raises,
-    so the model can read what went wrong and fix it.
+    so the model can read what went wrong and fix it. Also keeps the working image:
+    sends it along when needed, and moves it to the image each successful reply names.
     """
-    bridge = ctx.request_context.lifespan_context.bridge
+    context = ctx.request_context.lifespan_context
+    sent = with_working_image(command, args, context.working_image_id)
     try:
-        reply = await bridge.send(command, args, timeout)
+        reply = await context.bridge.send(command, sent, timeout)
     except BridgeError as error:
         return error_result(type(error).__name__, error.message, error.hint)
     reply.pop("id", None)  # the request id is plumbing; the model doesn't need it
+    if (image_id := image_in(reply)) is not None:
+        context.working_image_id = image_id
     return reply
