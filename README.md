@@ -1,159 +1,221 @@
 # GIMP MCP
 
-Let an LLM drive GIMP 3.2 and review its own work visually: prompt → create in GIMP → preview → critique → refine → repeat.
+Let an LLM drive GIMP 3.2 and check its own work: it makes a change, looks at a picture of the result, fixes what's wrong, and repeats.
 
-Focus areas: seamless textures for Blender, editing existing images, logo/brand design. Works with Claude Desktop and with local models (LM Studio / Ollama front ends) that support tool calling and vision.
+Made for seamless textures for Blender, editing existing images, and logo/brand design. Works with local vision models that can call tools (Ollama, LM Studio) and with Claude Desktop.
 
-**Status:** early development. Chat apps get 34 tools: drawing (shapes, curves, gradients, text, vector shapes), layers, selections, colors and filters, seamless textures with PBR map sets, logo export (SVG, size variants, favicon, palettes), checkpoints to go back to, and any other GIMP procedure through search and call. After each change the model sees a picture of the result. A lite profile gives local models with a small context 16 tools and smaller pictures. The Ollama agent (`gimp-agent`) draws, checks and fixes on its own. Ideas for later, such as network apps and guides for the model, are in [docs/PLAN.md](docs/PLAN.md); how it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** early development. What it can do:
+
+- **34 tools:** shapes, curves, gradients, text and vector shapes; layers, selections, colors and filters; seamless textures with PBR map sets; logo export (SVG, size variants, favicon, palettes); checkpoints to go back to; and any other GIMP procedure through search and call.
+- **A picture after every change**, so the model sees what it did.
+- **A lite profile** for small local models: 16 tools and smaller pictures.
+- **gimp-agent**, an Ollama program that draws, judges and fixes on its own.
+- **A live web page** that shows every step as it happens.
+
+How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Plans and ideas: [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
-You need:
+You need **GIMP 3.2**, **[uv](https://docs.astral.sh/uv/getting-started/installation/)** (runs the server and installs its packages) and **this folder** on your computer (clone it, or download it from the Code button).
 
-- **GIMP 3.2**
-- **uv**, which runs the server and installs what it needs ([install guide](https://docs.astral.sh/uv/getting-started/installation/))
-- **This folder** on your computer (clone it with git, or download it from the Code button)
+1. In a terminal in this folder, run `uv sync` once, so the first start from your app is quick.
+2. In GIMP: Edit → Preferences → Folders → Plug-ins. Add the `gimp_plugin` folder inside this folder.
+3. Restart GIMP. You now have **Filters → Development → MCP → Start Bridge**.
+4. Optional: **Toggle Bridge Autostart** in the same menu starts the bridge whenever GIMP opens (off by default; see [Security](#security)).
 
-Then:
+Before using any app below, start the bridge in GIMP (Start Bridge).
 
-1. Open a terminal in this folder and run `uv sync` once. It downloads the server's packages, so the first start from your LLM app is quick.
-2. In GIMP, open Edit → Preferences → Folders → Plug-ins. Add a new entry and choose the `gimp_plugin` folder inside this folder.
-3. Restart GIMP. You should now have Filters → Development → MCP → Start Bridge.
-4. Optional: Filters → Development → MCP → Toggle Bridge Autostart makes the bridge start by itself whenever GIMP opens. It's off by default; see Security below.
+**To update:** get the latest version of this folder (e.g. `git pull`): that updates the server and the plug-in together. Then restart GIMP and your app.
 
-To update later, get the latest version of this folder (for example with `git pull`). That updates the server and the GIMP plug-in together. Then restart GIMP and your LLM app.
+## Connect an app
 
-## Connect an LLM app
+GIMP MCP is a standard MCP server, so any app that supports MCP can use it. Chat apps (Claude Desktop, LM Studio) start the server themselves and let their model call its tools. Ollama only runs models, so this project brings its own app for it: gimp-agent.
 
-GIMP MCP is a standard MCP server, so any app that supports MCP can use it. Each app has its own way of adding one. First start the bridge in GIMP (Filters → Development → MCP → Start Bridge), then set up your app:
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {
+  "primaryColor": "#1e2733", "primaryTextColor": "#e6edf3", "primaryBorderColor": "#22d3ee",
+  "lineColor": "#7d8fa3", "textColor": "#e6edf3",
+  "clusterBkg": "#141b24", "clusterBorder": "#2a3646",
+  "edgeLabelBackground": "#141b24", "fontFamily": "sans-serif"}}}%%
+flowchart LR
+    you(["You"])
 
-### Claude Desktop
+    subgraph ollama["Ollama"]
+        agent["gimp-agent<br/>draws, judges, fixes"]
+        model[("Ollama model")]
+    end
 
-GIMP MCP installs as a Claude Desktop extension, straight from this folder.
+    subgraph chat["Chat apps"]
+        claude["Claude Desktop"]
+        lmstudio["LM Studio"]
+        webui["Open WebUI<br/>(planned)"]
+    end
 
-1. Open Settings → Desktop app → Extensions → Manage → Advanced settings.
-2. Under Extension developer, click **Install unpacked extension** and choose this folder (the one containing `manifest.json`).
-3. Confirm the install. The extension has four settings: **Allow Python in GIMP** (see Security below), **Review rounds**, **GIMP timeout (seconds)** and **Preview size (pixels)**, explained with the config-file settings below.
-4. Ask Claude to "check GIMP is connected".
+    server["GIMP MCP server<br/>the tools"]
+    bridge["Bridge plug-in<br/>runs inside GIMP"]
+    gimp[["GIMP 3.2"]]
 
-After updating this folder, install the extension again if Claude doesn't pick up the changes.
+    you -- "terminal or live page" --> agent
+    agent <--> model
+    you -- "chat" --> claude
+    you -- "chat" --> lmstudio
+    you -. "chat" .-> webui
+    agent -- "MCP" --> server
+    claude -- "MCP" --> server
+    lmstudio -- "MCP" --> server
+    webui -. "MCP over HTTP" .-> server
+    server -- "this computer only" --> bridge
+    bridge --> gimp
 
-Older Claude Desktop versions that have Settings → Developer → Edit Config can use the config file instead, as described for LM Studio below.
-
-### LM Studio, and other apps that use a config file
-
-1. Open the app's MCP config. In **LM Studio**: right-hand sidebar → Program tab → Install → Edit `mcp.json`.
-2. Copy the contents of [examples/mcp_config.json](examples/mcp_config.json) into it. If the file already lists other servers, add the `"gimp"` entry next to them.
-3. Change `C:/path/to/Gimp_MCP` to where this folder is on your computer. Use forward slashes.
-4. Save, then fully quit and reopen the app.
-
-If the app says it can't find `uv`, replace `"uv"` in the config with the full path to `uv.exe` (run `where uv` in a terminal to find it).
-
-The `"env"` part of that config holds the settings:
-
-- **GIMP_MCP_ALLOW_PYTHON**: `1` lets the LLM run Python code inside GIMP; `0` turns that off. See Security below. `true`/`false`, `yes`/`no` and `on`/`off` work too; anything else stops the server with an error saying what's wrong, so a typo can't leave Python on by accident.
-- **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default (also when left empty). Leave it alone for now: the GIMP side always uses 10008. A value that isn't a port stops the server with an error.
-- **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
-- **GIMP_MCP_TIMEOUT**: seconds to wait for GIMP to answer, `30` by default (5 to 600). Raise it if big images or slow filters time out. In Claude Desktop: **GIMP timeout (seconds)**.
-- **GIMP_MCP_PROFILE**: `full` (every tool, the default, also when left empty) or `lite`, for local models with a small context. Lite offers 16 tools for drawing, text, simple photo edits and checkpoints. That halves what the tool list costs in every request (about 6,200 tokens instead of 12,400), and Lite's pictures are smaller (512 pixels). Any other word stops the server with an error. Not offered in Claude Desktop, which runs big models. See "Small local models: the lite profile" below.
-- **GIMP_MCP_PREVIEW_SIZE**: the longest side of the pictures the model gets (128 to 2048). Empty means `768` pixels, or `512` in the lite profile; a number set here wins in either profile. The picture after each change is two thirds of it. Smaller pictures cost a local model fewer tokens; the model can still ask for a bigger one. In Claude Desktop: **Preview size (pixels)**.
-- A bad number in the rounds, timeout or preview size setting is ignored: the server uses the default and writes a warning to the app's log.
-- **GIMP_MCP_ACTIVITY_LOG**: where every tool call is written as one line, so you can follow along; empty means `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`, `off` turns it off. Watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
-
-#### Small local models: the lite profile
-
-A local model (for example a Qwen-VL model in LM Studio) has a small context, and every tool's description is sent with each request. To give it fewer tools and smaller pictures, change one line in the `"env"` part of your config:
-
-```json
-"GIMP_MCP_PROFILE": "lite",
+    classDef planned stroke:#7d8fa3,stroke-dasharray:5 4,color:#9aa7b4
+    class webui planned
 ```
 
-Keep `"GIMP_MCP_PREVIEW_SIZE": ""` empty, so Lite's smaller pictures are used; a number there wins over the profile. Save and fully restart the app. Lite still needs a context of more than about 6,000 tokens before the chat even starts: set the model's context length to 16,000 or more in the app (in LM Studio: the model's load settings).
+### Ollama: gimp-agent
 
-To see it from a terminal in this folder (PowerShell), start the server with Lite on:
-
-```
-$env:GIMP_MCP_PROFILE = "lite"; uv run gimp-mcp
-```
-
-The server then waits for an app to talk to it over stdin; press Ctrl+C to stop. The `$env:` value lasts until you close that PowerShell window. A typo like `lte` stops it straight away with a message saying what's wrong. MCP Inspector (`uv run mcp dev ...`) always shows every tool, because it skips the step that removes them.
-
-### Ollama (gimp-agent)
-
-`gimp-agent` is this project's own program for Ollama users. It uses an Ollama model to draw in GIMP, then makes the model look at the result and fix what's wrong, round after round.
-
-You need, besides the Install steps above:
-
-- **Ollama** ([download](https://ollama.com/download)), running.
-- **A model that can see pictures and call tools.** The default is `qwen3-vl:8b-instruct` (about 6 GB); the setup below downloads it for you.
-
-The agent needs a few extra packages that the other apps don't, so it's started with `--extra agent`. Open a terminal in this folder and run, once:
+`gimp-agent` uses an Ollama model to draw in GIMP, then has it look at the result and fix what's wrong, round after round. You need **[Ollama](https://ollama.com/download)** running and a model that can see pictures and call tools. The default is `qwen3-vl:8b-instruct` (about 6 GB), and setup downloads it for you.
 
 ```
-uv run --extra agent gimp-agent --setup
-```
-
-This downloads the model if you don't have it yet, then makes a copy of it called `qwen3-vl:8b-instruct-16k` with room for 16,384 tokens. Ollama often gives models only 4,096, which isn't enough to draw. The copy shares the model's files, so it takes no extra disk space, and your other Ollama models are left alone. Run it again whenever you change the model.
-
-To check everything is ready at any time:
-
-```
-uv run --extra agent gimp-agent --check
-```
-
-It tells you whether Ollama is running and whether the model is set up and can see pictures and call tools. If something is missing, it says how to fix it. If you forget `--extra agent`, it reminds you.
-
-Then start GIMP's bridge (Filters → Development → MCP → Start Bridge) and ask for something:
-
-```
+uv run --extra agent gimp-agent --setup     # once, and after changing the model
+uv run --extra agent gimp-agent --check     # is everything ready?
 uv run --extra agent gimp-agent "a red circle in the middle of a white 512x512 image"
 ```
 
-Each round, the model draws in GIMP, the agent takes a picture of the result, and the model checks it: brief, layout, colors, edges and fit, PASS or FAIL with a reason. If everything passes it stops; otherwise the failed checks go back to the model for another try, up to the round limit. It prints every round and ends with a one-line summary. Every step also appears in the activity log, so you can watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
+- **`--setup`:** makes `.env` (your settings) if it's missing, downloads the model if needed, and makes a copy called `qwen3-vl:8b-instruct-16k` with room for 16,384 tokens. Ollama often gives models only 4,096, which isn't enough to draw. The copy shares the model's files, so it uses no extra disk space, and your other Ollama models are left alone.
+- **`--check`:** says whether Ollama runs and the model can see and call tools, and how to fix what's missing.
+- **Each round:** the model draws, the agent takes a picture, and the model judges it on brief, layout, colors, edges and fit (PASS or FAIL with a reason). Failed checks go back for another try, up to the round limit; the run ends with a one-line summary.
+- **Judge with care:** an 8B model judging its own work is sometimes too kind, so look at the result in GIMP yourself.
 
-The model judges its own work, and an 8B model is sometimes too kind: look at the result in GIMP yourself.
+`--extra agent` adds packages the other apps don't need; if you forget it, the command reminds you. You can also start a run from the [live page](#watch-it-live).
 
-Settings live in the `.env` file in the repo folder. `--setup` makes it the first time, as a copy of `.env.example`, which explains each setting and its default. Change a setting by editing `.env`:
+### Claude Desktop
 
-- **GIMP_AGENT_MODEL**: the Ollama model that draws, `qwen3-vl:8b-instruct` by default. Any model that can see pictures and call tools works; run `--setup` after changing it.
-- **GIMP_AGENT_JUDGE_MODEL**: the Ollama model that judges the pictures, the same model by default. It only needs to see pictures; run `--setup` after changing it. Two different models may not both fit in video memory, so Ollama swaps them each round (a few seconds).
-- **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
-- **GIMP_AGENT_THINKING**: `1` lets the models think before drawing and judging (on/off words as for `GIMP_MCP_ALLOW_PYTHON`; a typo stops gimp-agent with a `Problem:` line). `0` by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
-- **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10).
-- **GIMP_MCP_PORT**, **GIMP_MCP_TIMEOUT**, **GIMP_MCP_PREVIEW_SIZE**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above. That server always runs the full profile with Python allowed, because the agent chooses its own tools.
+1. Settings → Desktop app → Extensions → Manage → Advanced settings.
+2. Under Extension developer, click **Install unpacked extension** and choose this folder (the one with `manifest.json`).
+3. Confirm. The extension's four settings are listed under [Settings](#settings).
+4. Ask Claude to "check GIMP is connected".
 
-Every setting must stay in `.env`: if one is missing, gimp-agent stops and names it. A setting set in the terminal wins over `.env` for that run, which is handy for a quick try, e.g. in Git Bash `GIMP_AGENT_JUDGE_MODEL=gemma3:12b uv run --extra agent gimp-agent --check`, or in PowerShell `$env:GIMP_AGENT_JUDGE_MODEL = "gemma3:12b"` first (until you close the window). `.env` is only for gimp-agent: chat apps keep using their own config.
+After an update, install the extension again if Claude doesn't pick up the changes. Older versions with Settings → Developer → Edit Config can use the config file below instead.
+
+### LM Studio and other apps with a config file
+
+These steps are checked to start the server, but haven't yet been tried end to end with a model in LM Studio (on the list in [docs/PLAN.md](docs/PLAN.md)).
+
+1. Open the app's MCP config (LM Studio: right-hand sidebar → Program → Install → Edit `mcp.json`).
+2. Copy in [examples/mcp_config.json](examples/mcp_config.json). If other servers are listed, add the `"gimp"` entry next to them.
+3. Change `C:/path/to/Gimp_MCP` to this folder's location, with forward slashes.
+4. Save, then fully quit and reopen the app.
+
+If the app can't find `uv`, put the full path to `uv.exe` instead of `"uv"` (find it with `where uv`).
+
+<details>
+<summary><b>Small local models: the lite profile</b></summary>
+
+Every tool's description is sent with each request, and a local model's context is small. Lite cuts the tool list from about 12,400 to 6,200 tokens and uses 512-pixel pictures. In your config's `"env"` part:
+
+```json
+"GIMP_MCP_PROFILE": "lite",
+"GIMP_MCP_PREVIEW_SIZE": "",
+```
+
+Leave the preview size empty so Lite's smaller pictures are used. Restart the app, and set the model's context length to 16,000 or more (LM Studio: the model's load settings). Lite offers 16 tools for drawing, text, simple photo edits and checkpoints.
+
+To try it from PowerShell: `$env:GIMP_MCP_PROFILE = "lite"; uv run gimp-mcp`. The server then waits for an app on stdin (Ctrl+C stops it). MCP Inspector (`uv run mcp dev ...`) always shows every tool.
+
+</details>
 
 ### Other apps
 
-Apps that connect over the network instead of starting the server themselves, such as Open WebUI or cloud apps like ChatGPT, aren't supported yet; they're on the list of ideas for later in [docs/PLAN.md](docs/PLAN.md).
+Apps that connect over the network (Open WebUI, ChatGPT and other cloud apps) aren't supported yet; see [docs/PLAN.md](docs/PLAN.md).
+
+## Watch it live
+
+```
+uv run --extra viewer gimp-viewer
+```
+
+This opens a page in your browser (only reachable from this computer). It has two tabs:
+
+- **Live:** every tool call as it happens, each with its arguments, error and picture; gimp-agent's rounds with PASS/FAIL; the latest picture; and which tools were used.
+  - **Draw it:** type a request and press Draw it to run gimp-agent from the page. Above the field, the page shows the models from `.env`, how much GPU memory is in use (any card brand), and roughly how much the run needs.
+- **Eval runs:** saved evaluation results (below).
+
+Dark and light themes are under ⋮ → Settings. In a terminal instead: `uv run python experiments/watch_activity.py`.
+
+## Evaluation
+
+```
+uv run --extra agent gimp-agent --eval                    # all 12 cases
+uv run --extra agent gimp-agent --eval --case circle,crop  # only some
+```
+
+Runs fixed requests through gimp-agent: circle, two_shapes, smiley, house, banner, logo, sky, halves, photo_edit, crop, missing_file and signature_layer. Then plain code (no model) measures the final pictures, and the report compares those checks with the model's own verdict: was the judge right, too kind or too strict?
+
+- **What it needs:** the GIMP bridge and Ollama, like a normal run. All 12 cases keep your GPU busy for a long time.
+- **Results:** each run goes to `eval_results/<date_time>/` (pictures, the scores, `use_cases.md`), and the live page's Eval runs tab shows them.
+- **`use_cases.md` again:** `gimp-agent --report eval_results/<date_time>` rebuilds it (no GIMP or model needed).
+
+## Settings
+
+Chat apps set these in their config's `"env"` part; Claude Desktop shows four of them as named settings.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GIMP_MCP_ALLOW_PYTHON` | `1` | Lets the model run Python inside GIMP. Claude Desktop: **Allow Python in GIMP**. See [Security](#security). |
+| `GIMP_MCP_MAX_ROUNDS` | `3` | Change, look, fix cycles before the model stops (1–10). Claude Desktop: **Review rounds**. |
+| `GIMP_MCP_TIMEOUT` | `30` | Seconds to wait for GIMP (5–600); raise it for big images or slow filters. Claude Desktop: **GIMP timeout (seconds)**. |
+| `GIMP_MCP_PREVIEW_SIZE` | `768` (lite: `512`) | Longest side of the model's pictures (128–2048); the picture after each change is two thirds of it. Claude Desktop: **Preview size (pixels)**. |
+| `GIMP_MCP_PROFILE` | `full` | `lite` for small local models (see above). Not in Claude Desktop. |
+| `GIMP_MCP_PORT` | `10008` | Port to reach GIMP. Leave it: the plug-in always uses 10008. |
+| `GIMP_MCP_ACTIVITY_LOG` | `%LOCALAPPDATA%\gimp-mcp\activity.jsonl` | Where every tool call is logged (what the live page reads); `off` turns it off. |
+
+- **Empty means default.** A number set for the preview size wins in either profile.
+- **On/off settings** take `1`/`0`, `true`/`false`, `yes`/`no` or `on`/`off`.
+- **A typo in an on/off setting, the profile or the port stops the server** (or gimp-agent) with an error saying what's wrong, so a typo can't leave Python on.
+- **A bad number for rounds, timeout or preview size** falls back to the default, with a warning in the app's log.
+
+<details>
+<summary><b>gimp-agent's settings (the <code>.env</code> file)</b></summary>
+
+gimp-agent reads `.env` in this folder (`--setup` copies it from `.env.example`, which explains each line). Every line must be there; if one is missing, gimp-agent names it. A value set in the terminal wins for that run, e.g. PowerShell `$env:GIMP_AGENT_JUDGE_MODEL = "gemma3:12b"` (lasts until the window closes). Chat apps don't read `.env`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GIMP_AGENT_MODEL` | `qwen3-vl:8b-instruct` | The model that draws: any model that sees pictures and calls tools. Run `--setup` after changing it. |
+| `GIMP_AGENT_JUDGE_MODEL` | the drawing model | The model that judges (needs to see, not call tools). Run `--setup` after changing it. Two models may not both fit in GPU memory, so Ollama swaps them each round. |
+| `GIMP_AGENT_OLLAMA_URL` | `http://localhost:11434` | Where Ollama runs. |
+| `GIMP_AGENT_THINKING` | `0` | `1` lets models that can switch thinking on think first: much slower, and no better in our tests. |
+| `GIMP_MCP_MAX_ROUNDS` | `3` | The round limit. |
+| `GIMP_MCP_PORT`, `_TIMEOUT`, `_PREVIEW_SIZE`, `_ACTIVITY_LOG` | as above | Passed to the server gimp-agent starts. That server always has every tool and Python on, because the agent picks its own tools. |
+
+</details>
 
 ## Troubleshooting
 
-To see what the model actually did, open a second terminal in this folder and run `uv run python experiments/watch_activity.py`: it shows every tool call, with its error if it failed.
+First look at what the model actually did: the [live page](#watch-it-live) shows every tool call and its error.
 
-**"GIMP bridge not connected" (`BridgeNotConnectedError`).** The bridge isn't running. In GIMP, choose Filters → Development → MCP → Start Bridge, then ask the model to check the connection again. Only one bridge can use a port at a time, so if two GIMPs are open, use the one that started its bridge first.
+| What you see | What to do |
+|---|---|
+| "GIMP bridge not connected" (`BridgeNotConnectedError`) | Start the bridge in GIMP, then ask the model to check again. With two GIMPs open, use the one that started its bridge first (one bridge per port). |
+| No MCP menu in GIMP | The plug-in folder must be `gimp_plugin` (not `gimp_mcp_bridge` inside it); restart GIMP. Make sure it's GIMP 3.2, not an older 2.10. |
+| "The GIMP plug-in is outdated" / "The MCP server is outdated" | Server and plug-in are from different versions: update the whole folder, restart GIMP and the app, start the bridge. |
 
-**No MCP menu in GIMP.** Check that Edit → Preferences → Folders → Plug-ins lists the `gimp_plugin` folder (not the `gimp_mcp_bridge` folder inside it), then restart GIMP: new plug-ins only show up after a restart. Make sure you're running GIMP 3.2, not an older GIMP 2.10 that may also be installed.
+<details>
+<summary><b>More problems</b></summary>
 
-**"The GIMP plug-in is outdated" (or "The MCP server is outdated").** The server and the GIMP plug-in come from different versions of this folder. Get the latest version of the whole folder, restart GIMP, start the bridge again, and restart your app.
+| What you see | What to do |
+|---|---|
+| "GIMP did not reply ... within 30 s" (`BridgeTimeoutError`) | Close any dialog left open in GIMP; otherwise raise `GIMP_MCP_TIMEOUT`. |
+| `execute_python` refuses (`PythonDisabled`) | Python is off (see [Security](#security)); the other tools still work. |
+| A small local model forgets the request, stops halfway or repeats itself | Its context is full: use the lite profile and a context of 16,000+ tokens. For Ollama, `gimp-agent --setup` makes the 16k copy. |
+| The model says PASS, but the picture is wrong | ~8B models write PASS without checking (off-center text, eyes on a mouth). Check in GIMP, use a bigger model, or use gimp-agent, which judges every round. |
+| `WrongImage` | The model used a layer from another open image. Nothing changed, and the error gives it the right layer ids, so it usually fixes itself. If you switched images, tell it which one to use. |
+| No picture after a change (`"no_preview"`) | Nothing to show (no image open, or every layer hidden); the change still happened. |
 
-**"GIMP did not reply ... within 30 s" (`BridgeTimeoutError`).** Big images and slow filters can take longer than the 30-second default, and a dialog left open in GIMP can block it: close the dialog. Otherwise raise `GIMP_MCP_TIMEOUT` (in Claude Desktop: **GIMP timeout (seconds)**).
-
-**`execute_python` refuses to run (`PythonDisabled`).** Python in GIMP is turned off: see Security below to turn it back on. The other tools still work without it.
-
-**A small local model forgets the request, stops halfway, or repeats itself.** Its context is full: the tool list alone takes about 12,400 tokens in the full profile. Use the lite profile (about 6,200) and give the model a context of 16,000 tokens or more in your app; see "Small local models: the lite profile". For Ollama, `gimp-agent --setup` makes a 16k copy of the model for you.
-
-**The model says everything passes, but the picture is wrong.** Small models (about 8B) write "PASS" without really checking: in our tests they passed text that wasn't centered and eyes drawn on a mouth, even with the positions given to them in numbers. Look at the result in GIMP yourself, use a bigger model, or use `gimp-agent`, which makes the model check every round with its own judging step.
-
-**A `WrongImage` error.** The model gave a layer from another open image than the one it's working on. That's a safety check, not a bug: nothing was changed, and the error tells the model the right layer ids, so it usually fixes itself on the next call. If you switched images yourself, tell the model which image to work on.
-
-**No picture after a change (`"no_preview"`).** There was nothing to show: no image open, or every layer hidden. The change itself still happened.
+</details>
 
 ## Security
 
-The `execute_python` tool lets the LLM run any Python code inside GIMP, with your user account's permissions: it can read, change, or delete your files, not just edit images. It is **on by default** because it makes the model far more capable.
-
-- Turn it off with the **Allow Python in GIMP** setting in Claude Desktop, or by setting `GIMP_MCP_ALLOW_PYTHON` to `0` in a config file. Then restart the app. The tool then refuses to run code.
-- With Python off, the model can still save files: `export_image`, `export_variants` and `call_procedure` (any GIMP save/export procedure) write where it asks, and replace an existing file only when it says `overwrite`. `call_procedure` refuses procedures that run code, quit GIMP, close images, change GIMP's settings (preferences, units, global parasites) or delete and rename the user's own brushes, palettes and other resources.
-- The GIMP bridge only listens on `127.0.0.1` (this computer). The switch above controls the model; other programs on your computer could still talk to the bridge while it's running, so only start the bridge when you're using it. With autostart on, the bridge listens whenever GIMP is open.
+- **`execute_python` runs any Python inside GIMP** with your account's permissions: it can read, change or delete your files. It's **on by default** because it makes the model far more capable. Turn it off with **Allow Python in GIMP** (Claude Desktop) or `GIMP_MCP_ALLOW_PYTHON=0`, then restart the app.
+- **Without Python, the model can still save files** where it asks (`export_image`, `export_variants`, and save/export procedures via `call_procedure`), replacing a file only with `overwrite`. `call_procedure` refuses procedures that run code, quit GIMP, close images, change GIMP's settings (preferences, units, global parasites) or delete or rename your brushes, palettes and other resources.
+- **The bridge only listens on this computer** (`127.0.0.1`), but other programs on it can talk to the bridge while it runs: start it only when you use it. With autostart on, it listens whenever GIMP is open. The live page is this-computer-only too.

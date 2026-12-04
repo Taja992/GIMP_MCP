@@ -3,10 +3,20 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 dist/
 build/
 *.egg-info/
 .claude/settings.local.json
+# browser checks of the live page (screenshots, page dumps, console logs)
+.playwright-mcp/
+# design mockups handed over as references (zips and their folders)
+stitch_*/
+stitch_*.zip
+# operating system clutter
+Thumbs.db
+desktop.ini
+.DS_Store
 # gimp-agent's personal settings (.env.example is the committed template)
 .env
 # scratch outputs
