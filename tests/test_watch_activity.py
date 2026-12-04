@@ -1,31 +1,18 @@
 """The activity viewer (experiments/watch_activity.py): every line kind, and reading a
 log that grows, rolls over, or holds a half-written line."""
 
-import importlib.util
 import json
 from pathlib import Path
-from types import ModuleType
 
 import pytest
+from helpers import load_experiment
 from mcp import Client
 
 from gimp_mcp.activity import new_event
 
 pytestmark = pytest.mark.anyio
 
-VIEWER_FILE = Path(__file__).parent.parent / "experiments" / "watch_activity.py"
-
-
-def load_viewer() -> ModuleType:
-    """Import the viewer from its file (experiments/ is a folder of scripts, not a package)."""
-    spec = importlib.util.spec_from_file_location("watch_activity", VIEWER_FILE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-viewer = load_viewer()
+viewer = load_experiment("watch_activity")
 
 
 def line_of(event: dict) -> str:

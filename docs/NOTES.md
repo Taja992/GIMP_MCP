@@ -143,8 +143,8 @@ How each feature works, in plain words. One heading per feature.
 - Every tool registers as usual; `main()` removes the ones lite leaves out before any app connects.
 - The instructions name only the tools the profile has; a guard test checks both versions.
 - Lite pictures default to 512 px; a `GIMP_MCP_PREVIEW_SIZE` you set still wins.
-- Full is the default; a typo like `lte` stops the server. gimp-agent's server is always full.
-- MCP Inspector imports the server without `main()`, so it always shows the full profile.
+- Full is the default; a typo like `lte` stops the server. gimp-agent's server is always full; Inspector shows full.
+- `experiments/lite_trial.py` runs 4 requests in both profiles with Ollama; the judge scores them.
 
 ## Version check
 

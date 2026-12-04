@@ -56,7 +56,7 @@ src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
   judge.py             # picture -> Verdict (PASS/FAIL per check)
   loop.py              # the rounds, agent_round log lines, summary, drive()
 tests/                 # see "Tests" below
-experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval
+experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval, lite_trial
 docs/
 ```
 

@@ -135,7 +135,9 @@ Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/elli
 
 **Step 58 (Lite part 2, shorter descriptions) done (2026-12-04):** measured first: docstrings 44% of the tool list, pydantic filler (`title`s, `anyOf [T, null]`, `default: null`) ~13%. New `schema.py`: `compact_schema` + middleware `compact_tool_list` (registered after `log_tool_calls` in `app.py`) rewrites the `tools/list` reply, which middleware gets as a wire dict (camelCase `inputSchema`); validation unchanged (a sent `null` still works, tested). Owner's choices: every "Replies with {JSON}" paragraph → one short line; hand-trimmed draw_shape, get_preview, adjust_colors, update_layer, fill, add_text (+ get_image_state's reply text), examples kept. `test_bridge_limits.argument` no longer digs into `anyOf`. Guards: `test_schema.py` (no filler in any tool, no `{"ok"` in descriptions), `test_profiles.py::test_lite_tools_never_mention_a_removed_tool`. With instructions: full 16,500 → 12,400 tokens, lite 8,870 → 6,200. 568 tests.
 
-**Next:** Lite part 3 (real LM Studio try in lite with a Qwen-VL model; warn about the GPU first). Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
+**Step 59 (Lite part 3, trial) done (2026-12-04), Lite profile done:** LM Studio isn't installed, so `experiments/lite_trial.py` (owner's choice): acts like a minimal chat app (our server as a child in lite/full via `server_environment(profile=)`, server instructions sent, `"next"` kept, model decides when done), 4 fixed requests, gimp-agent's judge scores the final pictures (temp folder), prints tool calls, bad calls (PydanticAI `retried`/`failed` outcomes, or `"ok": false`) and Ollama's real input tokens. `tests/test_lite_trial.py` tests the counting on fake messages; `helpers.load_experiment(name)` loads an experiments script by path (watch_activity's tests use it too). First run (qwen3-vl:8b-instruct-16k, headless 10009): lite 3/4, first request ~7,300 tokens, peak 13,200; full 1/4, first ~14,400, peak ~16,000 = the whole context. Real counts ~1,100 above the chars/4 estimate. Findings for the owner (PLAN "Lite trial findings"): a guessed layer_id in another image edits it silently; no chat ever did a second round; add_text given the center as x/y (judge false PASS). 573 tests.
+
+**Next:** decide on the Lite trial findings; the LM Studio test stays open. Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
 
 ## Links
 
@@ -231,7 +233,7 @@ Agent, `src/gimp_agent/` (the `agent` extra; the server never imports it):
 
 Tests, `tests/`:
 - `conftest.py`: fixtures only (`bridge`, `client`, `mcp_client`, `call_tool`, `agent_server`, autouse temp activity log). Never imported.
-- Plain helper modules, imported by name: `mock_bridge.py` (fake bridge + `ok_reply`/`error_reply`/`replying_to`), `helpers.py` (incl. `bridge_source()` = every bridge file as one text, `BRIDGE_FILES`, `bridge_constant` for guards that read the bridge), `fake_models.py`, `fake_ollama.py`.
+- Plain helper modules, imported by name: `mock_bridge.py` (fake bridge + `ok_reply`/`error_reply`/`replying_to`), `helpers.py` (incl. `bridge_source()` = every bridge file as one text, `BRIDGE_FILES`, `bridge_constant` for guards that read the bridge, `load_experiment` to test an `experiments/` script), `fake_models.py`, `fake_ollama.py`.
 - One `test_<module>.py` per source module, plus guard tests (`test_config`, `test_gimp_traps`, `test_versions`, `test_manifest`, `test_settings`).
 
 ## Coding practices (follow these in every change)

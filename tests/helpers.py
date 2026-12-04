@@ -5,10 +5,12 @@ and conftest.py isn't meant to be imported directly.)
 """
 
 import ast
+import importlib.util
 import json
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from mcp.types import CallToolResult, TextContent
@@ -26,6 +28,20 @@ BRIDGE_FOLDER = Path(__file__).parent.parent / "gimp_plugin" / "gimp_mcp_bridge"
 BRIDGE_FILE = BRIDGE_FOLDER / "gimp_mcp_bridge.py"
 BRIDGE_PACKAGE = BRIDGE_FOLDER / "mcp_bridge"
 BRIDGE_FILES = [BRIDGE_FILE, *sorted(BRIDGE_PACKAGE.glob("*.py"))]
+
+EXPERIMENTS = Path(__file__).parent.parent / "experiments"
+
+
+def load_experiment(name: str) -> ModuleType:
+    """Import experiments/<name>.py from its file (experiments/ is scripts, not a package).
+
+    Its `if __name__ == "__main__":` part doesn't run, so nothing starts.
+    """
+    spec = importlib.util.spec_from_file_location(name, EXPERIMENTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def bridge_source() -> str:

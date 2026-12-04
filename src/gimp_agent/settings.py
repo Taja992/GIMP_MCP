@@ -33,6 +33,7 @@ from gimp_mcp.config import (
     PROFILE_SETTING,
     ROUNDS_SETTING,
     TIMEOUT_SETTING,
+    Profile,
     flag_from_env,
     port_from_env,
     text_from_env,
@@ -94,15 +95,15 @@ def thinking_from_env() -> bool:
     return flag_from_env(THINKING_SETTING, default=False)
 
 
-def server_environment() -> dict[str, str]:
+def server_environment(*, profile: Profile = FULL) -> dict[str, str]:
     """The environment for the MCP server gimp-agent starts: a copy of this one.
 
     The copy carries the GIMP_MCP_* settings across. Python in GIMP is always allowed:
     the agent draws with execute_python, so "off" would only break it. The profile is
-    always full: the agent picks its own tools (draw.DRAW_TOOLS), and lite would remove
-    some of them.
+    full unless asked: the agent picks its own tools (draw.DRAW_TOOLS), and lite would
+    remove some of them. experiments/lite_trial.py asks for lite.
     """
-    return {**os.environ, ALLOW_PYTHON_SETTING: "1", PROFILE_SETTING: FULL}
+    return {**os.environ, ALLOW_PYTHON_SETTING: "1", PROFILE_SETTING: profile}
 
 
 # ---------------------------------------------------------------- the .env file

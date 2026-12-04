@@ -141,6 +141,11 @@ def test_agents_server_always_gets_python_and_every_tool(monkeypatch: pytest.Mon
     assert env[PORT_SETTING] == "10009"  # the rest is passed on as it is
 
 
+def test_a_lite_server_can_be_asked_for():
+    # experiments/lite_trial.py starts the server as a chat app would, in lite.
+    assert server_environment(profile=LITE)[PROFILE_SETTING] == LITE
+
+
 # --- Loading ---
 
 
