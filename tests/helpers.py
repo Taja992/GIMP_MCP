@@ -128,3 +128,17 @@ def red_circle(offset: int = 0) -> Image.Image:
     start = 156 + offset
     ImageDraw.Draw(picture).ellipse((start, start, start + 199, start + 199), fill="#ff0000")
     return picture
+
+
+def protect_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set every gimp-agent setting to .env.example's value through monkeypatch.
+
+    So values that code under test loads into the environment are undone after the test,
+    and settings in the terminal that runs the tests can't leak in.
+    """
+    from dotenv import dotenv_values  # the agent extra's package: only where it's needed
+
+    from gimp_agent.settings import EXAMPLE_FILE
+
+    for name, value in dotenv_values(EXAMPLE_FILE).items():
+        monkeypatch.setenv(name, value or "")

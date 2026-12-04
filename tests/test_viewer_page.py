@@ -4,6 +4,7 @@ AppTest runs the page script like `streamlit run` would and lets the test read w
 it drew (titles, metrics, expanders), like bUnit for Blazor components.
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -15,11 +16,19 @@ from streamlit.testing.v1 import AppTest
 from gimp_mcp.activity import pictures_folder
 from gimp_mcp.config import ACTIVITY_LOG_SETTING
 from gimp_viewer.cli import PAGE
+from gimp_viewer.markup import Tone, badge
 from gimp_viewer.runs import CaseFilter, case_label, kpis, tool_call_chips
+
+pytestmark = pytest.mark.usefixtures("quiet_agent_box")  # never the real Ollama, GPU or agent
 
 
 def write_log(log: Path, *events: dict) -> None:
     log.write_text("".join(line_of(event) for event in events), encoding="utf-8")
+
+
+def markdown_text(page: AppTest) -> str:
+    """Every Markdown block the page drew, as one text."""
+    return " ".join(markdown.value for markdown in page.markdown)
 
 
 def run_page() -> AppTest:
@@ -55,6 +64,24 @@ def test_the_page_shows_calls_rounds_tools_and_the_picture(activity_log: Path):
     assert "**Judge sees:** a circle" in texts and "**layout** failed: not centered" in texts
     captions = " ".join(caption.value for caption in page.caption)
     assert "3 available · 2 used" in captions and "gimp-agent round 2/3: judging" in captions
+
+
+def test_the_box_shows_the_models_and_the_gpu_and_starts_a_run(activity_log: Path):
+    page = run_page()
+    captions = " ".join(caption.value for caption in page.caption)
+    assert "`qwen3-vl:8b-instruct`" in captions
+    assert "GPU: 4.0 GB / 16.0 GB used · gimp-agent needs ≈ 8.0 GB :green-badge[fits]" in captions
+
+    page.text_input[0].input("a red circle")
+    page.button[0].click().run()  # Draw it: starts the fake agent from quiet_agent_box
+
+    done = f"{badge('done: passed', Tone.GOOD)} a red circle"
+    deadline = time.monotonic() + 30
+    while done not in markdown_text(page) and time.monotonic() < deadline:
+        time.sleep(0.2)  # the fake agent is a separate process: give it a moment
+        page.run()
+    assert done in markdown_text(page)
+    assert "drew a red circle" in page.code[0].value
 
 
 def test_an_empty_log_says_it_is_waiting(activity_log: Path):

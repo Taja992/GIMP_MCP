@@ -43,6 +43,7 @@ How each feature works, in plain words. One heading per feature.
 - [Saves results and the use-case file](#saves-results-and-the-use-case-file)
 - [Activity log](#activity-log)
 - [Live page](#live-page)
+- [Draws from the page](#draws-from-the-page)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
@@ -424,6 +425,16 @@ How each feature works, in plain words. One heading per feature.
 - An Eval runs tab shows saved `--eval` runs: KPI cards, a badge table, cases filtered by the judge's verdict.
 - All decisions live in `timeline.py` / `runs.py` (no Streamlit, like a view model); the view files only draw.
 - Dark and light themes (owner's design), switched in the ⋮ menu; only Streamlit parts, no hand CSS, no purple.
+
+## Draws from the page
+
+- A box on the Live tab: type a request, press Draw it; Stop ends the run.
+- It starts the same `gimp-agent "request"` command as its own process; the page stays responsive.
+- One run at a time for the whole page server; its printed output shows under the box.
+- The models come from `.env`, read fresh each time; a model without its 16k copy turns Draw it off.
+- GPU line for any brand: Windows counters, nvidia-smi, AMD's Linux files, Mac shared memory.
+- Need estimate: model file plus context memory from its layout; Ollama's own number once loaded.
+- Orange "may not fit" when the need is more than what's free: part runs on the CPU, slower.
 
 ## Tests without GIMP
 

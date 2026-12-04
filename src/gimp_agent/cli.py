@@ -158,3 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         print(("OK: " if result.ok else "Problem: ") + result.message)
         all_ok = all_ok and result.ok
     return 0 if all_ok else 1
+
+
+if __name__ == "__main__":  # `python -m gimp_agent.cli`: how the live page starts a run
+    raise SystemExit(main())

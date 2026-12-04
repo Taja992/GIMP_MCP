@@ -1,5 +1,6 @@
 """gimp-agent's settings: the readers and the .env file. The real .env is never touched."""
 
+import os
 import re
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from gimp_agent.settings import (
     SETTINGS,
     THINKING_SETTING,
     URL_SETTING,
+    SettingsError,
+    fresh_settings,
     judge_model_from_env,
     load_settings,
     make_env_file,
@@ -161,6 +164,25 @@ def test_terminal_value_wins_over_the_file(tmp_path: Path):
     load_settings(write_env(tmp_path, EXAMPLE_FILE.read_text("utf-8")), environ)
     assert environ["GIMP_AGENT_JUDGE_MODEL"] == "gemma3:12b"
     assert environ["GIMP_AGENT_MODEL"] == "qwen3-vl:8b-instruct"  # the rest from the file
+
+
+def test_fresh_settings_read_the_file_without_changing_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv(MODEL_SETTING, raising=False)
+    env_file = write_env(tmp_path, EXAMPLE_FILE.read_text("utf-8").replace(DEFAULT_MODEL, "llava"))
+
+    values = fresh_settings(env_file)
+
+    assert model_from_env(values) == "llava"
+    assert MODEL_SETTING not in os.environ  # the page's own environment stays clean
+    env_file.write_text(env_file.read_text("utf-8").replace("llava", "gemma3"), encoding="utf-8")
+    assert model_from_env(fresh_settings(env_file)) == "gemma3"  # an edit shows at once
+
+
+def test_fresh_settings_without_a_file_raise_the_problem(tmp_path: Path):
+    with pytest.raises(SettingsError, match=r"No .env"):
+        fresh_settings(tmp_path / ".env")
 
 
 def test_no_env_file_says_to_run_setup(tmp_path: Path):

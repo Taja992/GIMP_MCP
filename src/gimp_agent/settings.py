@@ -21,7 +21,7 @@ knows the extra is installed. So python-dotenv is imported inside load_settings(
 
 import os
 import shutil
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 from gimp_mcp.config import (
@@ -69,19 +69,23 @@ SETTINGS = (
 # ---------------------------------------------------------------- readers
 
 
-def model_from_env() -> str:
+# Each reader looks in this process's environment, or in `environ` when given one
+# (the live page passes fresh_settings(), so an edited .env shows without a restart).
+
+
+def model_from_env(environ: Mapping[str, str] | None = None) -> str:
     """The Ollama model that draws: GIMP_AGENT_MODEL, default qwen3-vl:8b-instruct."""
-    return text_from_env(MODEL_SETTING) or DEFAULT_MODEL
+    return text_from_env(MODEL_SETTING, environ) or DEFAULT_MODEL
 
 
-def judge_model_from_env() -> str:
+def judge_model_from_env(environ: Mapping[str, str] | None = None) -> str:
     """The Ollama model that judges: GIMP_AGENT_JUDGE_MODEL, default the drawing model."""
-    return text_from_env(JUDGE_MODEL_SETTING) or model_from_env()
+    return text_from_env(JUDGE_MODEL_SETTING, environ) or model_from_env(environ)
 
 
-def ollama_url_from_env() -> str:
+def ollama_url_from_env(environ: Mapping[str, str] | None = None) -> str:
     """Ollama's address: GIMP_AGENT_OLLAMA_URL, default http://localhost:11434."""
-    return (text_from_env(URL_SETTING) or DEFAULT_URL).rstrip("/")
+    return (text_from_env(URL_SETTING, environ) or DEFAULT_URL).rstrip("/")
 
 
 def thinking_from_env() -> bool:
@@ -104,6 +108,20 @@ def server_environment(*, profile: Profile = FULL) -> dict[str, str]:
     remove some of them. experiments/lite_trial.py asks for lite.
     """
     return {**os.environ, ALLOW_PYTHON_SETTING: "1", PROFILE_SETTING: profile}
+
+
+def page_run_environment(log_path: Path) -> dict[str, str]:
+    """The environment for a gimp-agent run the live page starts: a copy of this one.
+
+    Its activity log is the one the page follows, whatever .env says; it prints each
+    line at once, in UTF-8 (Windows would pick its old code page for a file).
+    """
+    return {
+        **os.environ,
+        ACTIVITY_LOG_SETTING: str(log_path),
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
 
 
 # ---------------------------------------------------------------- the .env file
@@ -144,6 +162,26 @@ def load_settings(
     for name in SETTINGS:
         environ.setdefault(name, values[name])  # a terminal value is kept: it wins
     return None
+
+
+class SettingsError(Exception):
+    """The .env file is missing or incomplete; the message says how to fix it."""
+
+
+def fresh_settings(env_file: Path | None = None) -> dict[str, str]:
+    """This environment plus .env's settings, read now, as a copy (nothing is changed).
+
+    For the live page: it reads .env again each time, so an edited file shows at once,
+    and its own environment stays clean for the gimp-agent runs it starts (they read
+    .env themselves, and a value already in their environment would win).
+
+    Raises:
+        SettingsError: No .env, or a setting is missing from it.
+    """
+    environ = dict(os.environ)
+    if problem := load_settings(env_file, environ):
+        raise SettingsError(problem)
+    return environ
 
 
 def settings_problem() -> str | None:

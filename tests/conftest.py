@@ -2,16 +2,18 @@
 
 Fixtures here are handed to any test that names them as a parameter (like constructor
 injection in C#): `bridge`, `client`, `mcp_client`, `call_tool`, `agent_server`,
-`agent_server_with`.
+`agent_server_with`, `env_file`, `quiet_agent_box`.
 """
 
-from collections.abc import AsyncGenerator, AsyncIterator
+import shutil
+import sys
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from helpers import AgentServerWith, ToolCaller, point_server_at
+from helpers import AgentServerWith, ToolCaller, point_server_at, protect_settings
 from mcp import Client
 from mcp.types import CallToolResult
 from mock_bridge import JsonDict, MockBridge, ReplyFunction, standard_reply
@@ -39,6 +41,60 @@ def activity_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Send the server's activity log to a temp file, never the user's real log folder."""
     path = tmp_path / "activity.jsonl"
     monkeypatch.setenv(ACTIVITY_LOG_SETTING, str(path))
+    return path
+
+
+@pytest.fixture
+def quiet_agent_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The live page's gimp-agent box without the real Ollama, GPU or agent.
+
+    Readiness is fixed (one model, set up, fits), and Draw it starts a tiny Python
+    command that prints the request instead of gimp-agent. Streamlit's caches are
+    cleared before and after, so no test sees another's runner or readiness.
+    """
+    import streamlit as st
+
+    import gimp_viewer.agent_runner as agent_runner
+    import gimp_viewer.readiness as readiness
+    from gimp_agent.model_check import ModelMemory
+    from gimp_viewer.gpu import GpuMemory
+
+    ready = readiness.Readiness(
+        models=["qwen3-vl:8b-instruct"],
+        problem=None,
+        memory=[ModelMemory("qwen3-vl:8b-instruct-16k", 8 * readiness.GIB, loaded=False)],
+        gpu=GpuMemory(used=4 * readiness.GIB, total=16 * readiness.GIB),
+    )
+    prints = [sys.executable, "-c", "import sys; print('drew', sys.argv[1])"]
+    real_runner = agent_runner.AgentRunner  # kept: the name is swapped for fake_runner below
+
+    def fake_runner(*, log_path: Path) -> agent_runner.AgentRunner:
+        return real_runner(
+            log_path=log_path, command=lambda request: [*prints, request], folder=tmp_path
+        )
+
+    monkeypatch.setattr(readiness, "check_readiness", lambda: ready)
+    monkeypatch.setattr(agent_runner, "AgentRunner", fake_runner)
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    yield
+    st.cache_data.clear()
+    st.cache_resource.clear()
+
+
+@pytest.fixture
+def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, activity_log: Path) -> Path:
+    """A temporary .env with the defaults, read instead of the real one (never touched).
+
+    Asks for activity_log so the temp log wins over the example's empty log line.
+    """
+    from gimp_agent import settings  # imports without the agent extra
+
+    path = tmp_path / ".env"
+    shutil.copyfile(settings.EXAMPLE_FILE, path)
+    monkeypatch.setattr(settings, "ENV_FILE", path)
+    protect_settings(monkeypatch)
+    monkeypatch.setenv(ACTIVITY_LOG_SETTING, str(activity_log))
     return path
 
 

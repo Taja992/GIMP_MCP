@@ -17,6 +17,7 @@ Rules for a bad value:
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -52,9 +53,12 @@ OFF_WORDS = {"0", "false", "no", "off"}
 logger = logging.getLogger(__name__)
 
 
-def text_from_env(name: str) -> str:
-    """The setting's value with spaces trimmed; "" when unset."""
-    return os.environ.get(name, "").strip()
+def text_from_env(name: str, environ: Mapping[str, str] | None = None) -> str:
+    """The setting's value with spaces trimmed; "" when unset.
+
+    `environ` is where to look; None means this process's environment.
+    """
+    return (os.environ if environ is None else environ).get(name, "").strip()
 
 
 def flag_from_env(name: str, default: bool) -> bool:

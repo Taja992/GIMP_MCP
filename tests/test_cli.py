@@ -1,35 +1,17 @@
 """The gimp-agent command (cli.main), with the model check and setup faked out."""
 
-import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
-from dotenv import dotenv_values
 from fake_results import RUN, a_case
+from helpers import protect_settings
 
 from gimp_agent import cli, settings
 from gimp_agent.eval_report import USE_CASES_FILE
 from gimp_agent.eval_results import write_case, write_run
 from gimp_agent.model_check import JUDGE_NEEDS, NEEDED_CAPABILITIES, ModelCheck
 from gimp_agent.settings import JUDGE_MODEL_SETTING, MODEL_SETTING, THINKING_SETTING
-
-
-def protect_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set every setting through monkeypatch, so values cli.main loads are undone after the test."""
-    for name, value in dotenv_values(settings.EXAMPLE_FILE).items():
-        monkeypatch.setenv(name, value or "")
-
-
-@pytest.fixture
-def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A temporary .env with the defaults, which cli.main reads instead of the real one."""
-    path = tmp_path / ".env"
-    shutil.copyfile(settings.EXAMPLE_FILE, path)
-    monkeypatch.setattr(settings, "ENV_FILE", path)
-    protect_settings(monkeypatch)
-    return path
 
 
 def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):

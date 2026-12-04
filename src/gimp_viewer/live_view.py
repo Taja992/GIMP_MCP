@@ -6,11 +6,19 @@ reads the new log lines and redraws. All decisions are in timeline.py; this file
 only draws.
 """
 
+from pathlib import Path
+
 import streamlit as st
 
+# Modules, not names: the page tests swap in a fake runner and fixed readiness.
+import gimp_viewer.agent_runner as agent_runner
+import gimp_viewer.readiness as readiness
 from gimp_mcp.activity_reader import error_text
 from gimp_mcp.bridge_client import JsonDict
 from gimp_mcp.config import ACTIVITY_LOG_SETTING, log_path_from_env
+from gimp_viewer.agent_runner import AgentRunner, RunBusyError, RunState
+from gimp_viewer.markup import Tone, badge, chip
+from gimp_viewer.readiness import Fit, Readiness, gpu_text, need_text
 from gimp_viewer.timeline import (
     Picture,
     Timeline,
@@ -29,6 +37,80 @@ from gimp_viewer.timeline import (
 REFRESH_SECONDS = 1
 MAX_SHOWN = 150  # newest events in the play-by-play; older ones stay in the log file
 EVERY_PROCESS = "Every process"
+
+BOX_REFRESH_SECONDS = 2  # the run's state and output
+READINESS_SECONDS = 10  # .env, Ollama and the GPU are asked at most this often
+EXAMPLE_REQUEST = "a red circle in the middle of a white 512x512 image"
+FIT_BADGES = {
+    Fit.FITS: badge("fits", Tone.GOOD),
+    Fit.TIGHT: badge("may not fit: part runs on the CPU, slower", Tone.WARNING),
+    Fit.UNKNOWN: "",
+}
+RUN_BADGES = {
+    RunState.RUNNING: badge("running", Tone.NEUTRAL),
+    RunState.PASSED: badge("done: passed", Tone.GOOD),
+    RunState.FAILED: badge("done: not passed or stopped", Tone.BAD),
+}
+
+
+@st.cache_resource
+def shared_runner(log_path: Path) -> AgentRunner:
+    """The page server's one gimp-agent runner, shared by every browser tab."""
+    return agent_runner.AgentRunner(log_path=log_path)
+
+
+@st.cache_data(ttl=READINESS_SECONDS, show_spinner=False)
+def current_readiness() -> Readiness:
+    """Which models, set up or not, and the GPU; asked again after READINESS_SECONDS."""
+    return readiness.check_readiness()
+
+
+def show_readiness(ready: Readiness) -> None:
+    """The models from .env, the GPU memory, and whether they fit."""
+    if ready.models:
+        st.caption(f"Models (from .env): {' · '.join(chip(model) for model in ready.models)}")
+    st.caption(f"{gpu_text(ready.gpu)} · gimp-agent {need_text(ready)} {FIT_BADGES[ready.fit]}")
+    if ready.problem:
+        st.warning(ready.problem)
+
+
+def show_run(runner: AgentRunner) -> None:
+    """The latest run: its state, a Stop button while it runs, and what it printed."""
+    status = runner.status()
+    if status.state is RunState.NONE:
+        return
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown(f"{RUN_BADGES[status.state]} {status.request}")
+        if status.state is RunState.RUNNING:
+            st.button("Stop", icon=":material/stop:", on_click=runner.stop, key="agent-stop")
+    with st.expander("What gimp-agent printed", icon=":material/terminal:", key="agent-output"):
+        st.code(status.output or "(nothing yet)", language=None)
+
+
+@st.fragment(run_every=BOX_REFRESH_SECONDS)
+def agent_box(log_path: Path) -> None:
+    """Type a request and start gimp-agent; its steps then show in the play-by-play."""
+    runner, ready = shared_runner(log_path), current_readiness()
+    with st.container(border=True):
+        st.markdown("**Ask gimp-agent** · draws in GIMP, then judges and fixes its picture")
+        show_readiness(ready)
+        with st.form("agent-request", border=False, enter_to_submit=True):
+            request = st.text_input("What should it draw?", placeholder=EXAMPLE_REQUEST)
+            busy = runner.is_running()
+            draw = st.form_submit_button(
+                "Draw it",
+                icon=":material/brush:",
+                type="primary",
+                disabled=busy or ready.problem is not None,
+            )
+        if draw and request.strip():
+            try:
+                runner.start(request.strip())
+            except RunBusyError as error:
+                st.warning(str(error))
+            else:
+                st.rerun(scope="fragment")  # show it running and grey out Draw it now
+        show_run(runner)
 
 
 def show_picture(timeline: Timeline, picture: Picture | None) -> None:
@@ -160,6 +242,7 @@ def main() -> None:
         st.warning(f"The activity log is off ({ACTIVITY_LOG_SETTING}=off): nothing to show.")
         return
     st.caption(f"Following {path}")
+    agent_box(path)
     if "timeline" not in st.session_state:  # one per browser tab, kept between reruns
         st.session_state.timeline = Timeline(path)
     live(st.session_state.timeline)
