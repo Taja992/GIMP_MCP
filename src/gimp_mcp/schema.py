@@ -30,10 +30,13 @@ def compact_schema(node: object) -> object:
         return node
     kept = {key: value for key, value in node.items() if key != "title"}
     options = kept.get("anyOf")
-    if isinstance(options, list) and len(options) == 2 and NULL in options:
-        [other] = [option for option in options if option != NULL]
-        del kept["anyOf"]
-        kept.update(other)  # e.g. {"type": "integer", "minimum": 1} moves up a level
+    if isinstance(options, list) and NULL in options:
+        others = [option for option in options if option != NULL]
+        if len(others) == 1:
+            del kept["anyOf"]
+            kept.update(others[0])  # e.g. {"type": "integer", "minimum": 1} moves up a level
+        else:
+            kept["anyOf"] = others  # a real choice (int or "center") stays a choice
     if "default" in kept and kept["default"] is None:
         del kept["default"]
     return {key: compact_schema(value) for key, value in kept.items()}

@@ -168,8 +168,32 @@ async def test_add_text_sends_its_defaults_and_shows_the_image(call_tool: ToolCa
 
 
 @pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ({"x": "center", "y": 40}, {"y": 40}),  # "center" isn't sent: the bridge centers it
+        ({"x": None, "y": "center"}, {}),  # a sent null means the same
+        ({"x": 10, "y": 0}, {"x": 10, "y": 0}),  # 0 is a real position
+    ],
+)
+async def test_add_text_takes_center_as_a_position(
+    call_tool: ToolCaller, given: JsonDict, sent: JsonDict
+):
+    _, requests = await call_tool("add_text", {"text": "Hello", **given})
+
+    positions = {key: value for key, value in requests[0]["args"].items() if key in ("x", "y")}
+    assert positions == sent
+
+
+@pytest.mark.parametrize(
     "bad",
-    [{"text": ""}, {"size": 0}, {"color": "black"}, {"align": "justify"}, {"box_width": 0}],
+    [
+        {"text": ""},
+        {"size": 0},
+        {"color": "black"},
+        {"align": "justify"},
+        {"box_width": 0},
+        {"x": "middle"},  # only the word "center"
+    ],
 )
 async def test_add_text_refuses_bad_values_before_gimp(call_tool: ToolCaller, bad: JsonDict):
     result, requests = await call_tool("add_text", {"text": "Hi", **bad})

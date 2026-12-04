@@ -258,6 +258,18 @@ async def draw_gradient(
     return await run_and_show(ctx, "draw_gradient", args)
 
 
+# add_text's x/y may be the word "center". Small models fill in every field they see
+# (the lite trial: "leave x out to center" was ignored, and a computed middle put the
+# text's corner there), so the right choice is a value they can fill in.
+CENTER = "center"
+Center = Literal["center"]
+
+
+def pixels_or_none(value: int | Center | None) -> int | None:
+    """A position in pixels as given, or None (centered) for "center" or left out."""
+    return None if value is None or value == CENTER else value
+
+
 @server.tool()
 async def add_text(
     ctx: Context[AppContext],
@@ -267,8 +279,12 @@ async def add_text(
     font: Annotated[str, Field(min_length=1, description='Font name, e.g. "Serif".')] = (
         "Sans-serif"
     ),
-    x: Annotated[int | None, Field(description="Left edge. Leave out to center.")] = None,
-    y: Annotated[int | None, Field(description="Top edge. Leave out to center.")] = None,
+    x: Annotated[
+        int | Center | None, Field(description='Left edge in pixels, or "center".')
+    ] = CENTER,
+    y: Annotated[
+        int | Center | None, Field(description='Top edge in pixels, or "center".')
+    ] = CENTER,
     align: Annotated[
         Literal["left", "center", "right"], Field(description="Line alignment.")
     ] = "left",
@@ -285,13 +301,15 @@ async def add_text(
 ) -> list[Image | str] | JsonDict:
     """Add text as a new text layer at the top (still editable in GIMP).
 
-    x, y is the text's top-left corner; leave one out to center that way (both
-    out = the middle). box_width + box_height make a box the text wraps in
-    (text past the bottom is cut off). A wrong font lists close names;
-    "Sans-serif", "Serif" and "Monospace" always exist.
+    x, y is the text's top-left corner in pixels. To center the text, use
+    "center" instead of a number (the default): the text's size is only known
+    once it is set, so a computed middle lands too far right. box_width +
+    box_height make a box the text wraps in (text past the bottom is cut off).
+    A wrong font lists close names; "Sans-serif", "Serif" and "Monospace"
+    always exist.
 
     Example (a centered title near the top of a 1024 x 512 banner):
-        add_text(text="Hello", size=96, color="#ffffff", y=40, name="title")
+        add_text(text="Hello", size=96, color="#ffffff", x="center", y=40)
 
     Replies with a small picture and JSON (layer_id, the text's real width and height).
     """
@@ -300,8 +318,8 @@ async def add_text(
         size=size,
         color=color,
         font=font,
-        x=x,
-        y=y,
+        x=pixels_or_none(x),  # "center" = not sent: the bridge centers it (it knows the size)
+        y=pixels_or_none(y),
         align=align,
         box_width=box_width,
         box_height=box_height,

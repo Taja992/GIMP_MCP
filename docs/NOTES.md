@@ -243,7 +243,7 @@ How each feature works, in plain words. One heading per feature.
 ## Adds text
 
 - `add_text` puts text on its own new text layer; you can still edit it in GIMP.
-- Leave out x or y and the text is centered that way.
+- x or y can be the word "center" (the default): small models fill fields rather than leave them out.
 - A box (width and height together) makes long text wrap inside it.
 - An unknown font is refused with a list of close names; "Sans-serif" always works.
 

@@ -4,7 +4,7 @@ Let an LLM drive GIMP 3.2 and review its own work visually: prompt → create in
 
 Focus areas: seamless textures for Blender, editing existing images, logo/brand design. Works with Claude Desktop and with local models (LM Studio / Ollama front ends) that support tool calling and vision.
 
-**Status:** early development. Chat apps get 34 tools: drawing (shapes, curves, gradients, text, vector shapes), layers, selections, colors and filters, seamless textures with PBR map sets, logo export (SVG, size variants, favicon, palettes), checkpoints to go back to, and any other GIMP procedure through search and call. After each change the model sees a picture of the result. The Ollama agent (`gimp-agent`) draws, checks and fixes on its own. Next: guides for the model, a smaller tool set for local models, and more apps (see [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+**Status:** early development. Chat apps get 34 tools: drawing (shapes, curves, gradients, text, vector shapes), layers, selections, colors and filters, seamless textures with PBR map sets, logo export (SVG, size variants, favicon, palettes), checkpoints to go back to, and any other GIMP procedure through search and call. After each change the model sees a picture of the result. A lite profile gives local models with a small context 16 tools and smaller pictures. The Ollama agent (`gimp-agent`) draws, checks and fixes on its own. Ideas for later, such as network apps and guides for the model, are in [docs/PLAN.md](docs/PLAN.md); how it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Install
 
@@ -126,7 +126,29 @@ Every setting must stay in `.env`: if one is missing, gimp-agent stops and names
 
 ### Other apps
 
-Support for Ollama through Open WebUI, and for cloud apps such as ChatGPT, is planned. Those connect over the network rather than starting the server themselves; see [docs/PLAN.md](docs/PLAN.md).
+Apps that connect over the network instead of starting the server themselves, such as Open WebUI or cloud apps like ChatGPT, aren't supported yet; they're on the list of ideas for later in [docs/PLAN.md](docs/PLAN.md).
+
+## Troubleshooting
+
+To see what the model actually did, open a second terminal in this folder and run `uv run python experiments/watch_activity.py`: it shows every tool call, with its error if it failed.
+
+**"GIMP bridge not connected" (`BridgeNotConnectedError`).** The bridge isn't running. In GIMP, choose Filters → Development → MCP → Start Bridge, then ask the model to check the connection again. Only one bridge can use a port at a time, so if two GIMPs are open, use the one that started its bridge first.
+
+**No MCP menu in GIMP.** Check that Edit → Preferences → Folders → Plug-ins lists the `gimp_plugin` folder (not the `gimp_mcp_bridge` folder inside it), then restart GIMP: new plug-ins only show up after a restart. Make sure you're running GIMP 3.2, not an older GIMP 2.10 that may also be installed.
+
+**"The GIMP plug-in is outdated" (or "The MCP server is outdated").** The server and the GIMP plug-in come from different versions of this folder. Get the latest version of the whole folder, restart GIMP, start the bridge again, and restart your app.
+
+**"GIMP did not reply ... within 30 s" (`BridgeTimeoutError`).** Big images and slow filters can take longer than the 30-second default, and a dialog left open in GIMP can block it: close the dialog. Otherwise raise `GIMP_MCP_TIMEOUT` (in Claude Desktop: **GIMP timeout (seconds)**).
+
+**`execute_python` refuses to run (`PythonDisabled`).** Python in GIMP is turned off: see Security below to turn it back on. The other tools still work without it.
+
+**A small local model forgets the request, stops halfway, or repeats itself.** Its context is full: the tool list alone takes about 12,400 tokens in the full profile. Use the lite profile (about 6,200) and give the model a context of 16,000 tokens or more in your app; see "Small local models: the lite profile". For Ollama, `gimp-agent --setup` makes a 16k copy of the model for you.
+
+**The model says everything passes, but the picture is wrong.** Small models (about 8B) write "PASS" without really checking: in our tests they passed text that wasn't centered and eyes drawn on a mouth, even with the positions given to them in numbers. Look at the result in GIMP yourself, use a bigger model, or use `gimp-agent`, which makes the model check every round with its own judging step.
+
+**A `WrongImage` error.** The model gave a layer from another open image than the one it's working on. That's a safety check, not a bug: nothing was changed, and the error tells the model the right layer ids, so it usually fixes itself on the next call. If you switched images yourself, tell the model which image to work on.
+
+**No picture after a change (`"no_preview"`).** There was nothing to show: no image open, or every layer hidden. The change itself still happened.
 
 ## Security
 

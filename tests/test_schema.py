@@ -6,7 +6,7 @@ import pytest
 from helpers import ToolCaller
 from mcp import Client
 
-from gimp_mcp.schema import compact_schema
+from gimp_mcp.schema import NULL, compact_schema
 
 pytestmark = pytest.mark.anyio
 
@@ -40,6 +40,15 @@ def test_real_defaults_and_real_choices_stay():
             "stroke_width": {"default": 2, "type": "integer"},  # a default the model needs
             "filter": {"anyOf": [{"enum": ["blur"]}, {"enum": ["plasma"]}]},  # no null in it
         },
+    }
+
+
+def test_a_choice_with_null_keeps_the_choice_without_null():
+    # add_text's x: a number, the word "center", or left out.
+    x = {"anyOf": [{"type": "integer"}, {"const": "center", "type": "string"}, NULL]}
+
+    assert compact_schema(x) == {
+        "anyOf": [{"type": "integer"}, {"const": "center", "type": "string"}]
     }
 
 

@@ -143,7 +143,9 @@ Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/elli
 
 **Step 60 part 2 (finding 2) done (2026-12-04):** trial run 1 (after the guard): the model writes the checklist ("PASS: ...") but passes wrong pictures; photo now right in lite. So `run_and_show(placed=True)` (draw_shape, add_text) → `reply_with_picture(placed_box=...)` → `guidance.placement_text(box, width, height)`: where the part landed + the canvas center, before the checklist (`auto_preview_text(..., placed=)`); bridge `add_text` replies `"box"` (same key as draw_shape; still protocol 25). Run 2: still 0 second rounds (text at x=0 called "centered"). Owner: keep the numbers, close it; small models need gimp-agent's loop. Full profile failures = 16k context full. 588 tests.
 
-**Next:** finding 3 (add_text centering: the model passes x/y instead of leaving them out) and 4, then README. Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
+**Step 61 done (2026-12-04), Phase 5 done:** `add_text` x/y take `int | "center" | None` (default `CENTER`; `tools/draw.py` `pixels_or_none` turns "center"/None into "not sent", the bridge centers as before; no protocol change). `schema.compact_schema` drops the null option from any `anyOf` (a real choice stays a choice). Finding 4 closed (same cause as 2). README: Troubleshooting section (real error texts; activity viewer first), status and "Other apps" lines updated. Logo/photo checks moved to Later (owner). No GPU run for "center" (owner). 593 tests.
+
+**Next:** Phase 5 is the last phase in PLAN; what's left is Later / ideas plus the loose ends: gimp-agent drawer getting the newer tools (and `x="center"` in its instructions if wanted), gimp-agent speed on a free GPU, gemma3:12b removal, a trial run to see whether models use `x="center"`. Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
 
 ## Links
 
