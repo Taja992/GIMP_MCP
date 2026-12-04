@@ -27,7 +27,10 @@ from gimp_agent.settings import (
 )
 from gimp_mcp.config import (
     ALLOW_PYTHON_SETTING,
+    FULL,
+    LITE,
     PORT_SETTING,
+    PROFILE_SETTING,
     log_path_from_env,
     max_rounds_from_env,
     port_from_env,
@@ -37,8 +40,8 @@ from gimp_mcp.config import (
 
 ROOT = Path(__file__).parent.parent
 SETTING_NAME = re.compile(r"GIMP_(?:AGENT|MCP)_[A-Z_]+")
-# The agent sets this one itself: it always draws with execute_python.
-NOT_IN_ENV_FILE = {ALLOW_PYTHON_SETTING}
+# The agent sets these itself: it always draws with execute_python, on the full profile.
+NOT_IN_ENV_FILE = {ALLOW_PYTHON_SETTING, PROFILE_SETTING}
 
 
 def example_values() -> dict[str, str | None]:
@@ -68,7 +71,7 @@ def test_example_values_are_the_code_defaults(monkeypatch: pytest.MonkeyPatch):
             max_rounds_from_env(),
             port_from_env(),
             timeout_from_env(),
-            preview_size_from_env(),
+            preview_size_from_env(FULL),  # the agent's server is always full
             log_path_from_env(),
         )
 
@@ -128,11 +131,13 @@ def test_settings_problem_names_the_bad_setting(monkeypatch: pytest.MonkeyPatch)
     assert THINKING_SETTING in (settings_problem() or "")
 
 
-def test_agents_server_always_gets_python(monkeypatch: pytest.MonkeyPatch):
+def test_agents_server_always_gets_python_and_every_tool(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(ALLOW_PYTHON_SETTING, "0")
+    monkeypatch.setenv(PROFILE_SETTING, LITE)
     monkeypatch.setenv(PORT_SETTING, "10009")
     env = server_environment()
     assert env[ALLOW_PYTHON_SETTING] == "1"  # the agent draws with execute_python
+    assert env[PROFILE_SETTING] == FULL  # lite would remove tools the drawer uses
     assert env[PORT_SETTING] == "10009"  # the rest is passed on as it is
 
 

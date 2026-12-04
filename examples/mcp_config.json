@@ -8,7 +8,8 @@
         "GIMP_MCP_PORT": "10008",
         "GIMP_MCP_MAX_ROUNDS": "3",
         "GIMP_MCP_TIMEOUT": "30",
-        "GIMP_MCP_PREVIEW_SIZE": "768"
+        "GIMP_MCP_PROFILE": "full",
+        "GIMP_MCP_PREVIEW_SIZE": ""
       }
     }
   }

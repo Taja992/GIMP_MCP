@@ -7,8 +7,9 @@ never reads a .env file (only gimp-agent does, see gimp_agent/settings.py).
 
 Rules for a bad value:
 - empty or unset: the default, always.
-- the port or an on/off switch: stop with a clear error. A quiet fallback could reach the
-  wrong GIMP, or leave Python on after a typo like "flase".
+- the port, an on/off switch or the profile: stop with a clear error. A quiet fallback
+  could reach the wrong GIMP, leave Python on after a typo like "flase", or hand a small
+  model every tool after a typo like "lte".
 - a number (rounds, preview size, timeout): a warning and the default. A wrong number is
   harmless, and a server that won't start just looks broken in some apps.
 """
@@ -17,6 +18,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Literal, get_args
 
 PORT_SETTING = "GIMP_MCP_PORT"
 DEFAULT_PORT = 10008  # the plug-in listens here too (it has no setting)
@@ -29,8 +31,15 @@ ROUNDS_SETTING = "GIMP_MCP_MAX_ROUNDS"
 DEFAULT_ROUNDS = 3  # each round adds a preview image to the chat; small contexts fill fast
 ROUNDS_LIMIT = 10  # the most rounds the setting allows
 
+PROFILE_SETTING = "GIMP_MCP_PROFILE"
+Profile = Literal["full", "lite"]  # which tools the server offers (profiles.py)
+FULL: Profile = "full"  # every tool: the default
+LITE: Profile = "lite"  # fewer tools and smaller pictures, for local models with small contexts
+PROFILES: tuple[Profile, ...] = get_args(Profile)
+
 PREVIEW_SIZE_SETTING = "GIMP_MCP_PREVIEW_SIZE"
 DEFAULT_PREVIEW_SIZE = 768  # px, get_preview's default; local vision models pay by image size
+LITE_PREVIEW_SIZE = 512  # px, the lite profile's default: about half the tokens of 768
 PREVIEW_SIZE_LIMITS = (128, 2048)
 
 TIMEOUT_SETTING = "GIMP_MCP_TIMEOUT"
@@ -136,9 +145,31 @@ def max_rounds_from_env() -> int:
     return whole_number_from_env(ROUNDS_SETTING, DEFAULT_ROUNDS, 1, ROUNDS_LIMIT)
 
 
-def preview_size_from_env() -> int:
-    """GIMP_MCP_PREVIEW_SIZE: get_preview's default longest side in px, default 768."""
-    return whole_number_from_env(PREVIEW_SIZE_SETTING, DEFAULT_PREVIEW_SIZE, *PREVIEW_SIZE_LIMITS)
+def profile_from_env() -> Profile:
+    """GIMP_MCP_PROFILE: "full" (every tool, the default when empty) or "lite" (any case).
+
+    Raises:
+        ValueError: Any other word.
+    """
+    value = text_from_env(PROFILE_SETTING).lower()
+    if not value:
+        return FULL
+    for profile in PROFILES:  # a loop, not `in`: Pyright then knows it's a Profile
+        if value == profile:
+            return profile
+    raise ValueError(
+        f"{PROFILE_SETTING}={value!r} is not a profile. Use {' or '.join(PROFILES)}, "
+        f"or leave it empty for the default ({FULL})."
+    )
+
+
+def preview_size_from_env(profile: Profile) -> int:
+    """GIMP_MCP_PREVIEW_SIZE: get_preview's default longest side in px.
+
+    Empty: 768, or 512 in the lite profile. A value set here wins in either profile.
+    """
+    default = LITE_PREVIEW_SIZE if profile == LITE else DEFAULT_PREVIEW_SIZE
+    return whole_number_from_env(PREVIEW_SIZE_SETTING, default, *PREVIEW_SIZE_LIMITS)
 
 
 def timeout_from_env() -> int:

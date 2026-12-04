@@ -14,9 +14,13 @@ from gimp_mcp.config import (
     DEFAULT_PREVIEW_SIZE,
     DEFAULT_ROUNDS,
     DEFAULT_TIMEOUT,
+    FULL,
+    LITE,
+    LITE_PREVIEW_SIZE,
     PORT_SETTING,
     PREVIEW_SIZE_LIMITS,
     PREVIEW_SIZE_SETTING,
+    PROFILE_SETTING,
     ROUNDS_LIMIT,
     ROUNDS_SETTING,
     TIMEOUT_LIMITS,
@@ -28,6 +32,7 @@ from gimp_mcp.config import (
     max_rounds_from_env,
     port_from_env,
     preview_size_from_env,
+    profile_from_env,
     timeout_from_env,
 )
 
@@ -195,6 +200,26 @@ def test_bad_port_stops_with_a_clear_error(monkeypatch: pytest.MonkeyPatch, valu
         port_from_env()
 
 
+# --- GIMP_MCP_PROFILE ---
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, FULL), ("", FULL), ("full", FULL), (" Lite ", LITE), ("LITE", LITE)],
+)
+def test_profile_setting(monkeypatch: pytest.MonkeyPatch, value: str | None, expected: str):
+    set_or_clear(monkeypatch, PROFILE_SETTING, value)
+    assert profile_from_env() == expected
+
+
+@pytest.mark.parametrize("value", ["lte", "small", "1"])
+def test_unknown_profile_stops_with_a_clear_error(monkeypatch: pytest.MonkeyPatch, value: str):
+    # A quiet fallback to full would hand a small model every tool after a typo.
+    monkeypatch.setenv(PROFILE_SETTING, value)
+    with pytest.raises(ValueError, match=PROFILE_SETTING):
+        profile_from_env()
+
+
 # --- GIMP_MCP_ACTIVITY_LOG ---
 
 
@@ -249,8 +274,13 @@ def test_empty_rounds_setting_means_default_without_warning(
 
 # --- GIMP_MCP_PREVIEW_SIZE and GIMP_MCP_TIMEOUT (same rules as the rounds) ---
 
+
+def full_preview_size() -> int:
+    return preview_size_from_env(FULL)
+
+
 NUMBER_SETTINGS = [
-    (PREVIEW_SIZE_SETTING, preview_size_from_env, DEFAULT_PREVIEW_SIZE, PREVIEW_SIZE_LIMITS),
+    (PREVIEW_SIZE_SETTING, full_preview_size, DEFAULT_PREVIEW_SIZE, PREVIEW_SIZE_LIMITS),
     (TIMEOUT_SETTING, timeout_from_env, DEFAULT_TIMEOUT, TIMEOUT_LIMITS),
 ]
 
@@ -281,3 +311,10 @@ def test_bad_number_settings_fall_back_with_a_warning(
 
 def test_defaults_match_the_sizes_before_the_settings():
     assert (DEFAULT_PREVIEW_SIZE, DEFAULT_TIMEOUT) == (768, 30)
+
+
+def test_lite_previews_are_smaller_unless_the_size_is_set(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(PREVIEW_SIZE_SETTING, raising=False)
+    assert preview_size_from_env(LITE) == LITE_PREVIEW_SIZE == 512  # owner's choice
+    monkeypatch.setenv(PREVIEW_SIZE_SETTING, "900")
+    assert preview_size_from_env(LITE) == 900  # a size set by the user wins

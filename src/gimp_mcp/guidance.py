@@ -5,10 +5,12 @@ to the app when it connects (some apps put it in the model's background rules);
 checklist_text() rides along with every get_preview reply, and auto_preview_text()
 with the picture every changing tool sends back (every app shows tool replies).
 gimp-agent reuses CHECKS and the same round setting (config.max_rounds_from_env()),
-so both ways of looping check the same things. Plain text only: no settings, no MCP.
-texture_check_text() adds the texture tools' own check (seams, size) to their "next".
+so both ways of looping check the same things. Plain text only: no settings, no MCP
+(the profile arrives as an argument). texture_check_text() adds the texture tools' own
+check (seams, size) to their "next".
 """
 
+from gimp_mcp.config import LITE, Profile
 from gimp_mcp.geometry import is_power_of_two, nearest_power_of_two
 
 # What a finished picture must pass: (name, what it means). Data, not prose, so the
@@ -92,13 +94,8 @@ def map_set_text(layer_ids: dict[str, int]) -> str:
     )
 
 
-def instructions_text(max_rounds: int) -> str:
-    """The server instructions sent when an app connects."""
-    return f"""\
-Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.
-
-Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
-1. Call get_image_state to see the open images and layer ids.
+# Step 2 of the server instructions, per profile: the tools to make a change with.
+FULL_STEP_2 = """\
 2. Make the change: create_canvas or open_image to start; draw_shape for rectangles, \
 ellipses, lines, polygons and smooth curves through points (vector=true keeps logo \
 shapes sharp at any size), add_text for text (each on \
@@ -117,7 +114,32 @@ and call_procedure for any other GIMP function; \
 execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \
 image.undo_group_end(), then call Gimp.displays_flush(). Before a risky change call \
-checkpoint; restore goes back to it.
+checkpoint; restore goes back to it."""
+
+LITE_STEP_2 = """\
+2. Make the change: create_canvas or open_image to start; draw_shape for rectangles, \
+ellipses, lines, polygons and smooth curves through points, add_text for text (each on \
+its own new layer, so one part can be fixed alone); select_region to pick an area, then \
+fill to paint it; update_layer (name, opacity, visibility, blend mode, place, stack \
+order) and delete_layer for layers; transform_layer to scale, rotate, flip or crop a \
+layer; adjust_colors for brightness, contrast, hue, levels, curves and more; \
+export_image when the user asks to save. Colors are hex only, like "#ff8800". Before a \
+risky change call checkpoint; restore goes back to it."""
+
+
+def instructions_text(max_rounds: int, profile: Profile) -> str:
+    """The server instructions sent when an app connects.
+
+    Step 2 names exactly the tools `profile` offers (a guard test checks both versions
+    against the tools): a model told about a missing tool tries to call it.
+    """
+    make_the_change = LITE_STEP_2 if profile == LITE else FULL_STEP_2
+    return f"""\
+Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.
+
+Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
+1. Call get_image_state to see the open images and layer ids.
+{make_the_change}
 3. Look at the picture a changing tool sends back. For a bigger view or another \
 image, call get_preview; judge the looks without the grid, and use grid=True only to \
 check or fix positions (its numbers are image pixels). layer_id shows one layer alone, \

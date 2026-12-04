@@ -55,8 +55,9 @@ The `"env"` part of that config holds the settings:
 - **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default (also when left empty). Leave it alone for now: the GIMP side always uses 10008. A value that isn't a port stops the server with an error.
 - **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
 - **GIMP_MCP_TIMEOUT**: seconds to wait for GIMP to answer, `30` by default (5 to 600). Raise it if big images or slow filters time out. In Claude Desktop: **GIMP timeout (seconds)**.
-- **GIMP_MCP_PREVIEW_SIZE**: the longest side of the pictures the model gets, `768` pixels by default (128 to 2048); the picture after each change is two thirds of it (512). Smaller pictures cost a local model fewer tokens; the model can still ask for a bigger one. In Claude Desktop: **Preview size (pixels)**.
-- A bad number in the last three settings is ignored: the server uses the default and writes a warning to the app's log.
+- **GIMP_MCP_PROFILE**: `full` (every tool, the default, also when left empty) or `lite`, for local models with a small context. Lite offers 16 tools for drawing, text, simple photo edits and checkpoints. That halves what the tool list costs in every request (about 8,000 tokens instead of 16,000), and Lite's pictures are smaller (512 pixels). Any other word stops the server with an error. Not offered in Claude Desktop, which runs big models.
+- **GIMP_MCP_PREVIEW_SIZE**: the longest side of the pictures the model gets (128 to 2048). Empty means `768` pixels, or `512` in the lite profile; a number set here wins in either profile. The picture after each change is two thirds of it. Smaller pictures cost a local model fewer tokens; the model can still ask for a bigger one. In Claude Desktop: **Preview size (pixels)**.
+- A bad number in the rounds, timeout or preview size setting is ignored: the server uses the default and writes a warning to the app's log.
 - **GIMP_MCP_ACTIVITY_LOG**: where every tool call is written as one line, so you can follow along; empty means `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`, `off` turns it off. Watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
 
 ### Ollama (gimp-agent)
@@ -101,7 +102,7 @@ Settings live in the `.env` file in the repo folder. `--setup` makes it the firs
 - **GIMP_AGENT_OLLAMA_URL**: where Ollama runs, `http://localhost:11434` by default.
 - **GIMP_AGENT_THINKING**: `1` lets the models think before drawing and judging (on/off words as for `GIMP_MCP_ALLOW_PYTHON`; a typo stops gimp-agent with a `Problem:` line). `0` by default: much slower, and it made no difference in our tests. Only for models that can switch thinking on and off.
 - **GIMP_MCP_MAX_ROUNDS**: the round limit, `3` by default (1 to 10).
-- **GIMP_MCP_PORT**, **GIMP_MCP_TIMEOUT**, **GIMP_MCP_PREVIEW_SIZE**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above.
+- **GIMP_MCP_PORT**, **GIMP_MCP_TIMEOUT**, **GIMP_MCP_PREVIEW_SIZE**, **GIMP_MCP_ACTIVITY_LOG**: passed on to the server the agent starts, as described above. That server always runs the full profile with Python allowed, because the agent chooses its own tools.
 
 Every setting must stay in `.env`: if one is missing, gimp-agent stops and names it. A setting set in the terminal wins over `.env` for that run, which is handy for a quick try, e.g. in Git Bash `GIMP_AGENT_JUDGE_MODEL=gemma3:12b uv run --extra agent gimp-agent --check`, or in PowerShell `$env:GIMP_AGENT_JUDGE_MODEL = "gemma3:12b"` first (until you close the window). `.env` is only for gimp-agent: chat apps keep using their own config.
 

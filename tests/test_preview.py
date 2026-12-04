@@ -18,8 +18,9 @@ from mock_bridge import (
 )
 from PIL import Image
 
+from gimp_mcp import app
 from gimp_mcp.app import MAX_ROUNDS
-from gimp_mcp.config import DEFAULT_PREVIEW_SIZE, PREVIEW_SIZE_SETTING
+from gimp_mcp.config import DEFAULT_PREVIEW_SIZE, LITE, LITE_PREVIEW_SIZE, PREVIEW_SIZE_SETTING
 from gimp_mcp.guidance import checklist_text
 from gimp_mcp.imaging import (
     CHECKER_DARK,
@@ -347,6 +348,18 @@ async def test_max_size_still_beats_the_setting(
     )
 
     assert json_text_of(result)["result"]["preview_width"] == 1000
+
+
+async def test_the_lite_profile_makes_smaller_previews(
+    call_tool: ToolCaller, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv(PREVIEW_SIZE_SETTING, raising=False)
+    monkeypatch.setattr(app, "PROFILE", LITE)  # what GIMP_MCP_PROFILE=lite sets at startup
+    big = (2000, 1000)
+
+    result, _ = await call_tool("get_preview", {}, reply=exporting(write_temp_png(big), big))
+
+    assert json_text_of(result)["result"]["preview_width"] == LITE_PREVIEW_SIZE
 
 
 def test_automatic_pictures_are_two_thirds_of_the_preview_size():

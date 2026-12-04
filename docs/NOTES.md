@@ -13,6 +13,7 @@ How each feature works, in plain words. One heading per feature.
 - [Server talks to the bridge](#server-talks-to-the-bridge)
 - [MCP server](#mcp-server)
 - [Connect an LLM app](#connect-an-llm-app)
+- [Lite profile (small models)](#lite-profile-small-models)
 - [Version check](#version-check)
 - [Takes a preview](#takes-a-preview)
 - [Describes an image](#describes-an-image)
@@ -120,7 +121,7 @@ How each feature works, in plain words. One heading per feature.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
 - Every reply holds `{"ok": ...}` JSON (as text next to a picture); errors always carry a type, message and hint.
-- Settings are environment variables, all read in `config.py`; a typo in the port or an on/off word stops the server.
+- Settings are environment variables, all read in `config.py`; a typo in the port, an on/off word or the profile stops the server.
 - `GIMP_MCP_TIMEOUT` (30 s) and `GIMP_MCP_PREVIEW_SIZE` (768 px): a bad number just warns and uses the default.
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
 
@@ -133,6 +134,16 @@ How each feature works, in plain words. One heading per feature.
 - Either way, the app starts our server itself with `uv run gimp-mcp` in the repo folder.
 - Settings are environment variables set by the app; the server never reads `.env` (only gimp-agent does).
 - Network apps (Open WebUI, ChatGPT) need an HTTP option, planned for later.
+
+## Lite profile (small models)
+
+- The app sends every tool's description with each request: 34 tools cost about 16,000 tokens.
+- `GIMP_MCP_PROFILE=lite` keeps 16 tools (draw, text, simple photo edits, checkpoints): about 8,900 tokens.
+- Every tool registers as usual; `main()` removes the ones lite leaves out before any app connects.
+- The instructions name only the tools the profile has; a guard test checks both versions.
+- Lite pictures default to 512 px; a `GIMP_MCP_PREVIEW_SIZE` you set still wins.
+- Full is the default; a typo like `lte` stops the server. gimp-agent's server is always full.
+- MCP Inspector imports the server without `main()`, so it always shows the full profile.
 
 ## Version check
 
@@ -148,7 +159,7 @@ How each feature works, in plain words. One heading per feature.
 - Bridge command `export_preview` saves a copy to a temporary PNG; the real image and undo history never change.
 - Visible layers are merged and grown back to full canvas size, so pixels match image coordinates.
 - No `image_id` means the newest open image; a wrong id gets a hint listing open ids.
-- The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default `GIMP_MCP_PREVIEW_SIZE`, 768).
+- The server opens the PNG with Pillow, deletes the temp file, and shrinks it to `max_size` (default `GIMP_MCP_PREVIEW_SIZE`: 768, or 512 in lite).
 - Transparent areas get a grey checkerboard, because many vision models show transparency as black.
 - The model gets the picture plus info text; `scale` turns preview positions into real image positions.
 - `grid=True` adds magenta lines numbered in real image pixels, so positions are read off directly.

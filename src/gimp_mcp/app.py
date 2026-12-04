@@ -27,6 +27,7 @@ from gimp_mcp.config import (
     max_rounds_from_env,
     port_from_env,
     preview_size_from_env,
+    profile_from_env,
     timeout_from_env,
 )
 from gimp_mcp.guidance import instructions_text
@@ -48,6 +49,9 @@ LayerName = Annotated[
 
 # Read once at startup: the server instructions are fixed when `server` is created below.
 MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py
+# Which tools the server offers (profiles.py; server.main() removes the others). A bad
+# word stops the server here, before any client connects.
+PROFILE = profile_from_env()  # GIMP_MCP_PROFILE
 
 
 @dataclass
@@ -66,7 +70,8 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
 
     Settings come from config.py: the port, timeout, allow-python, preview size and the
     activity log are read here, each time a client connects (tests rely on that); the
-    round count is read once at import into MAX_ROUNDS, because the instructions need it.
+    round count and the profile are read once at import into MAX_ROUNDS and PROFILE,
+    because the instructions need them.
     """
     # Settings first: a bad value stops the server before it opens the log file.
     port, allow_python = port_from_env(), allow_python_from_env()
@@ -76,7 +81,7 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
         yield AppContext(
             bridge=BridgeClient(port=port, timeout=timeout_from_env()),
             allow_python=allow_python,
-            preview_size=preview_size_from_env(),
+            preview_size=preview_size_from_env(PROFILE),  # lite: smaller by default
             activity=activity,
         )
     finally:  # server shutting down: close the log file
@@ -86,7 +91,7 @@ async def lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
 
 server = MCPServer(
     "GIMP",
-    instructions=instructions_text(MAX_ROUNDS),  # the change-look-fix routine (guidance.py)
+    instructions=instructions_text(MAX_ROUNDS, PROFILE),  # change-look-fix (guidance.py)
     lifespan=lifespan,
     middleware=[log_tool_calls],  # every request passes through these first (activity.py)
 )

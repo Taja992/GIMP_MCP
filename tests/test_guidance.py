@@ -4,7 +4,8 @@ import pytest
 from helpers import SNAKE_CASE_WORD
 from mcp import Client
 
-from gimp_mcp.app import MAX_ROUNDS
+from gimp_mcp.app import MAX_ROUNDS, PROFILE
+from gimp_mcp.config import FULL, LITE
 from gimp_mcp.guidance import (
     CHECKS,
     auto_preview_text,
@@ -13,23 +14,26 @@ from gimp_mcp.guidance import (
     map_set_text,
     texture_check_text,
 )
+from gimp_mcp.profiles import LITE_TOOLS
 
 pytestmark = pytest.mark.anyio
 
 # --- the texts (the GIMP_MCP_MAX_ROUNDS setting itself: test_config.py) ---
 
 
-@pytest.mark.parametrize("text_for", [checklist_text, instructions_text])
-def test_texts_name_every_check_and_the_round_limit(text_for):
-    text = text_for(7)
-
+@pytest.mark.parametrize(
+    "text",
+    [checklist_text(7), instructions_text(7, FULL), instructions_text(7, LITE)],
+    ids=["checklist", "full instructions", "lite instructions"],
+)
+def test_texts_name_every_check_and_the_round_limit(text: str):
     assert "round 7" in text
     for name, meaning in CHECKS:
         assert f"{name} ({meaning})" in text
 
 
 async def test_server_sends_the_routine_as_instructions(mcp_client: Client):
-    assert mcp_client.instructions == instructions_text(MAX_ROUNDS)
+    assert mcp_client.instructions == instructions_text(MAX_ROUNDS, PROFILE)
 
 
 async def test_no_menu_prompts_are_needed(mcp_client: Client):
@@ -48,7 +52,7 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
     for tool in tools:
         known.update(tool.input_schema.get("properties", {}))
 
-    texts = [instructions_text(3), checklist_text(3)]
+    texts = [instructions_text(3, FULL), instructions_text(3, LITE), checklist_text(3)]
     texts += [auto_preview_text(1, 3, newest=newest) for newest in (True, False)]
     texts.append(texture_check_text(600, 300))  # with the size suggestion
     texts.append(map_set_text({"albedo": 1, "height": 2, "normal": 3, "roughness": 4}))
@@ -68,7 +72,17 @@ async def test_instructions_name_every_tool(mcp_client: Client):
     # that shows only them) wouldn't know those tools exist.
     tools = [tool.name for tool in (await mcp_client.list_tools()).tools]
 
-    assert tools_not_named(instructions_text(3), tools) == []
+    assert tools_not_named(instructions_text(3, FULL), tools) == []
+
+
+async def test_lite_instructions_name_exactly_the_lite_tools(mcp_client: Client):
+    # A model told about a tool the lite profile removed would try to call it.
+    tools = [tool.name for tool in (await mcp_client.list_tools()).tools]
+    lite_text = instructions_text(3, LITE)
+    removed = [tool for tool in tools if tool not in LITE_TOOLS]
+
+    assert tools_not_named(lite_text, sorted(LITE_TOOLS)) == []
+    assert tools_not_named(lite_text, removed) == removed  # none of them is named
 
 
 def test_tool_naming_guard_fires():

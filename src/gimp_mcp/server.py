@@ -5,7 +5,10 @@ live in gimp_mcp/tools/<area>.py; the shared parts (the `server` object, call_br
 in gimp_mcp/app.py. Each tool forwards its work to GIMP through the bridge.
 """
 
-from gimp_mcp.app import server
+import anyio
+
+from gimp_mcp.app import PROFILE, server
+from gimp_mcp.profiles import tools_to_remove
 from gimp_mcp.tools import (
     adjust,
     checkpoints,
@@ -37,8 +40,20 @@ TOOL_MODULES = (
 )
 
 
+def apply_profile() -> None:
+    """Remove the tools the profile (GIMP_MCP_PROFILE) leaves out; full keeps them all."""
+    registered = [tool.name for tool in anyio.run(server.list_tools)]
+    for name in tools_to_remove(PROFILE, registered):
+        server.remove_tool(name)
+
+
 def main() -> None:
-    """Run the server over stdio (what `uv run gimp-mcp` starts)."""
+    """Run the server over stdio (what `uv run gimp-mcp` starts).
+
+    The profile is applied here, not at import: tests import `server` and test every
+    tool, and tests/test_profiles.py starts this as a child process to test lite.
+    """
+    apply_profile()
     server.run("stdio")
 
 

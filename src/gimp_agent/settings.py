@@ -27,8 +27,10 @@ from pathlib import Path
 from gimp_mcp.config import (
     ACTIVITY_LOG_SETTING,
     ALLOW_PYTHON_SETTING,
+    FULL,
     PORT_SETTING,
     PREVIEW_SIZE_SETTING,
+    PROFILE_SETTING,
     ROUNDS_SETTING,
     TIMEOUT_SETTING,
     flag_from_env,
@@ -96,9 +98,11 @@ def server_environment() -> dict[str, str]:
     """The environment for the MCP server gimp-agent starts: a copy of this one.
 
     The copy carries the GIMP_MCP_* settings across. Python in GIMP is always allowed:
-    the agent draws with execute_python, so "off" would only break it.
+    the agent draws with execute_python, so "off" would only break it. The profile is
+    always full: the agent picks its own tools (draw.DRAW_TOOLS), and lite would remove
+    some of them.
     """
-    return {**os.environ, ALLOW_PYTHON_SETTING: "1"}
+    return {**os.environ, ALLOW_PYTHON_SETTING: "1", PROFILE_SETTING: FULL}
 
 
 # ---------------------------------------------------------------- the .env file
