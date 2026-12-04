@@ -1,18 +1,12 @@
 # GIMP MCP
 
-Let an LLM drive GIMP 3.2 and check its own work: it makes a change, looks at a picture of the result, fixes what's wrong, and repeats.
-
-Made for seamless textures for Blender, editing existing images, and logo/brand design. Works with local vision models that can call tools (Ollama, LM Studio) and with Claude Desktop.
-
-**Status:** early development. What it can do:
+A MCP to get LLMs to help you with GIMP projects.
 
 - **34 tools:** shapes, curves, gradients, text and vector shapes; layers, selections, colors and filters; seamless textures with PBR map sets; logo export (SVG, size variants, favicon, palettes); checkpoints to go back to; and any other GIMP procedure through search and call.
 - **A picture after every change**, so the model sees what it did.
 - **A lite profile** for small local models: 16 tools and smaller pictures.
 - **gimp-agent**, an Ollama program that draws, judges and fixes on its own.
 - **A live web page** that shows every step as it happens.
-
-How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Plans and ideas: [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -75,8 +69,14 @@ flowchart LR
 
 `gimp-agent` uses an Ollama model to draw in GIMP, then has it look at the result and fix what's wrong, round after round. You need **[Ollama](https://ollama.com/download)** running and a model that can see pictures and call tools. The default is `qwen3-vl:8b-instruct` (about 6 GB), and setup downloads it for you.
 
+> [!IMPORTANT]
+> **`--setup` downloads an AI model to your PC** (about 6 GB for the default). Want a different model? Choose it **before** running setup: copy `.env.example` to `.env` and change `GIMP_AGENT_MODEL` (see [Settings](#settings)). Setup keeps an existing `.env` and downloads the model named there.
+
 ```
-uv run --extra agent gimp-agent --setup     # once, and after changing the model
+-----------------------------------------------------------------------
+uv run --extra agent gimp-agent --setup     
+# ^^^^ DOWNLOADS the model (~6 GB); pick the model first or it will download qwen3-vl:8b-instruct by default
+----------------------------------------
 uv run --extra agent gimp-agent --check     # is everything ready?
 uv run --extra agent gimp-agent "a red circle in the middle of a white 512x512 image"
 ```
@@ -109,7 +109,7 @@ These steps are checked to start the server, but haven't yet been tried end to e
 If the app can't find `uv`, put the full path to `uv.exe` instead of `"uv"` (find it with `where uv`).
 
 <details>
-<summary><b>Small local models: the lite profile</b></summary>
+<summary><b>Small local models: the lite profile</b> (for chat apps like LM Studio, not gimp-agent)</summary>
 
 Every tool's description is sent with each request, and a local model's context is small. Lite cuts the tool list from about 12,400 to 6,200 tokens and uses 512-pixel pictures. In your config's `"env"` part:
 
@@ -134,13 +134,15 @@ Apps that connect over the network (Open WebUI, ChatGPT and other cloud apps) ar
 uv run --extra viewer gimp-viewer
 ```
 
-This opens a page in your browser (only reachable from this computer). It has two tabs:
+This opens a page in your browser. It has two tabs:
 
 - **Live:** every tool call as it happens, each with its arguments, error and picture; gimp-agent's rounds with PASS/FAIL; the latest picture; and which tools were used.
   - **Draw it:** type a request and press Draw it to run gimp-agent from the page. Above the field, the page shows the models from `.env`, how much GPU memory is in use (any card brand), and roughly how much the run needs.
 - **Eval runs:** saved evaluation results (below).
 
-Dark and light themes are under ⋮ → Settings. In a terminal instead: `uv run python experiments/watch_activity.py`.
+Dark and light themes are under ⋮ → Settings. 
+
+In a terminal instead: `uv run python experiments/watch_activity.py`.
 
 ## Evaluation
 
@@ -149,15 +151,24 @@ uv run --extra agent gimp-agent --eval                    # all 12 cases
 uv run --extra agent gimp-agent --eval --case circle,crop  # only some
 ```
 
-Runs fixed requests through gimp-agent: circle, two_shapes, smiley, house, banner, logo, sky, halves, photo_edit, crop, missing_file and signature_layer. Then plain code (no model) measures the final pictures, and the report compares those checks with the model's own verdict: was the judge right, too kind or too strict?
+Runs fixed requests through gimp-agent: circle, two_shapes, smiley, house, banner, logo, sky, halves, photo_edit, crop, missing_file and signature_layer. 
+
+Then plain code (no model) measures the final pictures, and the report compares those checks with the model's own verdict: was the judge right, too kind or too strict?
 
 - **What it needs:** the GIMP bridge and Ollama, like a normal run. All 12 cases keep your GPU busy for a long time.
 - **Results:** each run goes to `eval_results/<date_time>/` (pictures, the scores, `use_cases.md`), and the live page's Eval runs tab shows them.
-- **`use_cases.md` again:** `gimp-agent --report eval_results/<date_time>` rebuilds it (no GIMP or model needed).
+- **To re-write `use_cases.md` again:** run `gimp-agent --report eval_results/<date_time>`.
 
 ## Settings
 
-Chat apps set these in their config's `"env"` part; Claude Desktop shows four of them as named settings.
+The server reads its settings from environment variables, which the app that starts it hands over. Where you set them depends on the app:
+
+- **Chat apps with a config file (LM Studio and others):** in the `"env"` section of the app's JSON config, as in [examples/mcp_config.json](examples/mcp_config.json). That section is part of the JSON, not a `.env` file:
+  ```json
+  "env": { "GIMP_MCP_PORT": "10008", "GIMP_MCP_PROFILE": "lite" }
+  ```
+- **Claude Desktop:** in the extension's settings, which show four of them with plain names (listed below).
+- **gimp-agent:** in the `.env` file in this folder (see "gimp-agent's settings" below the table); only gimp-agent reads that file.
 
 | Setting | Default | What it does |
 |---|---|---|
