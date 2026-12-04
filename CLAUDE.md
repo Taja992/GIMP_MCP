@@ -145,7 +145,7 @@ Phase 3 order agreed with the owner: `create_canvas` → `draw_shape` (rect/elli
 
 **Step 61 done (2026-12-04), Phase 5 done:** `add_text` x/y take `int | "center" | None` (default `CENTER`; `tools/draw.py` `pixels_or_none` turns "center"/None into "not sent", the bridge centers as before; no protocol change). `schema.compact_schema` drops the null option from any `anyOf` (a real choice stays a choice). Finding 4 closed (same cause as 2). README: Troubleshooting section (real error texts; activity viewer first), status and "Other apps" lines updated. Logo/photo checks moved to Later (owner). No GPU run for "center" (owner). 593 tests.
 
-**Next:** Phase 5 is the last phase in PLAN; what's left is Later / ideas plus the loose ends: gimp-agent drawer getting the newer tools (and `x="center"` in its instructions if wanted), gimp-agent speed on a free GPU, gemma3:12b removal, a trial run to see whether models use `x="center"`. Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
+**Next:** Phase 6 (agent evaluation: ≥10 fixed test cases through gimp-agent, deterministic Pillow checks next to the judge, a results folder + use-case file the run writes itself, then a live Streamlit frontend on the same data, README section). Also open: the loose ends: gimp-agent drawer getting the newer tools (and `x="center"` in its instructions if wanted), gimp-agent speed on a free GPU, gemma3:12b removal, a trial run to see whether models use `x="center"`. Loose ends to ask about: gimp-agent drawer getting the newer tools; logo/photo checks; gemma3:12b removal; remote access rules for execute_python/call_procedure.
 
 ## Links
 

@@ -12,3 +12,5 @@ build/
 # scratch outputs
 out/
 *.xcf.tmp
+# personal notes, not part of the project
+extra/
