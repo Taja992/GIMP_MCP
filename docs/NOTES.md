@@ -361,9 +361,9 @@ How each feature works, in plain words. One heading per feature.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
 - After any tool that changes the look, the reply includes a smaller picture (two thirds of the preview size, 512 px).
 - That picture and every preview reply carry the checklist, since every app shows tool replies.
-- Checks: brief, layout, colors, edges, fit, PASS or FAIL each; fix only fails, stop at all PASS or the limit.
-- `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.
-- In chat apps the looking is forced; fixing and stopping are up to the model. gimp-agent forces all three.
+- Checks: brief, layout, colors, edges, fit, PASS or FAIL each; `GIMP_MCP_MAX_ROUNDS` limits rounds (default 3).
+- Shapes and text also say where they landed, in numbers, next to the canvas center.
+- Chat apps force only the looking; small models then write PASS on autopilot. gimp-agent forces looking, fixing, stopping.
 - A test fails if the texts name a tool or setting the server doesn't have.
 
 ## Ollama agent

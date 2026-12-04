@@ -6,11 +6,18 @@
 import pytest
 from helpers import ToolCaller, json_text_of
 from mcp.types import ImageContent
-from mock_bridge import CANNED_RESULTS, DRAW_SHAPE_RESULT, JsonDict, error_reply, replying_to
+from mock_bridge import (
+    CANNED_RESULTS,
+    DRAW_SHAPE_RESULT,
+    PREVIEW_SIZE,
+    JsonDict,
+    error_reply,
+    replying_to,
+)
 
 from gimp_mcp.app import MAX_ROUNDS
 from gimp_mcp.geometry import smooth_controls
-from gimp_mcp.guidance import auto_preview_text
+from gimp_mcp.guidance import auto_preview_text, placement_text
 
 pytestmark = pytest.mark.anyio
 
@@ -47,7 +54,20 @@ async def test_draw_shape_shows_the_image_it_drew_on(call_tool: ToolCaller):
     assert isinstance(result.content[0], ImageContent)
     info = json_text_of(result)
     assert info["result"] == DRAW_SHAPE_RESULT
-    assert info["next"] == auto_preview_text(1, MAX_ROUNDS, newest=False)
+    # The mock's picture is a 400x200 image; the ellipse's box is 156,156 200x200.
+    placed = placement_text(DRAW_SHAPE_RESULT["box"], *PREVIEW_SIZE)
+    assert info["next"] == auto_preview_text(1, MAX_ROUNDS, newest=False, placed=placed)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [("draw_shape", ELLIPSE), ("add_text", {"text": "Hello", "x": 226, "y": 232})],
+)
+async def test_shapes_and_text_say_where_they_landed(call_tool: ToolCaller, tool, args):
+    result, _ = await call_tool(tool, args)
+
+    box = CANNED_RESULTS[tool]["box"] if tool == "add_text" else DRAW_SHAPE_RESULT["box"]
+    assert placement_text(box, *PREVIEW_SIZE) in json_text_of(result)["next"]
 
 
 async def test_draw_shape_without_a_picture_is_still_ok(call_tool: ToolCaller):

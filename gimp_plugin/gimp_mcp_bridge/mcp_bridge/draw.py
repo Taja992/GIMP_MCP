@@ -576,4 +576,10 @@ def handle_add_text(args: JsonDict) -> JsonDict:
         layer.set_offsets(x, y)
         if name is not None:
             layer.set_name(name)
-    return {**changed_layer(layer), "font": font.get_name()}
+    # "box" = where the text landed, the same key as draw_shape's (the server's placement line)
+    text_box = (x, y, layer.get_width(), layer.get_height())
+    return {
+        **changed_layer(layer),
+        "font": font.get_name(),
+        "box": dict(zip(BOX_KEYS, text_box, strict=True)),
+    }

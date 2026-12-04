@@ -24,7 +24,12 @@ from gimp_mcp.app import (
     given_args,
     server,
 )
-from gimp_mcp.guidance import auto_preview_text, checklist_text, texture_check_text
+from gimp_mcp.guidance import (
+    auto_preview_text,
+    checklist_text,
+    placement_text,
+    texture_check_text,
+)
 from gimp_mcp.imaging import (
     Comparison,
     ImageTooLargeError,
@@ -214,6 +219,7 @@ async def reply_with_picture(
     *,
     layer_id: int | None = None,
     extra_next: str = "",
+    placed_box: JsonDict | None = None,
 ) -> list[Image | str] | JsonDict:
     """Send a successful change back with a small picture of the image, to check it.
 
@@ -221,7 +227,8 @@ async def reply_with_picture(
     the reply can't be skipped. image_id=None shows the newest image (execute_python
     can't know which one its code changed); the "next" text says which image it is.
     layer_id shows that layer alone instead (e.g. a hidden normal map); extra_next is
-    added to the "next" text (e.g. the texture tools' seam check).
+    added to the "next" text (e.g. the texture tools' seam check). placed_box (a new
+    shape's or text's {"x", "y", "width", "height"}) adds where it landed, in numbers.
     """
     args = given_args(image_id=image_id, layer_id=layer_id)
     try:
@@ -232,27 +239,42 @@ async def reply_with_picture(
         return reply
     reply["preview"] = preview.info
     newest = image_id is None and layer_id is None  # a layer names its image
-    reply["next"] = auto_preview_text(preview.info["image_id"], MAX_ROUNDS, newest=newest)
+    info = preview.info
+    placed = "" if placed_box is None else placement_text(placed_box, info["width"], info["height"])
+    reply["next"] = auto_preview_text(info["image_id"], MAX_ROUNDS, newest=newest, placed=placed)
     if extra_next:
         reply["next"] += " " + extra_next
     return [Image(data=preview.png, format="png"), json.dumps(reply)]
 
 
 async def run_and_show(
-    ctx: Context[AppContext], command: str, args: JsonDict, *, texture: bool = False
+    ctx: Context[AppContext],
+    command: str,
+    args: JsonDict,
+    *,
+    texture: bool = False,
+    placed: bool = False,
 ) -> list[Image | str] | JsonDict:
     """Run a bridge command that changes an image, then reply with a picture of it.
 
     The bridge's result must name the changed image ("image_id"). Errors come back
     as they are, without a picture. texture=True (texture tools) adds the seam and
     size check to "next"; the result must then have "width" and "height".
+    placed=True (draw_shape, add_text) adds where the new part landed; the result
+    must then have "box".
     """
     reply = await call_bridge(ctx, command, args)
     if not reply["ok"]:
         return reply
     result = reply["result"]
     extra = texture_check_text(result["width"], result["height"]) if texture else ""
-    return await reply_with_picture(ctx, reply, image_id=result["image_id"], extra_next=extra)
+    return await reply_with_picture(
+        ctx,
+        reply,
+        image_id=result["image_id"],
+        extra_next=extra,
+        placed_box=result["box"] if placed else None,
+    )
 
 
 @server.tool()

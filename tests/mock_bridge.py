@@ -171,7 +171,11 @@ CANNED_RESULTS: dict[str, JsonDict] = {
     "select_by_color": {"image_id": 1, "selection": {"x": 0, "y": 0, "width": 512, "height": 512}},
     "transform_layer": CHANGED_LAYER,
     "resize_canvas": {"image_id": 1, "width": 612, "height": 612},
-    "add_text": {**CHANGED_LAYER, "font": "Sans-serif"},
+    "add_text": {
+        **CHANGED_LAYER,
+        "font": "Sans-serif",
+        "box": {"x": 226, "y": 232, "width": 61, "height": 48},  # the text layer itself
+    },
     "fill": {**CHANGED_LAYER, "selection": None},
     "draw_gradient": {
         **CHANGED_LAYER,

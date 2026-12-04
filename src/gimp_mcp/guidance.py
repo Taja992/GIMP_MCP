@@ -10,6 +10,8 @@ so both ways of looping check the same things. Plain text only: no settings, no 
 check (seams, size) to their "next".
 """
 
+from collections.abc import Mapping
+
 from gimp_mcp.config import LITE, Profile
 from gimp_mcp.geometry import is_power_of_two, nearest_power_of_two
 
@@ -40,12 +42,13 @@ def checklist_text(max_rounds: int) -> str:
     )
 
 
-def auto_preview_text(image_id: int, max_rounds: int, *, newest: bool) -> str:
+def auto_preview_text(image_id: int, max_rounds: int, *, newest: bool, placed: str = "") -> str:
     """The "next" line for the picture a tool sends back after changing an image.
 
     newest=True: execute_python can't tell which image the code changed, so it shows
     the newest one and says so: the model can ask for the right image if it worked on
     another. newest=False: the tool knows which image it changed (draw_shape).
+    placed: placement_text() for a shape or text, put before the checklist it informs.
     """
     if newest:
         shows = (
@@ -54,7 +57,24 @@ def auto_preview_text(image_id: int, max_rounds: int, *, newest: bool) -> str:
         )
     else:
         shows = f"The picture shows image {image_id}, which you just changed. "
-    return shows + checklist_text(max_rounds)
+    return shows + (placed + " " if placed else "") + checklist_text(max_rounds)
+
+
+def placement_text(box: Mapping[str, int], width: int, height: int) -> str:
+    """Where a shape or text landed, next to the canvas center, for the "layout" check.
+
+    The lite trial showed small models write PASS for misplaced parts they can't see
+    (eyes on the mouth, a "centered" title starting at the middle), both times because
+    they gave a center where x, y mean the top-left corner. Numbers they can compare.
+    """
+    left, top = box["x"], box["y"]
+    right, bottom = left + box["width"], top + box["height"]
+    return (
+        f"It landed at x {left}-{right}, y {top}-{bottom} (center {(left + right) // 2}, "
+        f"{(top + bottom) // 2}) on the {width}x{height} canvas (center {width // 2}, "
+        f"{height // 2}). Compare these numbers with the request before judging: x, y "
+        "are the top-left corner, not the center."
+    )
 
 
 def texture_check_text(width: int, height: int) -> str:

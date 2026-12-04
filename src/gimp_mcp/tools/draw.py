@@ -121,7 +121,7 @@ async def draw_shape(
     if shape in ("curve", "closed_curve") and points is not None:
         # GIMP draws curves from control points; work out the smooth handles here.
         args["controls"] = smooth_controls(points, closed=shape == "closed_curve")
-    return await run_and_show(ctx, "draw_shape", args)
+    return await run_and_show(ctx, "draw_shape", args, placed=True)
 
 
 @server.tool()
@@ -308,4 +308,4 @@ async def add_text(
         name=name,
         image_id=image_id,
     )
-    return await run_and_show(ctx, "add_text", args)
+    return await run_and_show(ctx, "add_text", args, placed=True)

@@ -12,6 +12,7 @@ from gimp_mcp.guidance import (
     checklist_text,
     instructions_text,
     map_set_text,
+    placement_text,
     texture_check_text,
 )
 from gimp_mcp.profiles import LITE_TOOLS
@@ -55,6 +56,7 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
     texts = [instructions_text(3, FULL), instructions_text(3, LITE), checklist_text(3)]
     texts += [auto_preview_text(1, 3, newest=newest) for newest in (True, False)]
     texts.append(texture_check_text(600, 300))  # with the size suggestion
+    texts.append(placement_text({"x": 1, "y": 2, "width": 3, "height": 4}, 10, 10))
     texts.append(map_set_text({"albedo": 1, "height": 2, "normal": 3, "roughness": 4}))
     for text in texts:
         unknown = set(SNAKE_CASE_WORD.findall(text)) - known
@@ -102,6 +104,25 @@ def test_picture_text_says_when_the_image_was_guessed():
     assert "newest" not in known
     assert checklist_text(3) in guessed
     assert checklist_text(3) in known
+
+
+def test_placement_puts_the_part_next_to_the_canvas_center():
+    # The lite trial's banner: the model gave the center as the text's top-left corner.
+    title = {"x": 350, "y": 150, "width": 370, "height": 87}
+
+    text = placement_text(title, 800, 400)
+
+    assert "x 350-720, y 150-237 (center 535, 193)" in text
+    assert "800x400 canvas (center 400, 200)" in text
+    assert "top-left corner, not the center" in text
+
+
+def test_placement_comes_before_the_checklist():
+    placed = placement_text({"x": 0, "y": 0, "width": 10, "height": 10}, 100, 100)
+
+    text = auto_preview_text(4, 3, newest=False, placed=placed)
+
+    assert text.index(placed) < text.index(checklist_text(3))  # read before judging
 
 
 def test_texture_check_suggests_a_power_of_two_only_when_needed():
