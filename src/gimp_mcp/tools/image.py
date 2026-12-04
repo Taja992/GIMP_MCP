@@ -43,8 +43,7 @@ async def create_canvas(
     with an alpha channel. Example: create_canvas(width=1024, height=1024,
     background="#1e1e1e").
 
-    Returns {"ok": true, "result": {"image_id", "layer_id", "width", "height",
-    "window"}}; "window" is "opened", or "no screen" when GIMP runs without one.
+    Replies with JSON: the new image_id and layer_id.
     """
     args = {"width": width, "height": height, "background": background}
     return await call_bridge(ctx, "create_canvas", args)
@@ -57,9 +56,8 @@ async def open_image(
 ) -> list[Image | str] | JsonDict:
     """Open an image file (PNG, JPEG, WebP, TIFF, XCF, ...) in a new GIMP window.
 
-    It becomes the newest image. Replies with a small picture plus JSON text:
-    {"ok": true, "result": {"image_id", "name", "width", "height",
-    "layer_count", "window"}}. Example: open_image(path="C:/Users/me/photo.jpg").
+    It becomes the newest image. Replies with a small picture and JSON with the
+    image_id and size. Example: open_image(path="C:/Users/me/photo.jpg").
     """
     return await run_and_show(ctx, "open_image", {"path": path})
 
@@ -92,10 +90,9 @@ async def export_image(
     stays text, and other layers are embedded as pictures.
 
     layer_id saves just that layer, at the canvas size and as it is painted,
-    even if it is hidden: for each map of a texture set (generate_map_set) or
-    one part of a logo. The reply then also has "layer_id".
+    even if it is hidden: e.g. one map of a texture set, or one part of a logo.
 
-    Returns {"ok": true, "result": {"image_id", "path", "bytes", "width", "height"}}.
+    Replies with JSON: the saved path and its size in bytes.
     Examples: export_image(path="C:/Users/me/Pictures/logo.png")
         export_image(layer_id=7, path="C:/textures/brick_normal.png")
     """
@@ -162,8 +159,7 @@ async def export_variants(
     Example: export_variants(folder="C:/Users/me/Pictures/brand", name="logo",
     transparent=true, favicon=true)
 
-    Returns {"ok": true, "result": {"image_id", "files": [{"path", "width",
-    "height", "bytes"}, ..., {"path" (favicon.ico), "sizes", "bytes"}]}}.
+    Replies with JSON listing every file written.
     """
     if image_id is not None and layer_id is not None:
         return error_result(
@@ -200,8 +196,7 @@ async def resize_canvas(
     Layers keep their size; offset_x/offset_y move them (to grow a 512 canvas
     to 612 with an even 50 px border, use offset_x=50, offset_y=50). New area
     no layer covers is transparent; parts pushed off the canvas are kept, just
-    hidden. Replies with a small picture plus JSON text:
-    {"ok": true, "result": {"image_id", "width", "height"}}.
+    hidden. Replies with a small picture and JSON with the new size.
     """
     args = given_args(
         width=width, height=height, offset_x=offset_x, offset_y=offset_y, image_id=image_id

@@ -67,8 +67,7 @@ async def save_palette(
     "ink": "#222222", "paper": "#ffffff"})
         save_palette(name="From logo", from_image_id=1, count=5)
 
-    Returns {"ok": true, "result": {"name", "colors": [{"name", "hex"} (+ "share"
-    when picked)], "replaced"}}.
+    Replies with JSON: the palette's colors as hex (and each one's "share" when picked).
     """
     args = given_args(
         name=name,
@@ -98,8 +97,7 @@ async def get_palette(
 
     Without a name: the names of every palette (yours and GIMP's own).
 
-    Returns {"ok": true, "result": {"name", "editable", "colors": [{"name",
-    "hex"}]}}, or {"ok": true, "result": {"palettes": [names]}}.
+    Replies with JSON: the colors by name, or with no name given, the palette names.
     """
     return await call_bridge(ctx, "get_palette", given_args(name=name))
 
@@ -119,9 +117,6 @@ async def snap_to_palette(
 
     Example: snap_to_palette(layer_id=7, palette="Sunny")
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "palette", "kind" ("vector", "text" or "pixels"), "colors" (the new colors
-    of a shape or text), "selection"}}.
+    Replies with a small picture and JSON with the new colors of a shape or text.
     """
     return await run_and_show(ctx, "snap_to_palette", {"layer_id": layer_id, "palette": palette})

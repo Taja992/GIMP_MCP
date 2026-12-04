@@ -61,9 +61,7 @@ async def add_layer(
     Example (a background under everything): add_layer(name="background",
     fill_color="#ffffff"), then update_layer(layer_id=..., position=<last>).
 
-    Reply: JSON {"ok": true, "result": {"image_id", "layer_id", "layer_name", "x",
-    "y", "width", "height", "opacity", "visible", "mode", "position"}}; a small
-    picture too when it was filled.
+    Replies with JSON with the new layer_id (and a small picture when filled).
     """
     args = given_args(
         name=name, fill_color=fill_color, above_layer_id=above_layer_id, image_id=image_id
@@ -101,19 +99,17 @@ async def update_layer(
 ) -> list[Image | str] | JsonDict:
     """Change one or more things about a layer; give only what should change.
 
-    opacity makes the whole layer see-through (editable later, unlike
-    "#rrggbbaa" paint). x, y move the layer (image pixels, top-left corner).
-    position reorders it: 0 is the top, get_image_state lists the order.
-    fill_color, stroke_color and stroke_width recolor a vector shape
-    (draw_shape vector=true; get_image_state marks it "vector": true) without
-    redrawing it; giving one turns that part on. Other layers refuse them.
+    opacity makes the whole layer see-through (editable later). x, y move it
+    (image pixels, top-left corner). position reorders it: 0 = top
+    (get_image_state lists the order). fill_color, stroke_color and
+    stroke_width recolor a vector shape (get_image_state marks it "vector":
+    true) without redrawing; giving one adds that part if it was off. Other
+    layers refuse them.
 
     Example: update_layer(layer_id=7, opacity=50, mode="multiply").
     Example (recolor a logo shape): update_layer(layer_id=9, fill_color="#1e88e5").
 
-    Reply: JSON {"ok": true, "result": {"image_id", "layer_id", "layer_name", "x",
-    "y", "width", "height", "opacity", "visible", "mode", "position"}}; a small
-    picture too unless only the name changed.
+    Replies with JSON (and a small picture unless only the name changed).
     """
     args = given_args(
         layer_id=layer_id,
@@ -137,8 +133,7 @@ async def update_layer(
 async def delete_layer(ctx: Context[AppContext], layer_id: LayerId) -> list[Image | str] | JsonDict:
     """Delete a layer (a group with everything in it). The image's only layer is refused.
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "deleted_layer_id", "layer_count"}}.
+    Replies with a small picture and JSON with the layer_count left.
     """
     return await run_and_show(ctx, "delete_layer", {"layer_id": layer_id})
 
@@ -149,9 +144,7 @@ async def duplicate_layer(
 ) -> JsonDict:
     """Copy a layer; the copy goes right above the original (named "<name> copy" unless given).
 
-    Reply (no picture: the image looks the same until the copy is changed):
-    {"ok": true, "result": {"image_id", "layer_id", "layer_name", "x", "y",
-    "width", "height", "opacity", "visible", "mode", "position"}} for the copy.
+    Replies with JSON with the copy's layer_id (no picture: nothing looks different yet).
     """
     return await call_bridge(ctx, "duplicate_layer", given_args(layer_id=layer_id, name=name))
 
@@ -164,9 +157,7 @@ async def merge_down(ctx: Context[AppContext], layer_id: LayerId) -> list[Image 
     grows to fit both; it is in normal mode at 100% opacity, with the old modes and
     opacities baked into its pixels.
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "opacity",
-    "visible", "mode", "position"}} for the merged layer.
+    Replies with a small picture and JSON with the merged layer's new layer_id.
     """
     return await run_and_show(ctx, "merge_down", {"layer_id": layer_id})
 
@@ -200,9 +191,7 @@ async def transform_layer(
     x, y, width, height (image pixels, top-left corner) of the layer.
 
     Example: transform_layer(layer_id=7, operation="rotate", angle=15).
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height"}} (the
-    layer now).
+    Replies with a small picture and JSON with the layer's new position and size.
     """
     args = given_args(
         layer_id=layer_id,

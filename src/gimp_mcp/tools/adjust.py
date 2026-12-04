@@ -76,19 +76,14 @@ async def adjust_colors(
 ) -> list[Image | str] | JsonDict:
     """Adjust one layer's colors; give only the adjustments you want, several at once.
 
-    Amounts use one scale, -100 to 100 (0 = no change), except hue (degrees),
-    the levels points and threshold (0-100) and posterize (levels). Only the
-    selection changes if there is one. They are applied in a fixed order:
-    auto_stretch, equalize, levels, curve, brightness/contrast,
-    shadows/highlights, hue/saturation/lightness, color balance, colorize,
-    desaturate, invert, posterize, threshold. One call = one undo step.
+    Amounts are -100 to 100 (0 = no change), except hue (degrees), the levels
+    points and threshold (0-100) and posterize (levels). Only the selection
+    changes if there is one. Applied in a fixed order; one call = one undo step.
 
     Example (a warmer, punchier photo): adjust_colors(layer_id=2, contrast=15,
     saturation=20, cyan_red=10, yellow_blue=-10)
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "applied" (the names used), "selection" (or null = whole layer)}}.
+    Replies with a small picture and JSON ("applied": the adjustments used).
     """
     args = given_args(
         layer_id=layer_id,
@@ -171,9 +166,7 @@ async def apply_filter(
         apply_filter(layer_id=5, filter="dropshadow",
         settings={"x": 6, "y": 6, "radius": 8, "color": "#000000"})
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "filter", "settings", "wrap_edges", "selection" (or null = whole layer)}}.
+    Replies with a small picture and JSON with the settings used.
     """
     args = given_args(layer_id=layer_id, filter=filter, settings=settings, wrap_edges=wrap_edges)
     return await run_and_show(ctx, "apply_filter", args)

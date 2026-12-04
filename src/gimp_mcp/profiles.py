@@ -3,8 +3,8 @@
 Every tool registers itself when its file is imported; server.main() then removes the
 ones the profile leaves out, before the first client connects. Why a lite profile: a
 client sends every tool's description to the model with each request. All tools cost
-about 16,000 tokens, more than a local model's usual 4,000-token context; these 16 cost
-about half. guidance.instructions_text() names the same tools (a guard test checks).
+about 12,000 tokens, far more than a local model's usual 4,000-token context; these 16
+cost about half. guidance.instructions_text() names the same tools (a guard test checks).
 """
 
 from collections.abc import Iterable

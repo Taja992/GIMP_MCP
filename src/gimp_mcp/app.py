@@ -31,6 +31,7 @@ from gimp_mcp.config import (
     timeout_from_env,
 )
 from gimp_mcp.guidance import instructions_text
+from gimp_mcp.schema import compact_tool_list
 
 # The colors tools take, as regex patterns for pydantic's Field(pattern=...); the
 # bridge checks the same rule again (HEX_COLOR in the plug-in).
@@ -93,7 +94,9 @@ server = MCPServer(
     "GIMP",
     instructions=instructions_text(MAX_ROUNDS, PROFILE),  # change-look-fix (guidance.py)
     lifespan=lifespan,
-    middleware=[log_tool_calls],  # every request passes through these first (activity.py)
+    # Every request passes through these first: the activity log (activity.py) and the
+    # shorter tool schemas the model reads (schema.py).
+    middleware=[log_tool_calls, compact_tool_list],
 )
 
 

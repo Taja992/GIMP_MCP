@@ -42,11 +42,9 @@ def add_version_notice(reply: JsonDict) -> None:
 async def ping_gimp(ctx: Context[AppContext]) -> JsonDict:
     """Check that GIMP is running and reachable. Call this first.
 
-    Returns {"ok": true, "result": {"pong": true, "bridge_version": ...,
-    "gimp_version": "3.2.6", "open_images": 0, ...}} when connected, plus a
-    "warning" (tools will fail) or "note" if the GIMP plug-in and server don't
-    match; pass those on to the user. If not connected, returns
-    {"ok": false, "error": {...}} whose "hint" says what the user must do.
+    Replies with GIMP's version and open image count. A "warning" (tools will
+    fail) or "note" means the GIMP plug-in and server don't match: pass it on to
+    the user. Not connected: an error whose "hint" says what the user must do.
     """
     reply = await call_bridge(ctx, "ping")
     if reply["ok"]:
@@ -78,14 +76,12 @@ async def execute_python(
     named `result` to a JSON value (returned as "result"). Variables don't carry
     over between calls. Wrap edits to an existing image in
     image.undo_group_start() / image.undo_group_end() so they undo in one step.
-    Errors return {"ok": false, ...} with the failing line in "hint". After a
-    timeout GIMP keeps running the code, so wait before sending more.
+    An error's "hint" names the failing line. After a timeout GIMP keeps running
+    the code, so wait before sending more.
 
     After a successful run the reply also has a small picture of the newest
-    open image, so you can check your change: the info text then has
-    "preview" (image_id, sizes, scale, as in get_preview) and "next" (how to
-    check it). With no image open there is no picture, and "no_preview" says
-    why. Call get_preview for a bigger view, the grid, or another image.
+    open image, to check your change ("no_preview" says why when there is
+    none). Call get_preview for a bigger view, the grid, or another image.
 
     Example (draw a red square on a new image and show it):
         image = Gimp.Image.new(256, 256, Gimp.ImageBaseType.RGB)

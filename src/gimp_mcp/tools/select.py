@@ -41,8 +41,8 @@ async def select_region(
 
     rectangle/ellipse use a box: x, y is its TOP-LEFT corner, in pixels from the
     image's top-left. operation "add"/"subtract"/"intersect" combines with the
-    current selection (rectangle/ellipse only). Returns {"ok": true, "result":
-    {"image_id", "selection": {"x", "y", "width", "height"} or null}}.
+    current selection (rectangle/ellipse only). Replies with JSON: the
+    selection's box (null = nothing selected).
     Example: select_region(shape="ellipse", x=100, y=100, width=200, height=200).
     """
     args = given_args(
@@ -75,8 +75,8 @@ async def select_by_color(
     Give either color or x and y. x, y works like GIMP's magic wand, e.g. x=2,
     y=2 to select a plain background from a corner. threshold 0 = that exact
     color only; higher takes in similar colors (default 15). Looks at the whole
-    visible image unless layer_id is given. Returns {"ok": true, "result":
-    {"image_id", "selection": {"x", "y", "width", "height"} or null}}.
+    visible image unless layer_id is given. Replies with JSON: the selection's
+    box (null = nothing selected).
     """
     args = given_args(
         color=color,

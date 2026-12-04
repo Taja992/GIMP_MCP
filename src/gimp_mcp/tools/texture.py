@@ -92,10 +92,8 @@ async def generate_texture(
         generate_texture(kind="noise-solid", settings={"x-size": 8, "detail": 4, "seed": 7})
         generate_texture(kind="checkerboard", settings={"x": 64, "y": 64})
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "kind",
-    "settings", "seamless", "repeats_evenly", "colors", "selection" (null =
-    whole layer)}, "next": what to check}.
+    Replies with a small picture and JSON (layer_id, the settings used,
+    "repeats_evenly") plus what to check next.
     """
     args = given_args(
         kind=kind,
@@ -127,8 +125,7 @@ async def make_seamless(
 
     Example: make_seamless(layer_id=2)
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height"}}.
+    Replies with a small picture and JSON with the layer_id.
     """
     return await run_and_show(ctx, "make_seamless", {"layer_id": layer_id}, texture=True)
 
@@ -159,9 +156,7 @@ async def generate_map_set(
 
     Example: generate_map_set(layer_id=2, strength=6)
 
-    Replies with a picture of the normal map plus JSON text: {"ok": true,
-    "result": {"image_id", "width", "height", "strength", "maps": {"albedo",
-    "height", "normal", "roughness": {"layer_id", "layer_name"}}}, "next"}.
+    Replies with a picture of the normal map and JSON with each map's layer_id.
     """
     reply = await call_bridge(
         ctx, "generate_map_set", given_args(layer_id=layer_id, strength=strength)

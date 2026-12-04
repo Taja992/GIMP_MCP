@@ -40,9 +40,7 @@ async def checkpoint(
     checkpoints of an image are kept; a "note" says if an older one was
     dropped. They last until the GIMP bridge stops.
 
-    Returns {"ok": true, "result": {"image_id", "name", "replaced", "bytes",
-    "checkpoints": [{"name", "time", "bytes"}, ...] oldest first}}.
-    get_image_state lists them too.
+    Replies with JSON: its name and the image's checkpoints (get_image_state lists them too).
     """
     return await call_bridge(ctx, "checkpoint", given_args(name=name, image_id=image_id))
 
@@ -68,8 +66,6 @@ async def restore(
     reply (or get_image_state), not older ones. The checkpoint stays, so it
     can be restored again. The user can take a restore back with Ctrl+Z.
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "name", "width", "height", "layers": [{"layer_id",
-    "layer_name"}, ...] top first, "selection"}, "preview", "next"}.
+    Replies with a small picture and JSON listing the layers with their new layer_ids.
     """
     return await run_and_show(ctx, "restore", given_args(name=name, image_id=image_id))

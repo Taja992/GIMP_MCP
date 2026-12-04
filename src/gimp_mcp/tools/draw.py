@@ -73,26 +73,23 @@ async def draw_shape(
 ) -> list[Image | str] | JsonDict:
     """Draw a rectangle, ellipse, line, polygon or smooth curve, filled and/or outlined.
 
-    Each call puts the shape on its own new transparent layer at the top (named
-    `name`, or the shape), so one shape can be fixed or hidden alone; give
-    layer_id to draw on an existing layer instead. Coordinates are pixels from
-    the image's top-left. Colors are hex only.
+    Each shape gets its own new layer at the top (named `name`), so it can be
+    fixed alone; layer_id draws on an existing layer instead. Pixels from the
+    image's top-left; hex colors.
 
     rectangle/ellipse: x, y is the TOP-LEFT corner of the box, not the center.
-    To center a shape of size w x h on an image of size W x H, use
-    x = (W - w) / 2 and y = (H - h) / 2. The outline is drawn inside the box.
-    line/polygon: points, e.g. [[10, 10], [200, 10], [100, 150]]; a line
-    joins them in order with straight segments (needs stroke_color, no fill), a
-    polygon also closes. curve/closed_curve: the same, but one smooth curve
-    through every point (closed_curve loops back and can be filled). A smile is
-    a curve through its left corner, lowest middle point and right corner; give
-    more points (e.g. 5) for a rounder curve, since it runs straight near the ends.
+    To center a w x h shape on a W x H image: x = (W - w) / 2, y = (H - h) / 2.
+    The outline stays inside the box.
+    line/polygon: straight segments through the points in order; a line needs
+    stroke_color (no fill), a polygon closes. curve/closed_curve: one smooth
+    curve through the points (closed_curve loops and can be filled). A smile:
+    a curve through the left corner, lowest middle and right corner; 5 points
+    make it rounder.
 
-    vector=true (for logos): the shape becomes a GIMP vector layer, which stays
-    editable in GIMP, stays sharp when the image is scaled, and is a real path
-    in an .svg export. Always a new layer (not with layer_id); solid colors
-    only (fade it with update_layer opacity). Filling, painting or filtering a
-    vector layer later turns it into pixels; the reply then has a "note".
+    vector=true (logos): an editable GIMP vector layer that stays sharp when
+    scaled and is a real path in .svg. New layer only, solid colors (fade with
+    update_layer opacity). Painting or filtering it later turns it into pixels
+    (the reply's "note" says so).
 
     Example (a yellow circle of 200 px with a black outline, centered on 512 x 512):
         draw_shape(shape="ellipse", x=156, y=156, width=200, height=200,
@@ -102,9 +99,7 @@ async def draw_shape(
         draw_shape(shape="curve", points=[[200, 270], [256, 300], [312, 270]],
                    stroke_color="#000000", stroke_width=6, name="mouth")
 
-    Replies with a small picture of the image plus JSON text: {"ok": true,
-    "result": {"image_id", "layer_id", "layer_name", "shape", "box" ({"x", "y",
-    "width", "height"}), "vector"}, "preview", "next"}. Errors return {"ok": false, ...}.
+    Replies with a small picture and JSON with the new layer_id.
     """
     # Only what the model gave: the bridge checks which arguments fit which shape.
     args = given_args(
@@ -164,27 +159,20 @@ async def fill(
     """Fill the current selection with a color or a pattern; nothing selected: the whole layer.
 
     Give color or pattern, not both. Without layer_id the fill goes on a new
-    layer at the top (named `name`, or "fill"), so it can be fixed alone. color
-    "transparent" erases the selection from layer_id instead (a see-through hole).
+    layer at the top (named `name`). color "transparent" erases the selection
+    from layer_id (a see-through hole).
 
-    pattern uses GIMP's built-in patterns, e.g. Bricks, Wood, Stone, Slate,
-    Marble #1, Granite #1, Leather, Burlap, Rocks, Pine, Ice, Paper, Crinkled
-    Paper, Dried mud, Tree Bark, Walnut (a wrong name lists close ones). A
-    pattern repeats from the layer's top-left corner at its own size
-    ("pattern_size", e.g. 96x96): as a texture it repeats evenly only when
-    that size divides the canvas ("repeats_evenly"); otherwise use a canvas
-    that's a multiple of it, or make_seamless afterwards.
+    pattern: GIMP's patterns, e.g. Bricks, Wood, Stone, Marble #1, Leather,
+    Paper, Tree Bark (a wrong name lists close ones). It repeats from the
+    layer's top-left at its own size ("pattern_size"); as a texture it repeats
+    evenly only when that size divides the canvas ("repeats_evenly").
 
     Examples:
-        paint bucket: select_by_color(x=100, y=80), then fill(color="#ff0000")
         a sky band: select_region(shape="rectangle", x=0, y=0, width=512, height=200),
         then fill(color="#87ceeb", name="sky")
         a brick wall: create_canvas(width=384, height=384), then fill(pattern="Bricks")
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height",
-    "selection" ({"x", "y", "width", "height"} that was filled, or null = whole
-    layer); with a pattern also "pattern", "pattern_size", "repeats_evenly"}}.
+    Replies with a small picture and JSON with the layer_id and the filled "selection".
     """
     if (color is None) == (pattern is None):
         return error_result(
@@ -256,9 +244,7 @@ async def draw_gradient(
         glow: draw_gradient(colors=["#ffffffff", "#ffffff00"], shape="radial",
         start=[256, 256], end=[256, 100])
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "shape",
-    "start", "end", "selection" (the painted box, or null = whole layer)}}.
+    Replies with a small picture and JSON with the layer_id.
     """
     args = given_args(
         colors=colors,
@@ -299,18 +285,15 @@ async def add_text(
 ) -> list[Image | str] | JsonDict:
     """Add text as a new text layer at the top (still editable in GIMP).
 
-    x, y is the top-left corner of the text; leave either out to center the text
-    on the canvas that way (both out = in the middle). box_width + box_height
-    give a fixed box the text wraps inside (text past the bottom is cut off).
-    Unknown fonts are refused with a list of close names; "Sans-serif",
-    "Serif" and "Monospace" always exist.
+    x, y is the text's top-left corner; leave one out to center that way (both
+    out = the middle). box_width + box_height make a box the text wraps in
+    (text past the bottom is cut off). A wrong font lists close names;
+    "Sans-serif", "Serif" and "Monospace" always exist.
 
     Example (a centered title near the top of a 1024 x 512 banner):
         add_text(text="Hello", size=96, color="#ffffff", y=40, name="title")
 
-    Replies with a small picture plus JSON text: {"ok": true, "result":
-    {"image_id", "layer_id", "layer_name", "x", "y", "width", "height", "font"}};
-    "width"/"height" are the text's real size.
+    Replies with a small picture and JSON (layer_id, the text's real width and height).
     """
     args = given_args(
         text=text,

@@ -43,11 +43,7 @@ async def search_procedures(
 
     GEGL filters (blur, noise, emboss...) are not procedures: see apply_filter.
 
-    Words reply: {"ok": true, "result": {"query", "total", "procedures":
-    [{"name", "description", "menu"}, ...], "note"?}}. Name reply:
-    {"ok": true, "result": {"procedure": {"name", "description", "help",
-    "type", "menu", "image_types", "deprecated", "arguments": [...],
-    "returns": [...]}}}. Avoid procedures marked "deprecated": true.
+    Avoid procedures marked "deprecated": true.
     """
     return await call_bridge(ctx, "search_procedures", {"query": query})
 
@@ -83,9 +79,8 @@ async def call_procedure(
     would ignore them). A save/export procedure refuses an existing file
     unless overwrite=true. Changes to an image are one undo step.
 
-    Replies {"ok": true, "result": {"name", "returned": {name: value}
-    (images and layers as ids), "image_id"?}}, plus a small picture when it
-    may have changed an image (not for get/is/has/export/save procedures).
+    Replies with JSON: the returned values (images and layers as ids), plus a
+    small picture when it may have changed an image (not for get/is/has/export/save).
     """
     reply = await call_bridge(
         ctx, "call_procedure", {"name": name, "args": args, "overwrite": overwrite}

@@ -76,12 +76,8 @@ NOT_OUR_NAMES = {("call_procedure", "name")}
 
 
 def argument(schemas: Schemas, tool: str, name: str) -> dict[str, Any]:
-    """One argument's schema; for an optional one, the part that isn't null."""
-    schema = schemas[tool]["properties"][name]
-    for option in schema.get("anyOf", []):
-        if option.get("type") != "null":
-            return option
-    return schema
+    """One argument's schema (optional ones are flat too: schema.py drops the null option)."""
+    return schemas[tool]["properties"][name]
 
 
 def mismatches(schemas: Schemas) -> list[str]:
@@ -119,7 +115,7 @@ async def test_bridge_limit_guard_fires(schemas: Schemas):
     broken = copy.deepcopy(schemas)
     broken["add_text"]["properties"]["size"]["maximum"] = 1999
     broken["select_region"]["properties"]["shape"]["enum"].append("star")
-    broken["fill"]["properties"]["name"]["anyOf"][0]["maxLength"] = 50
+    broken["fill"]["properties"]["name"]["maxLength"] = 50
 
     assert mismatches(broken) == [
         "add_text.size: server (1, 1999), bridge (1, 2000)",

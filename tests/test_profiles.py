@@ -1,6 +1,8 @@
 """The tool profiles (gimp_mcp/profiles.py): which tools GIMP_MCP_PROFILE offers."""
 
+import json
 import os
+import re
 import sys
 
 import pytest
@@ -20,6 +22,27 @@ async def test_every_lite_tool_is_a_real_tool(mcp_client: Client):
 
     assert sorted(LITE_TOOLS - tools) == []
     assert len(LITE_TOOLS) == 16  # owner's choice: "General 16"
+
+
+def tools_mentioned(text: str, names: set[str]) -> list[str]:
+    """The tool names from `names` that appear in `text` as whole words."""
+    return sorted(name for name in names if re.search(rf"(?<![.\w]){name}\b", text))
+
+
+async def test_lite_tools_never_mention_a_removed_tool(mcp_client: Client):
+    # export_image and fill once pointed at generate_map_set, make_seamless and
+    # select_by_color: a lite model would try to call tools it doesn't have.
+    tools = (await mcp_client.list_tools()).tools
+    removed = {tool.name for tool in tools} - LITE_TOOLS
+    for tool in tools:
+        if tool.name in LITE_TOOLS:
+            text = json.dumps(tool.model_dump(exclude_none=True))
+            assert tools_mentioned(text, removed) == [], tool.name
+
+
+def test_mention_guard_fires():
+    text = "then make_seamless afterwards; layer.fill() is GIMP's"
+    assert tools_mentioned(text, {"make_seamless", "fill"}) == ["make_seamless"]
 
 
 def test_full_keeps_every_tool_and_lite_removes_the_rest():

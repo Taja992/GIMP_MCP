@@ -291,44 +291,23 @@ async def get_preview(
         ),
     ] = None,
 ) -> list[Image | str] | JsonDict:
-    """See what an image looks like now: returns a picture plus a JSON info text.
+    """See what an image looks like now: a picture plus JSON info. Changes nothing.
 
-    Shows all visible layers combined, like GIMP's window. Transparent areas
-    appear as a grey-and-white checkerboard. The image itself is not changed.
+    All visible layers combined, like GIMP's window; transparency shows as a
+    checkerboard. Coordinates are pixels from the top-left: multiply a position
+    in the picture by the info's "scale" to get the image position (scale 2.0:
+    picture point 100,50 is image point 200,100). Ask for a bigger max_size to
+    check fine detail.
 
-    layer_id shows one layer alone, at its real position on a canvas the size
-    of its image (image_id is then not needed). It shows what is painted on
-    that layer at full strength, even if the layer is hidden or faded; a group
-    shows all its layers. The info then also has "layer_id".
-
-    The info text is {"ok": true, "result": {"image_id", "width", "height",
-    "preview_width", "preview_height", "scale"}, "next": how to check the
-    picture after a change}. width/height are the real
-    image size. Coordinates are pixels from the top-left; multiply a position
-    in the preview by "scale" to get the real image position (scale 2.0:
-    preview point 100,50 is image point 200,100). Ask for a bigger max_size
-    to check fine detail.
-
-    grid=True draws magenta lines whose numbers are real image pixels (x along
-    the top, y down the left), so positions can be read off directly; the info
-    then also has "grid_step", the image pixels between lines. Leave the grid
-    off when judging colors or fine detail.
-
-    tiles=2 or 3 shows the image repeated 2x2 or 3x3, as a repeating texture
-    looks in a 3D program: a seam shows as a line where copies meet, and an
-    eye-catching spot repeats. The whole sheet fits in max_size; "scale" is
-    then for one copy and the info also has "tiles". Not together with grid.
-
-    compare="<checkpoint name>" shows that checkpoint and the image now in one
-    picture, labelled, side by side or one above the other; the whole picture
-    fits in max_size. The info then has "compare" ("checkpoint", "layout",
-    "checkpoint_picture" and "now_picture", each with its sizes and own
-    "scale") instead of "scale", and "changed_box" ({"x", "y", "width",
-    "height"} in image pixels around everything that looks different, null =
-    no change; left out if the sizes differ). Use it to judge a change before
-    keeping it or calling restore. Not together with grid, tiles or layer_id.
-
-    Errors return {"ok": false, "error": {...}} with a "hint" instead of a picture.
+    layer_id: that layer alone, at full strength and its real position, even
+    if hidden. grid=True: magenta lines numbered in image pixels, to read
+    positions (leave it off when judging colors or detail). tiles=2 or 3: the
+    image repeated, as a texture looks in a 3D program; a seam shows as a line
+    where the copies meet ("scale" is then per copy). compare="<checkpoint>":
+    that checkpoint next to the image now, plus "changed_box" (image pixels
+    around everything that changed, null = nothing); use it before keeping a
+    change or calling restore. grid can't go with tiles or compare, nor
+    compare with layer_id.
     """
     if grid and tiles > 1:
         return error_result(
@@ -368,21 +347,12 @@ async def get_image_state(
 ) -> JsonDict:
     """Describe an image as JSON: size, layers, selection and colors. Changes nothing.
 
-    Use it to learn layer ids and names before editing, and with get_preview to
-    check what you see. Returns {"ok": true, "result": {"image_id", "name",
-    "file" (null if never saved), "width", "height", "mode", "unsaved_changes",
-    "selection" ({"x", "y", "width", "height"} or null), "foreground" and
-    "background" (current colors as hex), "selected_layer_ids", "layers",
-    "checkpoints" (this image's, oldest first: name, time, bytes; see
-    checkpoint and restore), "open_images" (id, name, size of every open
-    image)}}.
-
-    "layers" is top layer first, like GIMP's Layers panel. Each layer has "id",
-    "name", "visible", "opacity" (0-100), "mode" (blend mode), "x", "y" (its
-    top-left corner in the image), "width", "height", "has_alpha"; a layer group
-    also has "children", its own layers in the same form; an editable vector
-    shape (draw_shape vector=true) also has "vector": true. Positions are pixels
-    from the image's top-left; a layer can stick out past the canvas.
+    Use it to learn layer ids and names before editing. "layers" lists the top
+    layer first, like GIMP's Layers panel, each with its id, name, visibility,
+    opacity (0-100), blend mode and box (x, y = its top-left corner in image
+    pixels; a layer can stick out past the canvas). A group has "children"; a
+    vector shape has "vector": true. Also lists the image's checkpoints and
+    every open image.
     """
     args = {} if image_id is None else {"image_id": image_id}
     return await call_bridge(ctx, "get_image_state", args)

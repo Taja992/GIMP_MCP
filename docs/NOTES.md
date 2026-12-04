@@ -137,8 +137,9 @@ How each feature works, in plain words. One heading per feature.
 
 ## Lite profile (small models)
 
-- The app sends every tool's description with each request: 34 tools cost about 16,000 tokens.
-- `GIMP_MCP_PROFILE=lite` keeps 16 tools (draw, text, simple photo edits, checkpoints): about 8,900 tokens.
+- The app sends every tool's description with each request: 34 tools cost about 12,400 tokens.
+- `GIMP_MCP_PROFILE=lite` keeps 16 tools (draw, text, simple photo edits, checkpoints): about 6,200 tokens.
+- Both are kept short: schemas lose pydantic's filler, docstrings end in one "Replies with" line.
 - Every tool registers as usual; `main()` removes the ones lite leaves out before any app connects.
 - The instructions name only the tools the profile has; a guard test checks both versions.
 - Lite pictures default to 512 px; a `GIMP_MCP_PREVIEW_SIZE` you set still wins.

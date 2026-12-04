@@ -55,10 +55,28 @@ The `"env"` part of that config holds the settings:
 - **GIMP_MCP_PORT**: the port used to reach GIMP, `10008` by default (also when left empty). Leave it alone for now: the GIMP side always uses 10008. A value that isn't a port stops the server with an error.
 - **GIMP_MCP_MAX_ROUNDS**: how many times the model changes the image, looks at a preview and fixes what's wrong before it stops, `3` by default (1 to 10). In Claude Desktop this is the **Review rounds** setting.
 - **GIMP_MCP_TIMEOUT**: seconds to wait for GIMP to answer, `30` by default (5 to 600). Raise it if big images or slow filters time out. In Claude Desktop: **GIMP timeout (seconds)**.
-- **GIMP_MCP_PROFILE**: `full` (every tool, the default, also when left empty) or `lite`, for local models with a small context. Lite offers 16 tools for drawing, text, simple photo edits and checkpoints. That halves what the tool list costs in every request (about 8,000 tokens instead of 16,000), and Lite's pictures are smaller (512 pixels). Any other word stops the server with an error. Not offered in Claude Desktop, which runs big models.
+- **GIMP_MCP_PROFILE**: `full` (every tool, the default, also when left empty) or `lite`, for local models with a small context. Lite offers 16 tools for drawing, text, simple photo edits and checkpoints. That halves what the tool list costs in every request (about 6,200 tokens instead of 12,400), and Lite's pictures are smaller (512 pixels). Any other word stops the server with an error. Not offered in Claude Desktop, which runs big models. See "Small local models: the lite profile" below.
 - **GIMP_MCP_PREVIEW_SIZE**: the longest side of the pictures the model gets (128 to 2048). Empty means `768` pixels, or `512` in the lite profile; a number set here wins in either profile. The picture after each change is two thirds of it. Smaller pictures cost a local model fewer tokens; the model can still ask for a bigger one. In Claude Desktop: **Preview size (pixels)**.
 - A bad number in the rounds, timeout or preview size setting is ignored: the server uses the default and writes a warning to the app's log.
 - **GIMP_MCP_ACTIVITY_LOG**: where every tool call is written as one line, so you can follow along; empty means `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`, `off` turns it off. Watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
+
+#### Small local models: the lite profile
+
+A local model (for example a Qwen-VL model in LM Studio) has a small context, and every tool's description is sent with each request. To give it fewer tools and smaller pictures, change one line in the `"env"` part of your config:
+
+```json
+"GIMP_MCP_PROFILE": "lite",
+```
+
+Keep `"GIMP_MCP_PREVIEW_SIZE": ""` empty, so Lite's smaller pictures are used; a number there wins over the profile. Save and fully restart the app. Lite still needs a context of more than about 6,000 tokens before the chat even starts: set the model's context length to 16,000 or more in the app (in LM Studio: the model's load settings).
+
+To see it from a terminal in this folder (PowerShell), start the server with Lite on:
+
+```
+$env:GIMP_MCP_PROFILE = "lite"; uv run gimp-mcp
+```
+
+The server then waits for an app to talk to it over stdin; press Ctrl+C to stop. The `$env:` value lasts until you close that PowerShell window. A typo like `lte` stops it straight away with a message saying what's wrong. MCP Inspector (`uv run mcp dev ...`) always shows every tool, because it skips the step that removes them.
 
 ### Ollama (gimp-agent)
 
