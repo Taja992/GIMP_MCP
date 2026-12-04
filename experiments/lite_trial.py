@@ -33,13 +33,7 @@ import pydantic_ai
 from fastmcp.client.transports import StdioTransport
 from pydantic_ai import Agent, OutputTokenLimitExceeded, UsageLimitExceeded, capture_run_messages
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-)
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -49,6 +43,7 @@ from gimp_agent.gimp_client import open_image_ids, ping_problem, take_preview
 from gimp_agent.judge import VerdictCutOffError, judge_picture
 from gimp_agent.model_check import context_copy_name
 from gimp_agent.ollama import ollama_model
+from gimp_agent.run_record import CallOutcome, tool_calls
 from gimp_agent.settings import (
     judge_model_from_env,
     load_settings,
@@ -60,9 +55,6 @@ from gimp_mcp.config import FULL, LITE, PROFILES, Profile
 
 MAX_TOOL_CALLS = 15  # per request: room for 3 rounds of change + look, not for a loop
 EDIT_SOURCE = Path(__file__).parent / "judge_eval" / "square_and_circle.png"
-# A tool reply PydanticAI marks this way had bad arguments (the schema refused them) or
-# an MCP error; the model is asked to call again.
-REFUSED_OUTCOMES = ("retried", "failed")
 PICTURES = Path(tempfile.gettempdir()) / "gimp_mcp_lite_trial"
 ANSWER_CHARS = 300  # of the model's final answer, printed: does it judge, and how?
 
@@ -123,19 +115,9 @@ class Calls:
         return self.tools.count("get_preview")
 
 
-def is_failed_reply(content: object) -> bool:
-    """True for a tool reply with "ok": false (alone, or next to a picture)."""
-    if isinstance(content, dict):
-        return content.get("ok") is False
-    if isinstance(content, list):
-        return any(is_failed_reply(part) for part in content)
-    return False
-
-
 def count_calls(messages: list[ModelMessage]) -> Calls:
     """Count the tool calls, bad calls and tokens in one chat's messages."""
     tools: list[str] = []
-    refused = failed = 0
     tokens: list[int] = []
     had_instructions = False
     answer = ""
@@ -146,20 +128,13 @@ def count_calls(messages: list[ModelMessage]) -> Calls:
             answer = text.strip() or answer  # the last thing it said wins
             if message.usage.input_tokens:
                 tokens.append(message.usage.input_tokens)
-            continue
-        # Otherwise a ModelRequest: what was sent to the model (prompt, tool replies).
-        had_instructions = had_instructions or bool(message.instructions)
-        for part in message.parts:
-            if not isinstance(part, ToolReturnPart):
-                continue
-            if part.outcome in REFUSED_OUTCOMES:  # PydanticAI couldn't run the call
-                refused += 1
-            elif is_failed_reply(part.content):  # our tool ran and said what was wrong
-                failed += 1
+        else:  # a ModelRequest: what was sent to the model (prompt, tool replies)
+            had_instructions = had_instructions or bool(message.instructions)
+    outcomes = [call.outcome for call in tool_calls(messages)]
     return Calls(
         tools=tuple(tools),
-        refused=refused,
-        failed=failed,
+        refused=outcomes.count(CallOutcome.REFUSED),
+        failed=outcomes.count(CallOutcome.FAILED),
         model_requests=sum(isinstance(message, ModelResponse) for message in messages),
         first_tokens=tokens[0] if tokens else None,
         peak_tokens=max(tokens) if tokens else None,
@@ -220,7 +195,7 @@ async def judge_result(
         return "no new image"
     (folder / f"{case.name}.png").write_bytes(preview.png)
     try:
-        verdict = await judge_picture(case.expected, preview.png, judge)
+        verdict = (await judge_picture(case.expected, preview.png, judge)).verdict
     except VerdictCutOffError:
         return "not judged (the judge's answer was cut off)"
     failed = verdict.failed()

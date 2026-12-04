@@ -33,6 +33,7 @@ from gimp_agent.draw import (
     draw_prompt,
 )
 from gimp_agent.gimp_client import gimp_server
+from gimp_agent.run_record import CallOutcome, ToolCall
 
 pytestmark = pytest.mark.anyio
 
@@ -64,11 +65,13 @@ async def test_model_draws_with_execute_python_and_sees_a_picture_without_checkl
         seen["reply"] = tool_returns(messages)[0].content
         return ModelResponse(parts=[TextPart("Drew a red circle.")])
 
-    note = await draw(
+    attempt = await draw(
         REQUEST, {}, server=agent_server, model=FunctionModel(fake_model), protected=NOT_YOURS
     )
 
-    assert note == "Drew a red circle."
+    assert attempt.note == "Drew a red circle."
+    assert attempt.tool_calls == (ToolCall("execute_python", CallOutcome.OK),)
+    assert attempt.tokens.total > 0  # FunctionModel reports token counts like a real model
     assert seen["tools"] == DRAW_TOOLS | AGENT_TOOLS  # ping_gimp, get_preview etc. filtered out
     assert [r["cmd"] for r in bridge.requests] == ["execute_python", "export_preview"]
     assert bridge.requests[0]["args"]["code"] == CODE
@@ -104,10 +107,13 @@ async def test_runaway_model_is_stopped_by_the_tool_call_cap(agent_server: MCPTo
     def always_draw(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ToolCallPart("execute_python", {"code": CODE})])
 
-    note = await draw(
+    attempt = await draw(
         REQUEST, {}, server=agent_server, model=FunctionModel(always_draw), protected=NOT_YOURS
     )
-    assert note == f"Stopped after {MAX_TOOL_CALLS} tool calls."
+    assert attempt.note == f"Stopped after {MAX_TOOL_CALLS} tool calls."
+    # The run ended with an exception, yet the calls it made are still reported.
+    assert attempt.tool_calls
+    assert {call.name for call in attempt.tool_calls} == {"execute_python"}
 
 
 async def test_runaway_answer_is_cut_off_without_crashing_the_run(agent_server: MCPToolset):
@@ -118,11 +124,11 @@ async def test_runaway_answer_is_cut_off_without_crashing_the_run(agent_server: 
         seen["max_tokens"] = (info.model_settings or {}).get("max_tokens")
         return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
 
-    note = await draw(
+    attempt = await draw(
         REQUEST, {}, server=agent_server, model=FunctionModel(runaway), protected=NOT_YOURS
     )
     assert seen["max_tokens"] == MAX_ANSWER_TOKENS  # the cap reaches the model
-    assert note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
+    assert attempt.note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
 
 
 def test_first_round_prompt_is_just_the_request():

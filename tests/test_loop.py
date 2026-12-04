@@ -15,6 +15,7 @@ from mock_bridge import (
 )
 from pydantic_ai.mcp import MCPToolset
 
+from gimp_agent.draw import DrawAttempt
 from gimp_agent.judge import Verdict
 from gimp_agent.loop import (
     NO_PICTURE,
@@ -24,12 +25,26 @@ from gimp_agent.loop import (
     run_loop,
     summary,
 )
+from gimp_agent.run_record import Tokens
 from gimp_mcp.activity import SCHEMA_VERSION
 
 pytestmark = pytest.mark.anyio
 
 REQUEST = "a red circle in the middle"
 OFF_CENTER = {"layout": "the circle is in the bottom-right corner"}
+
+
+async def test_a_round_keeps_its_picture_and_both_token_counts(agent_server: MCPToolset):
+    # The eval saves these: what the judge saw, and what drawing and judging cost.
+    rounds = await run_loop(
+        REQUEST, server=agent_server, model=FakeModel([{}]).model, max_rounds=1, report=print
+    )
+
+    [done] = rounds
+    assert done.picture is not None and done.picture.startswith(b"\x89PNG")
+    assert done.draw_tokens is not None and done.draw_tokens.total > 0
+    assert done.judge_tokens is not None and done.judge_tokens.total > 0
+    assert done.tool_calls == ()  # the fake drawer only says it drew
 
 
 async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
@@ -208,9 +223,9 @@ async def test_layers_are_protected_from_the_first_draw(
     # run_loop lists the layers before round 1, so even round 1 can't remove one.
     seen: list[frozenset[int]] = []
 
-    async def spy(*args: object, protected: frozenset[int], **kwargs: object) -> str:
+    async def spy(*args: object, protected: frozenset[int], **kwargs: object) -> DrawAttempt:
         seen.append(protected)
-        return "Drew."
+        return DrawAttempt("Drew.", tool_calls=(), tokens=Tokens(0, 0))
 
     monkeypatch.setattr("gimp_agent.loop.draw", spy)
     await run_loop(

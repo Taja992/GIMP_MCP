@@ -55,9 +55,12 @@ src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
   draw.py              # one drawing attempt: the drawer's tools (DRAW_TOOLS), remove_my_layer, the remove_layer refusal
   judge.py             # picture -> Verdict (PASS/FAIL per check)
   loop.py              # the rounds, agent_round log lines, summary, drive()
+  run_record.py        # tool calls + token counts read from a PydanticAI message list (draw, judge, lite_trial)
   pixel_checks.py      # deterministic picture checks (Pillow): picture in, CheckOutcome out
   eval_cases.py        # the fixed test cases (data): request, setup, check list
-  evaluate.py          # --eval: runs the cases through run_loop, exports, checks, scoreboard
+  evaluate.py          # --eval: runs the cases through run_loop, exports, checks, saves each case
+  eval_results.py      # the saved format (Pydantic): run.json, <case>.json, pictures; load_results
+  eval_report.py       # shows saved results: terminal scoreboard, use_cases.md (also --report)
 tests/                 # see "Tests" below
 experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval, lite_trial
 docs/
@@ -214,20 +217,25 @@ cli.main ──► loop.drive ──► model_check (Ollama ready?) ──► gi
 ### Evaluation (`gimp-agent --eval`)
 
 ```
-evaluate.run_eval ──► ollama.ready_models ──► gimp_client.gimp_server()
-   └─ per case (eval_cases.CASES): prepare (setup) ──► loop.run_loop ──► collect_evidence ──► case.checks ──► CaseResult
-                                                                         (export_png full size,   (pixel_checks: Pillow,
-                                                                          setup image's layers)    no model)
+evaluate.run_eval ──► ollama.ready_models ──► write_run (run.json) ──► gimp_client.gimp_server()
+   └─ per case (eval_cases.CASES): prepare (setup) ──► loop.run_loop ──► collect_evidence ──► case.checks ──► SavedCase ──► write_case
+                                                                         (export_png full size,   (pixel_checks: Pillow,     (<case>.json +
+                                                                          setup image's layers)    no model)                  round pictures)
+   └─ at the end: eval_report.scoreboard (terminal) and write_use_cases ──► load_results ──► use_cases.md
 ```
+
+- **One data source:** `use_cases.md` (and later the live page) is made from the saved files via `load_results`, never from objects in memory; `gimp-agent --report FOLDER` rebuilds it without models or GIMP. The files are Pydantic models (`SavedRun`, `SavedCase`, `SavedRound`; `schema_version` 1) holding the dataclasses `CheckOutcome`, `ToolCall` and `Tokens` directly. `SavedCase` owns the scoring (`judge_passed`, `checks_passed`, `judge_was`, `tokens`).
+- Per round: the picture the judge saw (`Round.picture`), the drawer's tool calls with outcome ok/refused/failed and both token counts (Ollama's own, summed over the answers: `run_record`), read from PydanticAI's messages; `draw()` returns `DrawAttempt` and `judge_picture()` returns `Judgment`. `capture_run_messages` keeps the calls of a draw step cut off by a limit.
+- Each case is written as soon as it finishes, so a crash later keeps the earlier cases.
 
 - Same loop as a normal run; each case adds a setup (`Setup.OPEN_PHOTO`: a Pillow-made `source_photo()` saved and opened; `Setup.SIGNATURE`: a canvas with a protected empty layer) and a check list.
 - The case's picture = the image the judge saw last, **if** it wasn't open before the case (otherwise it belongs to an earlier case or the user, and the case made none). It's exported with GIMP's own PNG export (exact size, real alpha) to `eval_results/<date_time>/<case>.png` (git-ignored) and checked there.
-- Each case is scored twice: the judge's last verdict and the deterministic checks. `CaseResult.judge_right` = the judge passed exactly when the request is `possible` and every check passed; the scoreboard calls the rest "too kind" or "too strict".
+- Each case is scored twice: the judge's last verdict and the deterministic checks. `SavedCase.judge_was` is "right" when the judge passed exactly when the request is `possible` and every check passed, otherwise "too kind" or "too strict".
 - A GIMP refusal during setup or export (`ToolFailedError`, `LayerListError`) fails that case only ("the case ran to the end"); a removed protected layer (`LayerRemovedError`) still gets its checks.
 
 ## Tests
 
-- No GIMP, no Ollama: `tests/mock_bridge.py` is a real TCP fake bridge (`replying_to(cmd, reply)` swaps one command's answer; `ok_reply`/`error_reply` build replies); `fake_ollama.py` fakes Ollama's HTTP API; `fake_models.FakeModel` (a PydanticAI `FunctionModel` that draws by saying so and judges from a verdict list) plus `fake_verdict` fake the models.
+- No GIMP, no Ollama: `tests/mock_bridge.py` is a real TCP fake bridge (`replying_to(cmd, reply)` swaps one command's answer; `ok_reply`/`error_reply` build replies); `fake_ollama.py` fakes Ollama's HTTP API; `fake_models.FakeModel` (a PydanticAI `FunctionModel` that draws by saying so and judges from a verdict list) plus `fake_verdict` fake the models; `fake_results.py` holds hand-made saved eval results (`RUN`, `a_case`, `a_round`).
 - `conftest.py` holds fixtures only: `bridge`, `client`, `mcp_client` (in-memory `Client(server)`), `call_tool` (fresh bridge with custom replies per call), `agent_server` (the real server as a child process), `agent_server_with(reply)` (the same on a mock bridge with the test's own replies), and an autouse temp activity log. Plain helpers live in `helpers.py`; Ruff bans importing `conftest`.
 - One `test_<module>.py` per module, plus guard tests that scan the source or compare two places: `test_config` (settings in one place), `test_gimp_client` (one door to GIMP), `test_gimp_traps` (known GIMP API traps, undo steps, socket calls), `test_server` (every tool file registered, nothing imports `gimp_mcp.server`), `test_error_types` (every error type explained below), `test_bridge_limits` (tool limits and choices = the bridge's), `test_bridge_modules` (the bridge package's imports: modules exist, nobody imports the plug-in file, GIMP versions picked first), `test_versions`, `test_manifest`, `test_settings`. Every guard has a "guard fires" test that feeds it the mistake it guards against.
 

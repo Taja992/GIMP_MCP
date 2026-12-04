@@ -4,6 +4,7 @@
     uv run --extra agent gimp-agent --check                # is everything ready?
     uv run --extra agent gimp-agent "a red circle on white"  # draw, check, fix
     uv run --extra agent gimp-agent --eval [--case circle,crop]  # the fixed test cases
+    uv run --extra agent gimp-agent --report eval_results/<run>  # rebuild use_cases.md
 
 Its packages (PydanticAI) are optional, so plain server users don't download them:
 if they're missing, the command says how to run it instead of failing on an import.
@@ -13,6 +14,7 @@ Settings come from `.env` in the repo folder (see settings.py); --setup makes it
 import argparse
 import asyncio
 import importlib.util
+from pathlib import Path
 
 from gimp_agent.model_check import check_model, models_from_env
 from gimp_agent.settings import (
@@ -55,6 +57,22 @@ def run_eval(case_names: list[str] | None) -> int:
     return asyncio.run(evaluate_cases(case_names))
 
 
+def run_report(folder: Path) -> int:
+    """Rebuild use_cases.md from a run folder's saved results; returns the exit code.
+
+    Imported lazily for the same reason as run_request. Needs no models and no GIMP.
+    """
+    from gimp_agent.eval_report import write_use_cases  # lazy on purpose, see above
+    from gimp_agent.eval_results import ResultsError
+
+    try:
+        print(f"Wrote {write_use_cases(folder)}")
+    except ResultsError as error:
+        print(f"Problem: {error}")
+        return 1
+    return 0
+
+
 def case_list(text: str) -> list[str]:
     """Turn --case's text into names: "circle, crop" -> ["circle", "crop"]."""
     return [name.strip() for name in text.split(",") if name.strip()]
@@ -70,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="gimp-agent",
         description="Ollama agent that draws in GIMP and checks its own work.",
     )
-    # A request, --setup or --check: one at a time. argparse refuses two and says why.
+    # One mode at a time (a request, --setup, --check, --eval, --report): argparse refuses two.
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("request", nargs="?", help='what to make, e.g. "a red circle on white"')
     modes.add_argument(
@@ -88,6 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="run the fixed test cases and score each one (needs GIMP and Ollama)",
     )
+    modes.add_argument(
+        "--report",
+        type=Path,
+        metavar="FOLDER",
+        help="rebuild use_cases.md from an --eval run's folder (no GIMP or models needed)",
+    )
     parser.add_argument(
         "--case",
         type=case_list,
@@ -101,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     if not extras_installed():
         print(INSTALL_HINT)
         return 1
+    if args.report:  # reads saved files only: no .env needed
+        return run_report(args.report)
     if not (args.request or args.setup or args.check or args.eval):
         parser.print_help()
         return 0

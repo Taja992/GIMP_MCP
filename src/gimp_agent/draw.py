@@ -8,7 +8,13 @@ step only draws.
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic_ai import Agent, OutputTokenLimitExceeded, RunContext, UsageLimitExceeded
+from pydantic_ai import (
+    Agent,
+    OutputTokenLimitExceeded,
+    RunContext,
+    UsageLimitExceeded,
+    capture_run_messages,
+)
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -17,6 +23,7 @@ from pydantic_ai.toolsets import ToolsetTool, WrapperToolset
 from pydantic_ai.usage import UsageLimits
 
 from gimp_agent.gimp_client import remove_layer
+from gimp_agent.run_record import Tokens, ToolCall, tokens_used, tool_calls
 
 # Only what drawing needs; Python pings and takes the judge's preview itself. A short
 # tool list helps small models pick the right tool. execute_python stays as a fallback
@@ -54,6 +61,15 @@ REMOVE_LAYER_REFUSED = {
         "hint": "To draw a part again, call remove_my_layer with its layer id.",
     },
 }
+
+
+@dataclass(frozen=True)
+class DrawAttempt:
+    """What one draw step did: the model's note, its tool calls and the tokens it used."""
+
+    note: str  # the model's one-line note, or why the attempt was cut off
+    tool_calls: tuple[ToolCall, ...]
+    tokens: Tokens
 
 
 @dataclass(frozen=True)
@@ -147,8 +163,8 @@ async def draw(
     thinking: bool = False,
     image_id: int | None = None,
     own_layers: dict[int, str] | None = None,
-) -> str:
-    """Let the model make one drawing attempt; return its short note on what it did.
+) -> DrawAttempt:
+    """Let the model make one drawing attempt: its note, tool calls and tokens.
 
     Args:
         request: What the user asked for, e.g. "a red circle in the middle".
@@ -160,18 +176,22 @@ async def draw(
         own_layers: Layers the model made in earlier rounds (id -> name).
         protected: Layers that existed before the run; remove_my_layer refuses them.
     """
-    try:
-        result = await draw_agent.run(
-            draw_prompt(request, fails, image_id, own_layers),
-            model=model,
-            deps=DrawDeps(server, protected),
-            toolsets=[WithoutLayerRemoval(server.filtered(is_draw_tool))],
-            usage_limits=UsageLimits(tool_calls_limit=MAX_TOOL_CALLS),
-            model_settings=ModelSettings(thinking=thinking, max_tokens=MAX_ANSWER_TOKENS),
-        )
-    # Neither is fatal: whatever got drawn is still in GIMP, and the judge will look at it.
-    except UsageLimitExceeded:
-        return f"Stopped after {MAX_TOOL_CALLS} tool calls."
-    except OutputTokenLimitExceeded:
-        return f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
-    return result.output
+    # capture_run_messages keeps the messages even when the run stops with an exception,
+    # so a cut-off attempt still reports what it called.
+    with capture_run_messages() as messages:
+        try:
+            result = await draw_agent.run(
+                draw_prompt(request, fails, image_id, own_layers),
+                model=model,
+                deps=DrawDeps(server, protected),
+                toolsets=[WithoutLayerRemoval(server.filtered(is_draw_tool))],
+                usage_limits=UsageLimits(tool_calls_limit=MAX_TOOL_CALLS),
+                model_settings=ModelSettings(thinking=thinking, max_tokens=MAX_ANSWER_TOKENS),
+            )
+            note = result.output
+        # Neither is fatal: whatever got drawn is still in GIMP, and the judge will look at it.
+        except UsageLimitExceeded:
+            note = f"Stopped after {MAX_TOOL_CALLS} tool calls."
+        except OutputTokenLimitExceeded:
+            note = f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
+    return DrawAttempt(note, tool_calls(messages), tokens_used(messages))

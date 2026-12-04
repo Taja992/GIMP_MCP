@@ -40,6 +40,7 @@ How each feature works, in plain words. One heading per feature.
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
 - [Evaluates the agent](#evaluates-the-agent)
+- [Saves results and the use-case file](#saves-results-and-the-use-case-file)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -390,6 +391,15 @@ How each feature works, in plain words. One heading per feature.
 - Two cases must fail cleanly: a missing file, and deleting a protected layer.
 - An image open before the case started never counts as that case's picture.
 - A GIMP refusal fails that one case; the next case still runs.
+
+## Saves results and the use-case file
+
+- Each case is saved as JSON when it finishes, with the picture the judge saw each round.
+- Saved files are Pydantic models: one class writes the JSON and reads it back checked (like System.Text.Json).
+- Each round records the drawer's tool calls (ok, refused, failed) and Ollama's token counts.
+- `use_cases.md` is made from the saved files only, so it shows exactly what was saved.
+- `gimp-agent --report <folder>` rebuilds it without GIMP or models.
+- For graders, copy a good run's folder to `docs/evaluation/` by hand.
 
 ## Activity log
 

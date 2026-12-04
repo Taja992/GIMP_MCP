@@ -69,7 +69,8 @@ async def main() -> int:
     right = 0
     for case in CASES:
         started = time.perf_counter()
-        verdict = await judge_picture(case.request, (PICTURES / case.picture).read_bytes(), model)
+        picture = (PICTURES / case.picture).read_bytes()
+        verdict = (await judge_picture(case.request, picture, model)).verdict
         failed = verdict.failed()
         ok = not failed if not case.must_fail else bool(failed.keys() & case.must_fail)
         right += ok

@@ -5,11 +5,14 @@ The checks come from guidance.CHECKS, the same list chat apps get as a checklist
 so both ways of looping check the same things.
 """
 
+from dataclasses import dataclass
+
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, BinaryContent, NativeOutput, OutputTokenLimitExceeded
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
+from gimp_agent.run_record import Tokens, tokens_used
 from gimp_mcp.guidance import CHECKS
 
 MEANINGS = dict(CHECKS)  # check name -> what it means; a renamed check fails at import
@@ -106,9 +109,17 @@ judge_agent = Agent(
 )
 
 
+@dataclass(frozen=True)
+class Judgment:
+    """The judge's verdict, and the tokens it took (retries included)."""
+
+    verdict: Verdict
+    tokens: Tokens
+
+
 async def judge_picture(
     request: str, picture: bytes, model: Model, thinking: bool = False
-) -> Verdict:
+) -> Judgment:
     """Ask the model to judge a picture against the user's request.
 
     Args:
@@ -135,4 +146,4 @@ async def judge_picture(
             f"The judge's answer passed {MAX_VERDICT_TOKENS} tokens and was cut off, "
             "so nobody checked this picture."
         ) from error
-    return result.output
+    return Judgment(result.output, tokens_used(result.all_messages()))

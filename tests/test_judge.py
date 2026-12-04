@@ -9,6 +9,7 @@ from pydantic_ai import BinaryContent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
+from pydantic_ai.usage import RequestUsage
 
 from gimp_agent.judge import (
     JUDGE_INSTRUCTIONS,
@@ -17,6 +18,7 @@ from gimp_agent.judge import (
     VerdictCutOffError,
     judge_picture,
 )
+from gimp_agent.run_record import Tokens
 from gimp_mcp.guidance import CHECKS
 
 pytestmark = pytest.mark.anyio
@@ -56,24 +58,24 @@ async def test_listed_differences_overrule_an_all_pass():
     # The 8B judge described a wrong smiley correctly and still passed every check:
     # code counts any listed difference as a failed brief.
     reply = {**answer(), "differences": ["the smile is a flat oval", "the eyes are outside"]}
-    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(reply))
+    verdict = (await judge_picture(REQUEST, PICTURE, fake_judge(reply))).verdict
     assert verdict.failed() == {"brief": "the smile is a flat oval; the eyes are outside"}
 
 
 async def test_real_fails_are_kept_as_they_are_when_differences_are_listed():
     reply = {**answer({"layout": "bottom-right"}), "differences": ["not centered"]}
-    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(reply))
+    verdict = (await judge_picture(REQUEST, PICTURE, fake_judge(reply))).verdict
     assert verdict.failed() == {"layout": "bottom-right"}
 
 
 async def test_all_pass_gives_no_fails():
-    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(answer()))
+    verdict = (await judge_picture(REQUEST, PICTURE, fake_judge(answer()))).verdict
     assert verdict.failed() == {}
 
 
 async def test_fails_are_listed_with_reasons():
     reply = answer({"colors": "the circle is blue", "fit": "cut off at the right"})
-    verdict = await judge_picture(REQUEST, PICTURE, fake_judge(reply))
+    verdict = (await judge_picture(REQUEST, PICTURE, fake_judge(reply))).verdict
     assert verdict.failed() == {"colors": "the circle is blue", "fit": "cut off at the right"}
 
 
@@ -113,9 +115,24 @@ async def test_answer_missing_a_check_is_retried():
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[TextPart(content=json.dumps(replies.pop(0)))])
 
-    verdict = await judge_picture(REQUEST, PICTURE, FunctionModel(respond))
+    verdict = (await judge_picture(REQUEST, PICTURE, FunctionModel(respond))).verdict
     assert verdict.failed() == {}
     assert replies == []  # both answers were used: the first was sent back
+
+
+async def test_the_judgments_tokens_count_every_answer_retries_included():
+    incomplete = answer()
+    del incomplete["edges"]
+    replies = [incomplete, answer()]
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        reply = json.dumps(replies.pop(0))
+        return ModelResponse(
+            parts=[TextPart(content=reply)], usage=RequestUsage(input_tokens=100, output_tokens=20)
+        )
+
+    judgment = await judge_picture(REQUEST, PICTURE, FunctionModel(respond))
+    assert judgment.tokens == Tokens(input_tokens=200, output_tokens=40)  # two answers
 
 
 async def test_the_answer_cap_reaches_the_model_with_thinking_on_too():

@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pytest
 from dotenv import dotenv_values
+from fake_results import RUN, a_case
 
 from gimp_agent import cli, settings
+from gimp_agent.eval_report import USE_CASES_FILE
+from gimp_agent.eval_results import write_case, write_run
 from gimp_agent.model_check import JUDGE_NEEDS, NEEDED_CAPABILITIES, ModelCheck
 from gimp_agent.settings import JUDGE_MODEL_SETTING, MODEL_SETTING, THINKING_SETTING
 
@@ -74,6 +77,24 @@ def test_eval_runs_the_chosen_cases(monkeypatch, argv, names):
     monkeypatch.setattr(cli, "run_eval", fake_run_eval)
     assert cli.main(argv) == 0
     assert picked == [names]
+
+
+def test_report_rebuilds_the_use_case_file_without_settings(monkeypatch, capsys, tmp_path):
+    # No .env and no models: --report only reads saved files.
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    monkeypatch.setattr(settings, "ENV_FILE", tmp_path / "missing.env")
+    write_run(RUN, tmp_path)
+    write_case(a_case("circle"), tmp_path)
+
+    assert cli.main(["--report", str(tmp_path)]) == 0
+    assert (tmp_path / USE_CASES_FILE).exists()
+    assert capsys.readouterr().out.startswith("Wrote ")
+
+
+def test_report_on_a_folder_that_isnt_a_run_says_so(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    assert cli.main(["--report", str(tmp_path)]) == 1
+    assert capsys.readouterr().out.startswith("Problem: ")
 
 
 @pytest.mark.parametrize(("ok", "exit_code"), [(True, 0), (False, 1)])
