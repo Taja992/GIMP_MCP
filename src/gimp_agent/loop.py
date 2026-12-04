@@ -68,12 +68,21 @@ class Round:
         return self.verdict.failed() if self.verdict else {"brief": self.not_judged}
 
 
-def log_round(done: Round, request: str, max_rounds: int) -> None:
-    """Add the round to the activity log, so watch_activity.py shows it between tool calls."""
+def log_event(kind: str, **fields: object) -> None:
+    """Add one gimp-agent line to the server's activity log (skipped when the log is off)."""
     path = log_path_from_env()
-    if path is None:  # GIMP_MCP_ACTIVITY_LOG=off
-        return
-    event = new_event(
+    if path is not None:  # None: GIMP_MCP_ACTIVITY_LOG=off
+        append_event(path, new_event(kind, **fields))
+
+
+def log_phase(phase: str, number: int, max_rounds: int) -> None:
+    """Say what gimp-agent starts now ("drawing", "judging"), so a long wait doesn't look frozen."""
+    log_event("agent_phase", phase=phase, round=number, max_rounds=max_rounds)
+
+
+def log_round(done: Round, request: str, max_rounds: int) -> None:
+    """Add the round to the activity log, so the viewers show it between tool calls."""
+    log_event(
         "agent_round",
         round=done.number,
         max_rounds=max_rounds,
@@ -86,7 +95,6 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
         failed=done.failed,
         duration_ms=round(done.seconds * 1000),
     )
-    append_event(path, event)
 
 
 def image_to_judge(*, target: int | None, fixing: int | None, made: Collection[int]) -> int | None:
@@ -141,6 +149,7 @@ async def run_loop(
     own_layers: dict[int, str] = {}  # layers the drawer made (id -> name)
     for number in range(1, max_rounds + 1):
         report(f"Round {number}/{max_rounds}: drawing...")
+        log_phase("drawing", number, max_rounds)
         started = time.perf_counter()
         attempt = await draw(
             request,
@@ -162,6 +171,7 @@ async def run_loop(
         if preview is not None:
             judged_id = image_id = preview.image_id
             report("  judging...")
+            log_phase("judging", number, max_rounds)
             try:
                 judgment = await judge_picture(request, preview.png, judge_model or model, thinking)
             except VerdictCutOffError as error:  # not fatal: the next round is judged again

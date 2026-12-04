@@ -44,7 +44,8 @@ src/gimp_mcp/          # the MCP server (no PydanticAI, never reads .env)
   imaging.py           # shrink, checkerboard, grid overlay, tiles, comparisons (Pillow)
   geometry.py          # plain math: smooth curve handles (Catmull-Rom), power-of-two sizes
   guidance.py          # change-look-fix routine: CHECKS, instructions/checklist texts, texture checks
-  activity.py          # activity-log middleware, new_event / append_event
+  activity.py          # activity-log middleware (tool calls + their pictures, tool lists), new_event / append_event
+  activity_reader.py   # follows the log as it grows (rollover-safe), parse_event; shared by both viewers
 src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
   settings.py          # every GIMP_AGENT_* setting, the .env file, the child server's environment
   cli.py               # the gimp-agent command (starts without the extra)
@@ -54,13 +55,17 @@ src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
   gimp_client.py       # the agent's only door to GIMP: starts our server, ping, preview, images, layers, remove a layer, window, open/make/export for the eval
   draw.py              # one drawing attempt: the drawer's tools (DRAW_TOOLS), remove_my_layer, the remove_layer refusal
   judge.py             # picture -> Verdict (PASS/FAIL per check)
-  loop.py              # the rounds, agent_round log lines, summary, drive()
+  loop.py              # the rounds, agent_phase / agent_round log lines, summary, drive()
   run_record.py        # tool calls + token counts read from a PydanticAI message list (draw, judge, lite_trial)
   pixel_checks.py      # deterministic picture checks (Pillow): picture in, CheckOutcome out
   eval_cases.py        # the fixed test cases (data): request, setup, check list
   evaluate.py          # --eval: runs the cases through run_loop, exports, checks, saves each case
   eval_results.py      # the saved format (Pydantic): run.json, <case>.json, pictures; load_results
   eval_report.py       # shows saved results: terminal scoreboard, use_cases.md (also --report)
+src/gimp_viewer/       # the live page (optional `viewer` extra: Streamlit)
+  cli.py               # the gimp-viewer command: builds the streamlit command line + theme
+  timeline.py          # what the page shows, from log events (no Streamlit)
+  page.py              # the Streamlit page: draws only
 tests/                 # see "Tests" below
 experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval, lite_trial
 docs/
@@ -181,9 +186,20 @@ What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`.
    "error_message": "GIMP bridge not connected (nothing answering on 127.0.0.1:10008)", "picture": false,
    "duration_ms": 2036, "pid": 6452}
   ```
-  `ok`/`error_type`/`error_message` come from our `{"ok": false, "error": {"type", "message"}}` replies (structured or JSON text); SDK failures (`isError`) are `ToolError` with the SDK's text as the message. `picture` is true when the reply carried an image (the image itself is never logged). String args and error messages over 200 chars are cut. `pid` tells apart servers run by different apps.
-- gimp-agent's `agent_round` events (same envelope): `round`, `max_rounds`, `request`, `note` (the drawer's), `image_id` (the image judged this round; null without a picture), `description` and `differences` (the judge's; null without a verdict), `passed`, `failed` (check -> reason), `duration_ms`.
-- Never written to stdout (stdout carries MCP in stdio mode). Viewer: `experiments/watch_activity.py` follows `GIMP_MCP_ACTIVITY_LOG`, opens the file only briefly so rollover works on Windows, and remembers the file's identity (device + file number): after a rollover it finishes the unread end of `activity.jsonl.1`, then reads the new file from its start. Tests: `tests/test_watch_activity.py`.
+  `ok`/`error_type`/`error_message` come from our `{"ok": false, "error": {"type", "message"}}` replies (structured or JSON text); SDK failures (`isError`) are `ToolError` with the SDK's text as the message. `picture` is true when the reply carried an image. `picture_file` (added for the live page) names the PNG the server saved in `activity.pictures_folder(log)` (`activity.jsonl` → `activity_pictures/`, names start with the time, newest `MAX_PICTURES` = 200 kept, null when there's no picture or it couldn't be saved; a failed save never fails the tool call). String args and error messages over 200 chars are cut. `pid` tells apart servers run by different apps.
+- `tools_listed` events (`activity.log_tool_list`, a second middleware): `tools` = the names an app was offered when it asked for the tool list (lite 16, full 34). MCP clients ask before calling tools, so every connection starts with one.
+- gimp-agent's events (same envelope, `activity.append_event` via `loop.log_event`): `agent_phase` when drawing or judging starts (`phase`, `round`, `max_rounds`), so a long wait shows; `agent_round` after each verdict: `round`, `max_rounds`, `request`, `note` (the drawer's), `image_id` (the image judged this round; null without a picture), `description` and `differences` (the judge's; null without a verdict), `passed`, `failed` (check -> reason), `duration_ms`.
+- Never written to stdout (stdout carries MCP in stdio mode). Reading: `activity_reader.py` (shared by both viewers) opens the file only briefly so rollover works on Windows, and remembers the file's identity (device + file number): after a rollover it finishes the unread end of `activity.jsonl.1`, then reads the new file from its start; `parse_event`, `error_text`. Viewers: `experiments/watch_activity.py` (terminal) and `gimp-viewer` (the live page, below). Tests: `test_activity_reader.py`, `test_watch_activity.py`, events built with `tests/fake_events.py`.
+
+### Live page (`gimp-viewer`)
+
+```
+gimp_viewer/cli.py ──► streamlit run gimp_viewer/page.py (theme as command-line options)
+page.py: live() fragment, every 1 s ──► Timeline.refresh() (activity_reader) ──► timeline.py functions ──► draw
+```
+
+- `timeline.py` holds every decision (processes in the log, tools offered vs used, what gimp-agent is doing now, which picture belongs to a round = the newest picture before its line), plain functions over events with no Streamlit, like a view model. `page.py` only draws: status metrics and a process filter on top, the play-by-play (newest first, at most 150 lines; tool calls open to arguments, error and picture; rounds as cards) beside the collapsible latest picture and the tool list.
+- One `Timeline` per browser tab (`st.session_state`); expanders have keys, so an opened line stays open through the refreshes. Settings come from `gimp_mcp.config` (same log path as the server). Theme in `cli.THEME` (light, slate blue, no purple; guarded by `test_viewer_cli.py`); `--client.toolbarMode=viewer` hides Streamlit's Deploy button. Tests: `test_timeline.py` and `test_viewer_page.py` (Streamlit's `AppTest`, no browser).
 - Known limit: two servers writing at once (two apps) share the file; a rollover can then fail with a "Logging error" on stderr, and logging carries on.
 
 ## Images & IDs

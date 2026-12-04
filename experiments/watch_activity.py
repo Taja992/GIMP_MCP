@@ -11,6 +11,7 @@ Stop with Ctrl+C. Example output:
     14:02:11  ping_gimp          ok        12 ms  {}
     14:02:13  get_preview        ok       480 ms  [picture]  {}
     14:02:15  execute_python     ERROR    310 ms  PythonDisabled: Python is turned off  {...}
+    14:02:16  round 1/3          judging...
     14:02:40  round 1/3          FAIL   layout: the circle is not centered
                 sees: a red circle in the bottom-right corner
                 differs: the circle is not in the middle
@@ -18,13 +19,12 @@ Stop with Ctrl+C. Example output:
 """
 
 import json
-import os
 import sys
 import time
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from gimp_mcp.activity_reader import error_text, parse_event, read_new_lines, start_position
 from gimp_mcp.bridge_client import JsonDict
 from gimp_mcp.config import ACTIVITY_LOG_SETTING, log_path_from_env
 
@@ -43,13 +43,16 @@ def cut(text: str, length: int) -> str:
 def format_event(event: JsonDict) -> list[str]:
     """Turn one log event into readable lines: one for a tool call, a few for a round."""
     clock = datetime.fromisoformat(event["time"]).astimezone().strftime("%H:%M:%S")
-    if event.get("event") == "agent_round":  # written by gimp-agent after each verdict
-        return format_round(clock, event)
+    match event.get("event"):
+        case "agent_round":  # written by gimp-agent after each verdict
+            return format_round(clock, event)
+        case "agent_phase":  # gimp-agent starts drawing or judging
+            label = f"round {event['round']}/{event['max_rounds']}"
+            return [f"{clock}  {label:<{TOOL_COLUMN}}  {event['phase']}..."]
+        case "tools_listed":  # an app asked which tools there are
+            return [f"{clock}  {'tools listed':<{TOOL_COLUMN}}  {len(event['tools'])} tools"]
     status = "ok" if event.get("ok") else "ERROR"
-    error = ""
-    if event.get("error_type"):
-        message = " ".join((event.get("error_message") or "").split())  # SDK messages span lines
-        error = f"{event['error_type']}: {message}  " if message else f"{event['error_type']}  "
+    error = f"{text}  " if (text := error_text(event)) else ""
     picture = "[picture]  " if event.get("picture") else ""
     args = cut(json.dumps(event.get("args", {})), MAX_ARGS_TEXT)
     tool = event.get("tool", "?")
@@ -78,75 +81,13 @@ def format_round(clock: str, event: JsonDict) -> list[str]:
     return lines
 
 
-@dataclass(frozen=True)
-class Position:
-    """Where reading stopped: which file (its identity) and how far into it."""
-
-    file_id: tuple[int, int] | None  # (device, file number); None while there's no file
-    offset: int
-
-
-def file_id(path: Path) -> tuple[int, int] | None:
-    """The file's identity, which stays the same when it's renamed; None if it's missing."""
-    try:
-        status = path.stat()
-    except OSError:
-        return None
-    return status.st_dev, status.st_ino
-
-
-def rotated(path: Path) -> Path:
-    """Where the server moves a full log: activity.jsonl -> activity.jsonl.1."""
-    return path.with_name(path.name + ".1")
-
-
-def read_from(path: Path, offset: int, *, to_the_end: bool = False) -> tuple[list[str], int]:
-    """Lines after `offset`, and the offset after them.
-
-    A last line without its newline is still being written: it's left for next time,
-    unless `to_the_end` (a file nobody writes to any more).
-    """
-    try:
-        with path.open("rb") as file:
-            if os.fstat(file.fileno()).st_size < offset:  # same file, emptied: start over
-                offset = 0
-            file.seek(offset)
-            data = file.read()
-    except OSError:  # renamed or deleted between looking and opening
-        return [], offset
-    if not to_the_end:
-        complete, newline, _partial = data.rpartition(b"\n")
-        if not newline:
-            return [], offset
-        data = complete + newline
-    # errors="replace": one broken byte shows as a question mark instead of stopping the viewer
-    return data.decode("utf-8", errors="replace").splitlines(), offset + len(data)
-
-
-def read_new_lines(path: Path, position: Position) -> tuple[list[str], Position]:
-    """Read lines added since `position`; return them and the new position.
-
-    Opens and closes the file every time: on Windows, keeping it open would stop the
-    server from starting a fresh file when this one gets big. When it does, the file
-    we were reading is now activity.jsonl.1: finish it first, then start the new one.
-    """
-    current = file_id(path)
-    lines: list[str] = []
-    if position.file_id is not None and current != position.file_id:
-        old = rotated(path)
-        if file_id(old) == position.file_id:
-            lines, _ = read_from(old, position.offset, to_the_end=True)
-        position = Position(current, 0)
-    if current is None:
-        return lines, Position(None, 0)
-    more, offset = read_from(path, position.offset)
-    return lines + more, Position(current, offset)
-
-
 def readable(line: str) -> list[str]:
     """One log line as display lines; a line we can't read is shown as it is."""
+    event = parse_event(line)
+    if event is None:
+        return [f"(unreadable line) {line}"]
     try:
-        return format_event(json.loads(line))
+        return format_event(event)
     except (ValueError, KeyError, TypeError, AttributeError):
         return [f"(unreadable line) {line}"]
 
@@ -158,8 +99,7 @@ def main() -> None:
     if path is None:
         print(f"The activity log is off ({ACTIVITY_LOG_SETTING}=off): nothing to watch.")
         return
-    start = 0 if "--all" in sys.argv or not path.exists() else path.stat().st_size
-    position = Position(file_id(path), start)
+    position = start_position(path, from_the_start="--all" in sys.argv)
 
     print(f"Watching {path} (Ctrl+C to stop)")
     try:

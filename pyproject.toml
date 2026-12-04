@@ -16,6 +16,8 @@ dependencies = [
 gimp-mcp = "gimp_mcp.server:main"
 # The Ollama agent (src/gimp_agent/cli.py). Needs the `agent` extra below.
 gimp-agent = "gimp_agent.cli:main"
+# The live web page (src/gimp_viewer/cli.py). Needs the `viewer` extra below.
+gimp-viewer = "gimp_viewer.cli:main"
 
 # Optional package sets, installed only on request: `uv run --extra agent gimp-agent`.
 # Claude Desktop / LM Studio users run only the server and never download these.
@@ -25,6 +27,9 @@ agent = [
     "pydantic-ai-slim[mcp,openai]>=2.78,<3", # talks to Ollama via its OpenAI-style API
     "python-dotenv>=1.2",                    # reads gimp-agent's .env settings file
 ]
+viewer = [
+    "streamlit>=1.68.0", # the live web page (gimp-viewer)
+]
 
 # How to build our code into an installable package (like a .csproj producing
 # an assembly). uv's own builder looks in src/ for the packages listed here.
@@ -33,11 +38,11 @@ requires = ["uv_build>=0.11.13,<0.12"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["gimp_mcp", "gimp_agent"] # the server, and the Ollama agent
+module-name = ["gimp_mcp", "gimp_agent", "gimp_viewer"] # the server, the Ollama agent, the live page
 
 [dependency-groups]
 dev = [
-    "gimp-mcp[agent]", # our own agent extra, so the agent's tests can run
+    "gimp-mcp[agent,viewer]", # our own extras, so the agent's and the page's tests can run
     "mcp[cli]>=2.3.0,<3",
     "pyright>=1.1.414",
     "pytest>=9.2.0",

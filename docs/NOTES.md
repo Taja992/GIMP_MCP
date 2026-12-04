@@ -42,6 +42,7 @@ How each feature works, in plain words. One heading per feature.
 - [Evaluates the agent](#evaluates-the-agent)
 - [Saves results and the use-case file](#saves-results-and-the-use-case-file)
 - [Activity log](#activity-log)
+- [Live page](#live-page)
 - [Tests without GIMP](#tests-without-gimp)
 
 ## Code quality tools
@@ -379,7 +380,7 @@ How each feature works, in plain words. One heading per feature.
 - Judges only the run's own image (never the user's); failed checks go back with its id, so it fixes that one.
 - At the end the final image opens in a GIMP window, if this run made it.
 - Runaway answers are capped (2,000 tokens, drawer and judge): a cut-off verdict fails that round, the run goes on.
-- The activity log shows every drawing tool call plus an `agent_round` line per verdict, live in `watch_activity.py`.
+- The activity log shows every drawing tool call, phase and verdict, live on the page or in `watch_activity.py`.
 
 ## Evaluates the agent
 
@@ -406,11 +407,22 @@ How each feature works, in plain words. One heading per feature.
 - Every tool call the model makes becomes one line: tool, args, ok or error (type and message), picture, time.
 - A middleware (like ASP.NET Core middleware) wraps every request, so nothing slips past, even refused calls.
 - File: `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`; `GIMP_MCP_ACTIVITY_LOG` changes it or sets it `off`.
-- Lines are JSON for a future frontend; adding fields is fine, renaming or removing one bumps `schema`.
-- `uv run python experiments/watch_activity.py` shows calls and agent rounds live, following the log setting.
-- Long code is shortened and images are never logged; the file rolls over at about 1 MB.
-- The viewer finishes the old file after a rollover, so no line is lost.
+- Lines are JSON for the live page; adding fields is fine, renaming or removing one bumps `schema`.
+- Pictures the server sends are saved next to the log (`activity_pictures/`, newest 200).
+- Also logged: the tool list each app gets, and when gimp-agent starts drawing or judging.
+- `uv run python experiments/watch_activity.py` shows it all in a terminal, following the log setting.
+- Long code is shortened; the file rolls over at about 1 MB, and readers finish the old file first.
 - Never printed to stdout, because stdout carries the MCP conversation.
+
+## Live page
+
+- `uv run --extra viewer gimp-viewer` opens a Streamlit page in the browser that follows the activity log.
+- Play-by-play, newest first: each tool call opens to its arguments, error and picture.
+- gimp-agent rounds are cards: what the judge saw, differences, PASS or FAIL, the picture it judged.
+- Beside it: the latest picture (collapsible) and every available tool with its call count.
+- Top: what gimp-agent is doing now, call and failure counts, and a filter per process.
+- All decisions live in `timeline.py` (no Streamlit, like a view model); `page.py` only draws.
+- Light theme with a slate-blue accent; a test keeps purple out of the colors.
 
 ## Tests without GIMP
 

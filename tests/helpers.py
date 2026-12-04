@@ -113,9 +113,10 @@ def json_text_of(result: CallToolResult) -> JsonDict:
     return json.loads(text.text)
 
 
-def read_events(path: Path) -> list[JsonDict]:
-    """Every event in an activity log file, oldest first."""
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+def read_events(path: Path, kind: str | None = None) -> list[JsonDict]:
+    """Every event in an activity log file (or only those of `kind`), oldest first."""
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return [event for event in events if kind is None or event["event"] == kind]
 
 
 def red_circle(offset: int = 0) -> Image.Image:

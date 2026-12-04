@@ -19,7 +19,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from gimp_mcp.activity import ActivityLog, log_tool_calls
+from gimp_mcp.activity import ActivityLog, log_tool_calls, log_tool_list
 from gimp_mcp.bridge_client import BridgeClient, BridgeError, JsonDict
 from gimp_mcp.config import (
     allow_python_from_env,
@@ -97,9 +97,9 @@ server = MCPServer(
     "GIMP",
     instructions=instructions_text(MAX_ROUNDS, PROFILE),  # change-look-fix (guidance.py)
     lifespan=lifespan,
-    # Every request passes through these first: the activity log (activity.py) and the
-    # shorter tool schemas the model reads (schema.py).
-    middleware=[log_tool_calls, compact_tool_list],
+    # Every request passes through these first: the activity log (activity.py: tool calls
+    # and tool lists) and the shorter tool schemas the model reads (schema.py).
+    middleware=[log_tool_calls, log_tool_list, compact_tool_list],
 )
 
 

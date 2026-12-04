@@ -150,10 +150,13 @@ async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, 
     assert rounds[0]["differences"] == []  # the judge's list (fake_verdict lists none)
     assert rounds[0]["schema"] == SCHEMA_VERSION  # same envelope as the server's lines
     assert {"time", "pid"} <= rounds[0].keys()
-    # Each round comes after its preview call, so the log reads in the order things happened.
-    # (The loop's own get_image_state calls for the layer checks are left out here.)
-    order = [e.get("tool") or "round" for e in events if e.get("tool") != "get_image_state"]
-    assert order == ["get_preview", "round", "get_preview", "round"]
+    # The log reads in the order things happened: a phase line when drawing and judging
+    # start, the preview, then the round. (The loop's own get_image_state calls for the
+    # layer checks and the server's tools_listed lines are left out here.)
+    shown = [e for e in events if e["event"] != "tools_listed"]
+    order = [e.get("tool") or e.get("phase") or "round" for e in shown]
+    order = [step for step in order if step != "get_image_state"]
+    assert order == ["drawing", "get_preview", "judging", "round"] * 2
 
 
 async def test_no_picture_counts_as_a_failed_brief(agent_server_with: AgentServerWith):
