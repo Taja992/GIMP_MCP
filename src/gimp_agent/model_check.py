@@ -84,6 +84,7 @@ def unexpected_answer(response: httpx2.Response) -> ModelCheck:
 
 def check_model(
     model: str,
+    *,
     ollama_url: str,
     transport: httpx2.BaseTransport | None = None,
     needs: Needs = NEEDED_CAPABILITIES,

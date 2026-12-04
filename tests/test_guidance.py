@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from helpers import SNAKE_CASE_WORD
 from mcp import Client
@@ -53,6 +55,27 @@ async def test_texts_name_only_real_tools_and_parameters(mcp_client: Client):
     for text in texts:
         unknown = set(SNAKE_CASE_WORD.findall(text)) - known
         assert not unknown, f"guidance mentions names no tool has: {sorted(unknown)}"
+
+
+def tools_not_named(text: str, tools: list[str]) -> list[str]:
+    """The tools `text` never names as a whole word (not after a dot: GIMP methods)."""
+    return [tool for tool in tools if not re.search(rf"(?<![.\w]){tool}\b", text)]
+
+
+async def test_instructions_name_every_tool(mcp_client: Client):
+    # The instructions fell behind once: checkpoints, procedures, palettes, variants and
+    # tiles/compare were missing for 15 steps. A model that only reads them (or an app
+    # that shows only them) wouldn't know those tools exist.
+    tools = [tool.name for tool in (await mcp_client.list_tools()).tools]
+
+    assert tools_not_named(instructions_text(3), tools) == []
+
+
+def test_tool_naming_guard_fires():
+    text = "Call ping_gimp first, then get_preview(tiles=2) and layer.fill()."
+
+    named = ["ping_gimp", "get_preview", "restore", "fill"]
+    assert tools_not_named(text, named) == ["restore", "fill"]  # .fill() is GIMP's, not ours
 
 
 def test_picture_text_says_when_the_image_was_guessed():

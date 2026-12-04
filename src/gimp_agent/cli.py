@@ -91,10 +91,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.setup:
             # flush: show each progress line at once, even when output goes to a file or pipe
             result = setup_model(
-                model, ollama_url, lambda line: print(line, flush=True), needs=needs
+                model,
+                ollama_url=ollama_url,
+                report=lambda line: print(line, flush=True),
+                needs=needs,
             )
         else:
-            result = check_model(model, ollama_url, needs=needs)
+            result = check_model(model, ollama_url=ollama_url, needs=needs)
         print(("OK: " if result.ok else "Problem: ") + result.message)
         all_ok = all_ok and result.ok
     return 0 if all_ok else 1

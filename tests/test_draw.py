@@ -64,7 +64,9 @@ async def test_model_draws_with_execute_python_and_sees_a_picture_without_checkl
         seen["reply"] = tool_returns(messages)[0].content
         return ModelResponse(parts=[TextPart("Drew a red circle.")])
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(fake_model), protected=NOT_YOURS)
+    note = await draw(
+        REQUEST, {}, server=agent_server, model=FunctionModel(fake_model), protected=NOT_YOURS
+    )
 
     assert note == "Drew a red circle."
     assert seen["tools"] == DRAW_TOOLS | AGENT_TOOLS  # ping_gimp, get_preview etc. filtered out
@@ -88,7 +90,9 @@ async def test_drawing_shows_up_in_the_activity_log(agent_server: MCPToolset, ac
         call = next(calls, None)
         return ModelResponse(parts=[call if call else TextPart("Done.")])
 
-    await draw(REQUEST, {}, agent_server, FunctionModel(fake_model), protected=NOT_YOURS)
+    await draw(
+        REQUEST, {}, server=agent_server, model=FunctionModel(fake_model), protected=NOT_YOURS
+    )
 
     tool_calls = [event for event in read_events(activity_log) if event["event"] == "tool_call"]
     assert [event["tool"] for event in tool_calls] == ["get_image_state", "execute_python"]
@@ -100,7 +104,9 @@ async def test_runaway_model_is_stopped_by_the_tool_call_cap(agent_server: MCPTo
     def always_draw(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ToolCallPart("execute_python", {"code": CODE})])
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(always_draw), protected=NOT_YOURS)
+    note = await draw(
+        REQUEST, {}, server=agent_server, model=FunctionModel(always_draw), protected=NOT_YOURS
+    )
     assert note == f"Stopped after {MAX_TOOL_CALLS} tool calls."
 
 
@@ -112,7 +118,9 @@ async def test_runaway_answer_is_cut_off_without_crashing_the_run(agent_server: 
         seen["max_tokens"] = (info.model_settings or {}).get("max_tokens")
         return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
 
-    note = await draw(REQUEST, {}, agent_server, FunctionModel(runaway), protected=NOT_YOURS)
+    note = await draw(
+        REQUEST, {}, server=agent_server, model=FunctionModel(runaway), protected=NOT_YOURS
+    )
     assert seen["max_tokens"] == MAX_ANSWER_TOKENS  # the cap reaches the model
     assert note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
 
@@ -166,7 +174,7 @@ async def test_remove_my_layer_removes_a_layer_the_model_made(monkeypatch: pytes
     async with MockBridge(replying_to("execute_python", removed)) as bridge:
         point_server_at(monkeypatch, bridge.port)
         async with gimp_server() as server:
-            await draw(REQUEST, {}, server, model, protected=NOT_YOURS)
+            await draw(REQUEST, {}, server=server, model=model, protected=NOT_YOURS)
 
     assert replies == ["Removed layer 12. Now draw that part again."]
     code = bridge.requests[0]["args"]["code"]
@@ -180,7 +188,7 @@ async def test_remove_my_layer_refuses_layers_from_before_the_run(
 ):
     model, replies = calling(ToolCallPart("remove_my_layer", {"layer_id": 2}))
 
-    await draw(REQUEST, {}, agent_server, model, protected=NOT_YOURS)
+    await draw(REQUEST, {}, server=agent_server, model=model, protected=NOT_YOURS)
 
     assert replies == ["Refused: layer 2 was there before you started. Don't change it."]
     assert bridge.requests == []  # nothing reached GIMP
@@ -192,7 +200,7 @@ async def test_execute_python_that_removes_layers_is_refused(
     code = "image = Gimp.get_images()[0]; image.remove_layer(image.get_layers()[0])"
     model, replies = calling(ToolCallPart("execute_python", {"code": code}))
 
-    await draw(REQUEST, {}, agent_server, model, protected=NOT_YOURS)
+    await draw(REQUEST, {}, server=agent_server, model=model, protected=NOT_YOURS)
 
     assert replies == [REMOVE_LAYER_REFUSED]
     assert bridge.requests == []  # nothing reached GIMP

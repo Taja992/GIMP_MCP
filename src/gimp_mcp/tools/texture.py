@@ -8,7 +8,16 @@ from typing import Annotated, Any, Literal
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, HexColor, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import (
+    MAX_NAME_LENGTH,
+    AppContext,
+    HexColor,
+    JsonDict,
+    LayerId,
+    call_bridge,
+    given_args,
+    server,
+)
 from gimp_mcp.guidance import map_set_text, texture_check_text
 from gimp_mcp.tools.look import reply_with_picture, run_and_show
 
@@ -25,7 +34,6 @@ Generator = Literal[
     "grid",
     "maze",
 ]
-LayerId = Annotated[int, Field(description="The layer to change (ids from get_image_state).")]
 
 
 @server.tool()
@@ -52,7 +60,11 @@ async def generate_texture(
     ] = None,
     name: Annotated[
         str | None,
-        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "stone".'),
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_LENGTH,
+            description='Name for the new layer, e.g. "stone".',
+        ),
     ] = None,
     image_id: Annotated[
         int | None, Field(description="Image for the new layer. Leave out for the newest.")

@@ -140,13 +140,13 @@ def draw_prompt(
 async def draw(
     request: str,
     fails: dict[str, str],
+    *,
     server: MCPToolset,
     model: Model,
+    protected: frozenset[int],
     thinking: bool = False,
     image_id: int | None = None,
     own_layers: dict[int, str] | None = None,
-    *,
-    protected: frozenset[int],
 ) -> str:
     """Let the model make one drawing attempt; return its short note on what it did.
 

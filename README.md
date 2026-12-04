@@ -4,7 +4,7 @@ Let an LLM drive GIMP 3.2 and review its own work visually: prompt → create in
 
 Focus areas: seamless textures for Blender, editing existing images, logo/brand design. Works with Claude Desktop and with local models (LM Studio / Ollama front ends) that support tool calling and vision.
 
-**Status:** early development. Chat apps can draw in GIMP and see previews of their work, and the Ollama agent (`gimp-agent`) draws, checks and fixes on its own. More drawing tools come next. See [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** early development. Chat apps get 34 tools: drawing (shapes, curves, gradients, text, vector shapes), layers, selections, colors and filters, seamless textures with PBR map sets, logo export (SVG, size variants, favicon, palettes), checkpoints to go back to, and any other GIMP procedure through search and call. After each change the model sees a picture of the result. The Ollama agent (`gimp-agent`) draws, checks and fixes on its own. Next: guides for the model, a smaller tool set for local models, and more apps (see [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 
 ## Install
 
@@ -33,7 +33,7 @@ GIMP MCP installs as a Claude Desktop extension, straight from this folder.
 
 1. Open Settings → Desktop app → Extensions → Manage → Advanced settings.
 2. Under Extension developer, click **Install unpacked extension** and choose this folder (the one containing `manifest.json`).
-3. Confirm the install. The extension has one setting, **Allow Python in GIMP** (see Security below).
+3. Confirm the install. The extension has four settings: **Allow Python in GIMP** (see Security below), **Review rounds**, **GIMP timeout (seconds)** and **Preview size (pixels)**, explained with the config-file settings below.
 4. Ask Claude to "check GIMP is connected".
 
 After updating this folder, install the extension again if Claude doesn't pick up the changes.
@@ -57,6 +57,7 @@ The `"env"` part of that config holds the settings:
 - **GIMP_MCP_TIMEOUT**: seconds to wait for GIMP to answer, `30` by default (5 to 600). Raise it if big images or slow filters time out. In Claude Desktop: **GIMP timeout (seconds)**.
 - **GIMP_MCP_PREVIEW_SIZE**: the longest side of the pictures the model gets, `768` pixels by default (128 to 2048); the picture after each change is two thirds of it (512). Smaller pictures cost a local model fewer tokens; the model can still ask for a bigger one. In Claude Desktop: **Preview size (pixels)**.
 - A bad number in the last three settings is ignored: the server uses the default and writes a warning to the app's log.
+- **GIMP_MCP_ACTIVITY_LOG**: where every tool call is written as one line, so you can follow along; empty means `%LOCALAPPDATA%\gimp-mcp\activity.jsonl`, `off` turns it off. Watch it live in a second terminal with `uv run python experiments/watch_activity.py`.
 
 ### Ollama (gimp-agent)
 
@@ -113,4 +114,5 @@ Support for Ollama through Open WebUI, and for cloud apps such as ChatGPT, is pl
 The `execute_python` tool lets the LLM run any Python code inside GIMP, with your user account's permissions: it can read, change, or delete your files, not just edit images. It is **on by default** because it makes the model far more capable.
 
 - Turn it off with the **Allow Python in GIMP** setting in Claude Desktop, or by setting `GIMP_MCP_ALLOW_PYTHON` to `0` in a config file. Then restart the app. The tool then refuses to run code.
+- With Python off, the model can still save files: `export_image`, `export_variants` and `call_procedure` (any GIMP save/export procedure) write where it asks, and replace an existing file only when it says `overwrite`. `call_procedure` refuses procedures that run code, quit GIMP, close images, change GIMP's settings (preferences, units, global parasites) or delete and rename the user's own brushes, palettes and other resources.
 - The GIMP bridge only listens on `127.0.0.1` (this computer). The switch above controls the model; other programs on your computer could still talk to the bridge while it's running, so only start the bridge when you're using it. With autostart on, the bridge listens whenever GIMP is open.

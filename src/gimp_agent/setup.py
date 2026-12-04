@@ -32,6 +32,7 @@ PROGRESS_STEP = 10  # report download progress every 10 percent
 
 def setup_model(
     model: str,
+    *,
     ollama_url: str,
     report: Report = print,
     transport: httpx2.BaseTransport | None = None,
@@ -80,7 +81,7 @@ def setup_model(
                 )
     except httpx2.TransportError:
         return cant_reach(ollama_url)
-    return check_model(model, ollama_url, transport, needs)
+    return check_model(model, ollama_url=ollama_url, transport=transport, needs=needs)
 
 
 def _pull(client: httpx2.Client, model: str, report: Report) -> str | None:

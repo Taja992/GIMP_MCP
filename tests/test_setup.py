@@ -14,7 +14,9 @@ COPY = "qwen3-vl:8b-instruct-16k"
 def run_setup(ollama: FakeOllama, model: str = MODEL):
     """Run setup against the fake; return the result, the progress lines and the paths asked."""
     lines: list[str] = []
-    result = setup_model(model, DEFAULT_URL, lines.append, ollama.transport)
+    result = setup_model(
+        model, ollama_url=DEFAULT_URL, report=lines.append, transport=ollama.transport
+    )
     return result, lines, [path for path, _ in ollama.requests]
 
 
@@ -80,6 +82,6 @@ def test_a_download_reply_that_isnt_json_is_a_clear_error():
 
 
 def test_ollama_not_running():
-    result = setup_model(MODEL, DEFAULT_URL, print, unreachable())
+    result = setup_model(MODEL, ollama_url=DEFAULT_URL, report=print, transport=unreachable())
     assert not result.ok
     assert "Can't reach Ollama" in result.message

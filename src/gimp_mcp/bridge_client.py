@@ -11,6 +11,8 @@ import json
 import uuid
 from typing import Any
 
+# A JSON object. Defined once, here in the lowest module, and imported everywhere else
+# (guard: tests/test_server.py).
 JsonDict = dict[str, Any]
 
 DEFAULT_HOST = "127.0.0.1"

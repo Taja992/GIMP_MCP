@@ -27,7 +27,7 @@ from typing import Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 
-JsonDict = dict[str, Any]
+from gimp_mcp.bridge_client import JsonDict
 
 SCHEMA_VERSION = 1  # bump when an event field is renamed or removed
 MAX_TEXT_LENGTH = 200  # longer argument strings (e.g. Python code) and errors are cut to this

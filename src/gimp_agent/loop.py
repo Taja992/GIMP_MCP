@@ -90,6 +90,7 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
 
 async def run_loop(
     request: str,
+    *,
     server: MCPToolset,
     model: Model,
     max_rounds: int,
@@ -117,7 +118,14 @@ async def run_loop(
         report(f"Round {number}/{max_rounds}: drawing...")
         started = time.perf_counter()
         note = await draw(
-            request, fails, server, model, thinking, image_id, own_layers, protected=protected
+            request,
+            fails,
+            server=server,
+            model=model,
+            protected=protected,
+            thinking=thinking,
+            image_id=image_id,
+            own_layers=own_layers,
         )
         report(f"  {note}")
         own_layers = await own_layers_after_drawing(server, protected)
@@ -125,11 +133,10 @@ async def run_loop(
         verdict, not_judged = None, NO_PICTURE
         judged_id = None  # this round's picture only: no picture, no image judged
         if preview is not None:
-            picture, judged_id = preview
-            image_id = judged_id
+            judged_id = image_id = preview.image_id
             report("  judging...")
             try:
-                verdict = await judge_picture(request, picture, judge_model or model, thinking)
+                verdict = await judge_picture(request, preview.png, judge_model or model, thinking)
             except VerdictCutOffError as error:  # not fatal: the next round is judged again
                 not_judged = str(error)
         seconds = time.perf_counter() - started
@@ -186,7 +193,7 @@ async def drive(request: str) -> int:
     pydantic_ai.BANNER_ENABLED = False  # our own output only (PydanticAI's documented switch)
     ollama_url = ollama_url_from_env()
     for name, needs in models_from_env():
-        ready = check_model(name, ollama_url, needs=needs)
+        ready = check_model(name, ollama_url=ollama_url, needs=needs)
         if not ready.ok:
             print(f"Problem: {ready.message}")
             return 1
@@ -203,11 +210,11 @@ async def drive(request: str) -> int:
         try:
             rounds = await run_loop(
                 request,
-                server,
-                model,
-                max_rounds,
-                thinking_from_env(),
-                lambda line: print(line, flush=True),
+                server=server,
+                model=model,
+                max_rounds=max_rounds,
+                thinking=thinking_from_env(),
+                report=lambda line: print(line, flush=True),
                 judge_model=judge,
             )
         except (LayerListError, LayerRemovedError) as error:

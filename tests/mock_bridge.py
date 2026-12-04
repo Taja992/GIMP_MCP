@@ -11,13 +11,10 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
 
 from PIL import Image
 
-from gimp_mcp.bridge_client import PROTOCOL_VERSION
-
-JsonDict = dict[str, Any]
+from gimp_mcp.bridge_client import PROTOCOL_VERSION, JsonDict
 
 # What an up-to-date plug-in answers to "ping".
 PING_RESULT: JsonDict = {
@@ -326,7 +323,11 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, DRAW_SHAPE_RESULT)
     if request["cmd"] in CANNED_RESULTS:
         return ok_reply(request, CANNED_RESULTS[request["cmd"]])
-    error = {"type": "UnknownCommand", "message": f"unknown command {request['cmd']!r}"}
+    error = {
+        "type": "UnknownCommand",
+        "message": f"unknown command {request['cmd']!r}",
+        "hint": "known commands: the ones MockBridge answers",  # the bridge always sends a hint
+    }
     return error_reply(request, error)
 
 

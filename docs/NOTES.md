@@ -54,6 +54,7 @@ How each feature works, in plain words. One heading per feature.
 ## GIMP plug-in
 
 - Lives in `gimp_plugin/gimp_mcp_bridge/`; the folder and `.py` file must share a name.
+- The commands live in the `mcp_bridge/` package beside it, one module per area like the server's tools.
 - GIMP loads it from the repo folder listed in Preferences → Folders → Plug-ins; users install it the same way.
 - Runs on GIMP's own bundled Python 3.14, not our project's Python.
 - A class inheriting `Gimp.PlugIn` tells GIMP which commands it offers and how to build them.
@@ -118,7 +119,7 @@ How each feature works, in plain words. One heading per feature.
 - Tools live one file per area in `tools/`; `@server.tool()` registers each when server.py imports its file.
 - A "lifespan" creates the bridge client once at startup, like a singleton registered in .NET's `Program.cs`.
 - Tools get it through a `ctx: Context[AppContext]` parameter, which the model never sees.
-- Tools always return `{"ok": ...}` dicts; connection problems become errors with a hint, never crashes.
+- Every reply holds `{"ok": ...}` JSON (as text next to a picture); errors always carry a type, message and hint.
 - Settings are environment variables, all read in `config.py`; a typo in the port or an on/off word stops the server.
 - `GIMP_MCP_TIMEOUT` (30 s) and `GIMP_MCP_PREVIEW_SIZE` (768 px): a bad number just warns and uses the default.
 - `uv run mcp dev src/gimp_mcp/server.py` opens the MCP Inspector in a browser to call tools by hand.
@@ -128,7 +129,7 @@ How each feature works, in plain words. One heading per feature.
 - One standard MCP server; each app only needs its own small way of registering it.
 - LM Studio and other config-file apps: copy `examples/mcp_config.json` in, change the path, restart.
 - Claude Desktop: `manifest.json` makes the repo an extension; install it via Install unpacked extension.
-- The extension shows an "Allow Python in GIMP" checkbox and passes it to the server.
+- The extension shows four settings (Python, review rounds, timeout, preview size) and passes them to the server.
 - Either way, the app starts our server itself with `uv run gimp-mcp` in the repo folder.
 - Settings are environment variables set by the app; the server never reads `.env` (only gimp-agent does).
 - Network apps (Open WebUI, ChatGPT) need an HTTP option, planned for later.
@@ -330,14 +331,14 @@ How each feature works, in plain words. One heading per feature.
 - The bridge checks ranges and choices itself: GIMP silently ignores bad values.
 - Save/export procedures refuse existing files unless `overwrite=true`; changes are one undo step.
 - A picture comes back only if the image may have changed (not get/is/has/export/save).
-- Code runners, quit, deleting images and window-only procedures are hidden and refused.
+- Code runners, quit, deleting images, saved GIMP settings and window-only procedures are hidden and refused.
 - Enums come from GIMP's type library; building them by hand crashed the plug-in.
 
 ## Checks its own work
 
 - Any normal request should loop: change the image, look, check, fix; no menu to pick.
 - When an app connects, the server sends instructions describing this routine; some apps show the model, some don't.
-- After `execute_python` or `draw_shape`, the reply includes a smaller picture (two thirds of the preview size, 512 px), so the model sees its work.
+- After any tool that changes the look, the reply includes a smaller picture (two thirds of the preview size, 512 px).
 - That picture and every preview reply carry the checklist, since every app shows tool replies.
 - Checks: brief, layout, colors, edges, fit, PASS or FAIL each; fix only fails, stop at all PASS or the limit.
 - `GIMP_MCP_MAX_ROUNDS` sets the limit (default 3, 1–10); a bad value falls back to 3 with a warning.

@@ -13,14 +13,14 @@ tests/test_server.py fails if anything in the package imports gimp_mcp.server.
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
 from gimp_mcp.activity import ActivityLog, log_tool_calls
-from gimp_mcp.bridge_client import BridgeClient, BridgeError
+from gimp_mcp.bridge_client import BridgeClient, BridgeError, JsonDict
 from gimp_mcp.config import (
     allow_python_from_env,
     log_path_from_env,
@@ -31,13 +31,20 @@ from gimp_mcp.config import (
 )
 from gimp_mcp.guidance import instructions_text
 
-JsonDict = dict[str, Any]
-
 # The colors tools take, as regex patterns for pydantic's Field(pattern=...); the
 # bridge checks the same rule again (HEX_COLOR in the plug-in).
-HEX_COLOR_PATTERN = r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"  # #rgb #rrggbb #rrggbbaa
-COLOR_OR_TRANSPARENT_PATTERN = r"^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent)$"
+HEX_COLOR = r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"  # #rgb #rrggbb #rrggbbaa
+HEX_COLOR_PATTERN = rf"^{HEX_COLOR}$"
+COLOR_OR_TRANSPARENT_PATTERN = rf"^({HEX_COLOR}|transparent)$"
 HexColor = Annotated[str, Field(pattern=HEX_COLOR_PATTERN)]  # a tool argument type
+
+# Argument types several tool files share. Descriptions that differ per tool ("Image to
+# export...") stay with their tool: they tell the model what that tool does with it.
+MAX_NAME_LENGTH = 100  # layer, palette, checkpoint and file names (the bridge: same, guarded)
+LayerId = Annotated[int, Field(description="The layer (ids from get_image_state).")]
+LayerName = Annotated[
+    str | None, Field(min_length=1, max_length=MAX_NAME_LENGTH, description="Layer name.")
+]
 
 # Read once at startup: the server instructions are fixed when `server` is created below.
 MAX_ROUNDS = max_rounds_from_env()  # GIMP_MCP_MAX_ROUNDS, see config.py

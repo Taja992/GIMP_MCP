@@ -22,6 +22,14 @@ MUST_STAY_HIDDEN = (
     "gimp-quit",
     "gimp-image-delete",
     "gimp-display-delete",
+    # GIMP's settings and the user's own files: gimprc-set could point plug-in-path at a
+    # folder the model exported a script to, which GIMP would then run at its next start.
+    "gimp-gimprc-set",
+    "gimp-attach-parasite",
+    "gimp-detach-parasite",
+    "gimp-unit-new",
+    "gimp-resource-delete",
+    "gimp-resource-rename",
 )
 
 

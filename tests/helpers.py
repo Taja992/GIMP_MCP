@@ -20,10 +20,22 @@ from gimp_mcp.config import PORT_SETTING
 # (tool, arguments, reply=...) -> (the tool's result, the requests the mock bridge got)
 ToolCaller = Callable[..., Awaitable[tuple[CallToolResult, list[JsonDict]]]]
 
-# The bridge plug-in's source, for guard tests that read it (it runs only inside GIMP).
-BRIDGE_FILE = (
-    Path(__file__).parent.parent / "gimp_plugin" / "gimp_mcp_bridge" / "gimp_mcp_bridge.py"
-)
+# The bridge plug-in's source, for guard tests that read it (it runs only inside GIMP):
+# the file GIMP runs, plus its mcp_bridge package (one module per area).
+BRIDGE_FOLDER = Path(__file__).parent.parent / "gimp_plugin" / "gimp_mcp_bridge"
+BRIDGE_FILE = BRIDGE_FOLDER / "gimp_mcp_bridge.py"
+BRIDGE_PACKAGE = BRIDGE_FOLDER / "mcp_bridge"
+BRIDGE_FILES = [BRIDGE_FILE, *sorted(BRIDGE_PACKAGE.glob("*.py"))]
+
+
+def bridge_source() -> str:
+    """All the bridge's code as one text, so a guard scans every module at once.
+
+    Each file is a whole module, so the joined text still parses; top-level names
+    keep their own (unique) names, so "who calls X" checks work across files.
+    """
+    return "\n\n".join(path.read_text(encoding="utf-8") for path in BRIDGE_FILES)
+
 
 # A snake_case word not right after a dot: "get_preview" or "layer_id", but not the
 # GIMP method in "image.undo_group_start()". Guards use it to find tool names in texts.
@@ -31,14 +43,14 @@ SNAKE_CASE_WORD = re.compile(r"(?<![.\w])[a-z]+(?:_[a-z]+)+\b")
 
 
 def bridge_assignment(name: str) -> ast.expr:
-    """The value expression of `NAME = ...` at the top level of the plug-in file."""
-    tree = ast.parse(BRIDGE_FILE.read_text(encoding="utf-8"))
+    """The value expression of `NAME = ...` at the top level of any bridge module."""
+    tree = ast.parse(bridge_source())
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == name for target in node.targets
         ):
             return node.value
-    raise AssertionError(f"{name} not found in {BRIDGE_FILE.name}")
+    raise AssertionError(f"{name} not found in the bridge")
 
 
 def bridge_constant(name: str) -> object:

@@ -15,6 +15,7 @@ from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
 from gimp_mcp.app import (
+    MAX_NAME_LENGTH,
     MAX_ROUNDS,
     AppContext,
     JsonDict,
@@ -285,7 +286,7 @@ async def get_preview(
         str | None,
         Field(
             min_length=1,
-            max_length=100,
+            max_length=MAX_NAME_LENGTH,
             description="A checkpoint name: show it next to the image now.",
         ),
     ] = None,

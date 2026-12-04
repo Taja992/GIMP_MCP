@@ -11,7 +11,7 @@ from typing import Annotated
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import MAX_NAME_LENGTH, AppContext, JsonDict, call_bridge, given_args, server
 from gimp_mcp.tools.look import run_and_show
 
 MAX_CHECKPOINTS = 10  # per image; the bridge drops the oldest (it has the same limit)
@@ -24,7 +24,7 @@ async def checkpoint(
         str | None,
         Field(
             min_length=1,
-            max_length=100,
+            max_length=MAX_NAME_LENGTH,
             description='A short name, e.g. "before shadow". Leave out for 1, 2, 3...',
         ),
     ] = None,
@@ -51,7 +51,10 @@ async def checkpoint(
 async def restore(
     ctx: Context[AppContext],
     name: Annotated[
-        str, Field(min_length=1, max_length=100, description="The checkpoint to go back to.")
+        str,
+        Field(
+            min_length=1, max_length=MAX_NAME_LENGTH, description="The checkpoint to go back to."
+        ),
     ],
     image_id: Annotated[
         int | None, Field(description="Image to restore. Leave out for the newest.")

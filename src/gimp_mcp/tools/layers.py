@@ -5,7 +5,16 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, HexColor, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import (
+    AppContext,
+    HexColor,
+    JsonDict,
+    LayerId,
+    LayerName,
+    call_bridge,
+    given_args,
+    server,
+)
 from gimp_mcp.tools.draw import MAX_STROKE_WIDTH
 from gimp_mcp.tools.image import MAX_CANVAS_SIZE
 from gimp_mcp.tools.look import run_and_show
@@ -31,8 +40,6 @@ LayerMode = Literal[
     "hsl-color",
     "hsv-value",
 ]
-LayerName = Annotated[str | None, Field(min_length=1, max_length=100, description="Layer name.")]
-LayerId = Annotated[int, Field(description="The layer (ids from get_image_state).")]
 
 
 @server.tool()
@@ -167,7 +174,7 @@ async def merge_down(ctx: Context[AppContext], layer_id: LayerId) -> list[Image 
 @server.tool()
 async def transform_layer(
     ctx: Context[AppContext],
-    layer_id: Annotated[int, Field(description="The layer to change (ids from get_image_state).")],
+    layer_id: LayerId,
     operation: Literal["scale", "rotate", "flip", "crop"],
     width: Annotated[
         int | None, Field(ge=1, le=MAX_CANVAS_SIZE, description="New size (scale) or box (crop).")

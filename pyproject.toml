@@ -101,8 +101,10 @@ exclude = [".venv", "**/__pycache__"]
 
 # The plug-in runs on GIMP's own Python 3.14, and GIMP's API ships without
 # type info, so Pyright can't see `gi` or `Gimp`. Check our code, not theirs.
+# Root = the plug-in's own folder, as GIMP runs it: so `import mcp_bridge` resolves
+# (reportMissingImports is off for `gi`; tests/test_bridge_modules.py checks our imports).
 [[tool.pyright.executionEnvironments]]
-root = "gimp_plugin"
+root = "gimp_plugin/gimp_mcp_bridge"
 pythonVersion = "3.14"
 reportMissingImports = "none"
 

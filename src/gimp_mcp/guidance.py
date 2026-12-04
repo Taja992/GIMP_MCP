@@ -3,7 +3,7 @@
 No menu needed: the server sends these texts on its own. instructions_text() goes
 to the app when it connects (some apps put it in the model's background rules);
 checklist_text() rides along with every get_preview reply, and auto_preview_text()
-with the picture execute_python and draw_shape send back (every app shows tool replies).
+with the picture every changing tool sends back (every app shows tool replies).
 gimp-agent reuses CHECKS and the same round setting (config.max_rounds_from_env()),
 so both ways of looping check the same things. Plain text only: no settings, no MCP.
 texture_check_text() adds the texture tools' own check (seams, size) to their "next".
@@ -100,7 +100,8 @@ Drive a live GIMP 3.2 instance. Call ping_gimp first to check the connection.
 Work in rounds whenever a request changes an image, at most {max_rounds} rounds:
 1. Call get_image_state to see the open images and layer ids.
 2. Make the change: create_canvas or open_image to start; draw_shape for rectangles, \
-ellipses, lines, polygons and smooth curves through points, add_text for text (each on \
+ellipses, lines, polygons and smooth curves through points (vector=true keeps logo \
+shapes sharp at any size), add_text for text (each on \
 its own new layer, so one part can be fixed alone), draw_gradient for color blends; \
 add_layer, update_layer (name, opacity, visibility, blend mode, place, stack order), \
 delete_layer, duplicate_layer and merge_down for layers; transform_layer to scale, rotate, \
@@ -109,14 +110,18 @@ to pick an area, then fill to paint it (a selection also limits execute_python e
 adjust_colors for brightness, contrast, hue, levels, curves and more; apply_filter for \
 blurs, noise, distortions and effects (describe_filter lists a filter's settings); \
 for repeating textures, generate_texture (noise, cells, plasma, checkerboard...), \
-make_seamless and generate_map_set (height, normal and roughness maps); export_image \
-to save the result; \
+make_seamless and generate_map_set (height, normal and roughness maps); save_palette, \
+get_palette and snap_to_palette for brand colors; when the user asks to save, \
+export_image (also .svg) or export_variants (logo sizes, favicon); search_procedures \
+and call_procedure for any other GIMP function; \
 execute_python for anything else. Colors are hex only, like "#ff8800". In \
 execute_python, wrap each change in image.undo_group_start() and \
-image.undo_group_end(), then call Gimp.displays_flush().
+image.undo_group_end(), then call Gimp.displays_flush(). Before a risky change call \
+checkpoint; restore goes back to it.
 3. Look at the picture a changing tool sends back. For a bigger view or another \
 image, call get_preview; judge the looks without the grid, and use grid=True only to \
-check or fix positions (its numbers are image pixels). layer_id shows one layer alone.
+check or fix positions (its numbers are image pixels). layer_id shows one layer alone, \
+tiles=2 shows a texture's seams, compare="<checkpoint>" shows before and after.
 4. Write PASS or FAIL with a short reason for each: {checks_text()}.
 5. All PASS: stop. Otherwise fix only the FAIL items (step 2) and look again \
 (step 3): that is the next round. After \

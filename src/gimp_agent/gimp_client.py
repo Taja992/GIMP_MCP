@@ -11,6 +11,7 @@ changes, this is the only file to fix (tests/test_gimp_client.py guards that).
 import base64
 import json
 import sys
+from dataclasses import dataclass
 from typing import Any
 
 from fastmcp.client.client import CallToolResult
@@ -110,8 +111,16 @@ async def ping_problem(server: MCPToolset) -> str | None:
     return f"{error.get('message', 'GIMP did not answer.')} {error.get('hint', '')}".strip()
 
 
-async def take_preview(server: MCPToolset) -> tuple[bytes, int] | None:
-    """The newest image as (PNG bytes, image id), via get_preview; None if nothing to show."""
+@dataclass(frozen=True)
+class Preview:
+    """A picture of the newest image, as get_preview sent it."""
+
+    png: bytes
+    image_id: int
+
+
+async def take_preview(server: MCPToolset) -> Preview | None:
+    """The newest image's picture and id, via get_preview; None if nothing to show."""
     result = await server.client.call_tool("get_preview", {}, raise_on_error=False)
     picture = next(
         (base64.b64decode(block.data) for block in result.content if block.type == "image"), None
@@ -119,7 +128,7 @@ async def take_preview(server: MCPToolset) -> tuple[bytes, int] | None:
     info = json_of(result)
     if picture is None or not info.get("ok"):
         return None
-    return picture, info["result"]["image_id"]
+    return Preview(png=picture, image_id=info["result"]["image_id"])
 
 
 async def open_image_ids(server: MCPToolset) -> set[int]:

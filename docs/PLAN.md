@@ -43,7 +43,7 @@ Our own program for Ollama users, like the owner's Research Agent project (`C:\U
 Decisions made (details in DECISIONS.md):
 - [x] One model draws and judges: `qwen3-vl:8b-instruct` (sees pictures, calls tools, fits the 16 GB GPU); `GIMP_AGENT_MODEL` changes it
 - [x] PydanticAI is an optional `agent` extra (`uv run --extra agent gimp-agent`), explained in the README; the command says how to run it if the extra is missing
-- [x] The drawing model gets only `execute_python` + `get_image_state`; the agent removes the server's `"next"` checklist from tool replies
+- [x] ~~The drawing model gets only `execute_python` + `get_image_state`~~ (superseded by step 39 below); the agent removes the server's `"next"` checklist from tool replies
 - [x] Step 39 — The drawer gets the Phase 3 tools: `create_canvas`, `draw_shape`, `add_text`, `get_image_state`, `execute_python` as a fallback, plus the agent's own `remove_my_layer`. Layers that existed before the run are protected: `remove_my_layer` refuses them, `execute_python` code with `remove_layer` is refused, and a missing one stops the run (GIMP has no undo a plug-in can call). Real run: smiley passed in round 1, 5 named layers
 - [ ] The drawer could get the newer tools (`fill`, `draw_gradient`, layer tools, `adjust_colors`, `apply_filter` incl. `wrap_edges`, `make_seamless`, `get_preview(tiles=...)`, `generate_texture`, `fill(pattern=...)`, `generate_map_set`, `export_image(layer_id=...)`; `draw_shape(vector=true)` it already sees, but its instructions don't mention it): its own step, ask the owner first
 - [ ] gimp-agent speed: a real run took 20 min (judging alone ~5 min, was ~15 s) with the GPU nearly full; rerun on a free GPU, then decide whether the drawer should stop getting a picture after every shape
@@ -75,7 +75,18 @@ No new features; same behavior, same test names (compared before and after each 
 - [x] Step D — tests: shared fixtures (`mcp_client`, `call_tool`, `agent_server`), one helper per job, `MockBridge` as `async with`, `test_cli.py`; Ruff bans importing `conftest`
 - [x] Step B — `gimp_agent/gimp_client.py`, the agent's only door to GIMP; guard `tests/test_gimp_client.py`
 - [x] Step C — `render_preview` raises `PreviewError` instead of returning a tuple or an error dict
-- [ ] Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP, has no stubs)
+- [x] Pyright setting for `experiments/verify_gimp_api.py` (runs inside GIMP, has no stubs): `pyproject.toml` gives `experiments/` its own environment (Python 3.14, missing `gi` imports ignored)
+
+## Quality check before Phase 5 (2026-12-03/04) ✅
+No new features; same behavior unless a real bug was found (each listed).
+- [x] Part 1 — bridge robustness: a client hanging up no longer kills the bridge, request lines capped at 16 MiB, damaged checkpoint → `CheckpointMissing`
+- [x] Part 2 — small bugs: viewer follows `GIMP_MCP_ACTIVITY_LOG`, no-picture rounds log `image_id` None, too-big images get a hint, `--setup` handles odd Ollama answers
+- [x] Parts 3 + 4 — activity log shows error messages/pictures/differences, viewer rollover; guard `test_bridge_limits.py` (tool limits = bridge limits)
+- [x] Part 5 — docs: README/ARCHITECTURE/NOTES brought up to date; server instructions name every tool (guard `test_instructions_name_every_tool`)
+- [x] Part 6 — server DRY: `JsonDict` defined once (guard), `HexColor`/`LayerId`/`LayerName`/`MAX_NAME_LENGTH` shared from `app.py`
+- [x] Part 7 — bridge DRY: `int_between`, `read_stroke_width`, `close_names` (typo-tolerant names for patterns, fonts, palettes), `save_file`/`read_flag`/`optional_hex`/`read_name`/`is_see_through` used everywhere (guard `test_the_bridge_uses_its_shared_helpers`)
+- [x] Part 8 — patterns: keyword-only arguments for `draw`, `run_loop`, `check_model`, `setup_model`; `take_preview` returns a `Preview` dataclass; `DEFAULT_VARIANT_SIZES` a tuple; mock bridge errors carry a hint
+- [x] Part 9 — security: `call_procedure` hides procedures that change GIMP's saved settings or the user's resources (`gimp-gimprc-set` could point plug-in-path at an exported script); bridge split into the `mcp_bridge/` package (one module per area, code moved unchanged, guard `test_bridge_modules.py`)
 
 ## Phase 3 — Core toolset
 - [x] Tools split into `src/gimp_mcp/tools/<area>.py`, shared parts in `app.py`, `server.py` = entry point (guards: every tool file registered, nothing imports `gimp_mcp.server`)
@@ -140,4 +151,4 @@ Order agreed (step 51): checkpoints first (the safety net), then `compare`, then
 - Optional image-generation hand-off (e.g. Qwen-Image / ComfyUI) → open result in GIMP for editing
 - Blender bridge: push textures straight onto a material
 - Eval set: fixed briefs + rubric to compare models/tool designs
-- `fill(pattern=...)`: an unknown pattern name lists names that *contain* the text (bridge `find_pattern`); typos could also list close names with `difflib`, as unknown palette names already do (undecided, ask the owner)
+- [x] ~~`fill(pattern=...)`: typos could also list close names with `difflib`, as unknown palette names already do~~ (done in the quality check: one bridge `close_names` for patterns, fonts and palettes)

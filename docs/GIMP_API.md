@@ -409,7 +409,7 @@ p.run(c)
 
 The owner's GUI GIMP may already have a bridge on 10008. For real runs (server or gimp-agent against GIMP), start a second, headless GIMP with its own settings folder and a bridge on 10009:
 
-1. Make an empty folder (e.g. in the scratchpad), and in it `plug-ins/gimp_mcp_bridge/gimp_mcp_bridge.py`: a copy of the repo's plug-in with `PORT = 10009`. GIMP fills in the rest (gimprc etc.) on first start. Re-copy after bridge code changes.
+1. Make an empty folder (e.g. in the scratchpad), and in it `plug-ins/gimp_mcp_bridge/`: a copy of the repo's whole plug-in folder (`gimp_mcp_bridge.py` and the `mcp_bridge/` package, without `__pycache__`), with `PORT = 10009` in `mcp_bridge/common.py`. GIMP fills in the rest (gimprc etc.) on first start. Re-copy after bridge code changes.
 2. A start script, e.g. `start_bridge.py`:
    ```python
    import gi
@@ -444,6 +444,7 @@ Verified in the GUI (GIMP open since before the edit; the new `ping` fields appe
 
 - Every plug-in run is a fresh Python process that rereads the `.py` file, so **code changes apply on the next run** (for the bridge: `stop`, then Start Bridge).
 - GIMP caches **registration** at startup (procedure names, menu entries, arguments from `do_query_procedures` / `do_create_procedure`). Changing those needs a GIMP restart.
+- A plug-in can import its own modules: GIMP's Python puts the plug-in's folder first on `sys.path` (`sys.flags.safe_path` is off), so `import mcp_bridge` finds the package beside `gimp_mcp_bridge.py`. GIMP only runs the `.py` named like the folder; the package folder inside caused no startup warning (verified on 3.2.6, headless).
 
 ## Autostart at GIMP launch (`PERSISTENT` procedures)
 

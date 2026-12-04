@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from gimp_mcp.app import HEX_COLOR_PATTERN, AppContext, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import AppContext, HexColor, JsonDict, call_bridge, given_args, server
 from gimp_mcp.tools.image import MAX_CANVAS_SIZE
 
 Operation = Annotated[
@@ -55,8 +55,7 @@ async def select_region(
 async def select_by_color(
     ctx: Context[AppContext],
     color: Annotated[
-        str | None,
-        Field(pattern=HEX_COLOR_PATTERN, description="Select every pixel of this hex color."),
+        HexColor | None, Field(description="Select every pixel of this hex color.")
     ] = None,
     x: Annotated[int | None, Field(description="Or: the area connected to this point.")] = None,
     y: Annotated[int | None, Field(description="Or: the area connected to this point.")] = None,

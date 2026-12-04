@@ -10,7 +10,7 @@ import ast
 import re
 from pathlib import Path
 
-from helpers import BRIDGE_FILE
+from helpers import bridge_source
 
 ROOT = Path(__file__).parent.parent
 SOURCE_FOLDERS = ["src", "gimp_plugin", "experiments", "tests"]
@@ -58,7 +58,7 @@ def test_no_color_names_in_gegl_color_new():
 
 def test_execute_python_runs_code_with_hex_colors_only():
     # The bridge swaps in a checked Gegl.Color.new while the model's code runs.
-    source = BRIDGE_FILE.read_text(encoding="utf-8")
+    source = bridge_source()
     [handler] = [
         node
         for node in ast.walk(ast.parse(source))
@@ -136,7 +136,7 @@ def test_bridge_socket_calls_survive_a_hang_up():
     # sendall once sat outside the try: a client that hung up before its reply (the server
     # timed out during a long filter) raised ConnectionResetError out of serve_forever and
     # the bridge was gone (shown on the 10009 test GIMP). A hang-up ends one connection only.
-    assert unprotected_socket_calls(BRIDGE_FILE.read_text(encoding="utf-8")) == []
+    assert unprotected_socket_calls(bridge_source()) == []
 
 
 def test_socket_call_guard_fires():
@@ -154,7 +154,7 @@ def test_only_image_state_describes_layers_with_plain_id():
     # describe_layer names the id "id" (fine inside get_image_state's layer list).
     # A command that changed a layer must reply with changed_layer's "layer_id",
     # the name every tool takes as input: add_text once replied with "id".
-    callers = functions_calling(BRIDGE_FILE.read_text(encoding="utf-8"), "describe_layer")
+    callers = functions_calling(bridge_source(), "describe_layer")
 
     assert callers <= {"handle_get_image_state", "describe_layer"}
 
@@ -201,7 +201,7 @@ def test_resize_guard_fires():
 def test_only_use_paint_color_sets_the_paint_color():
     # GIMP ignores a color's alpha when painting: "#ff000080" came out solid red until
     # use_paint_color turned the alpha into the paint opacity. Paint colors go through it.
-    callers = functions_calling(BRIDGE_FILE.read_text(encoding="utf-8"), "context_set_foreground")
+    callers = functions_calling(bridge_source(), "context_set_foreground")
 
     assert callers == {"use_paint_color"}
 
@@ -228,7 +228,7 @@ def test_only_enum_type_reads_enum_class():
     # search_procedures describes crashed the plug-in (memory damage: a later enum
     # was named "__gtype__"). enum_type takes GIMP's and GEGL's enums from their
     # type library and keeps spec.enum_class for GEGL filter enums only.
-    source = BRIDGE_FILE.read_text(encoding="utf-8")
+    source = bridge_source()
 
     assert functions_reading(source, "enum_class") == {"enum_type"}
 
@@ -289,7 +289,7 @@ def test_checkpoints_save_a_copy_of_the_image():
     # snapshot file (probe before step 51): GIMP would then let the user close real
     # unsaved work without asking. So checkpoint code saves through save_snapshot,
     # which saves a duplicate and deletes it again.
-    source = BRIDGE_FILE.read_text(encoding="utf-8")
+    source = bridge_source()
 
     assert xcf_saved_directly(source) == set()
     assert "save_snapshot" in functions_calling(source, "duplicate")
@@ -339,7 +339,7 @@ def test_every_changing_command_is_one_undo_step():
     # Undo audit (step 42): one tool call = one Ctrl+Z for the user. A new command that
     # changes an image must wrap its changes in `with one_undo_step(image):`, or be
     # added to NO_UNDO_STEP_NEEDED with a reason.
-    missing = handlers_without_undo_step(BRIDGE_FILE.read_text(encoding="utf-8"))
+    missing = handlers_without_undo_step(bridge_source())
 
     assert missing <= NO_UNDO_STEP_NEEDED
 
@@ -368,7 +368,7 @@ def test_the_bridge_starts_gegl_before_listing_filter_settings():
     # Inside a plug-in, Gegl.Operation.list_properties lists *nothing* until the plug-in
     # calls Gegl.init: describe_filter replied with no settings and apply_filter refused
     # every setting. (The verify script calls Gegl.init itself, so it didn't show.)
-    source = BRIDGE_FILE.read_text(encoding="utf-8")
+    source = bridge_source()
 
     assert functions_calling(source, "list_properties")  # still the reason for this guard
     assert "run_bridge" in functions_starting_gegl(source)
@@ -500,3 +500,60 @@ def test_deprecated_call_guard_fires():
         "layer.invert(False)",
         "Gimp.LayerMode.__enum_values__",
     ]
+
+
+# One helper per job in the bridge: the quality check found the same check written
+# out by hand several times, each with its own wording (and one hard-coded limit).
+# Who may do the job itself; everyone else calls that helper.
+ONLY_CALLED_BY = {
+    "file_save": {"save_file", "handle_export_preview"},  # the preview also deletes a bad file
+    "get_close_matches": {"close_names"},
+}
+
+
+def functions_reading_key(source: str, key: str) -> set[str]:
+    """Top-level functions that read `args.get("<key>")` themselves."""
+    return {
+        function.name
+        for function in ast.parse(source).body
+        if isinstance(function, ast.FunctionDef)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call)
+        and called_name(node) == "get"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == key
+    }
+
+
+def helper_bypasses(source: str) -> set[str]:
+    """`function: call` for every call that should have gone through the shared helper."""
+    bypasses = {
+        f"{function}: {call}"
+        for call, allowed in ONLY_CALLED_BY.items()
+        for function in functions_calling(source, call) - allowed
+    }
+    # true/false arguments go through read_flag (same refusal for a string "true")
+    return bypasses | {f"{f}: overwrite" for f in functions_reading_key(source, "overwrite")}
+
+
+def test_the_bridge_uses_its_shared_helpers():
+    assert helper_bypasses(bridge_source()) == set()
+
+
+def test_shared_helper_guard_fires():
+    source = (
+        "def handle_export_image(args):\n"
+        "    Gimp.file_save(mode, image, file, None)\n"
+        "    if args.get('overwrite') is not True: pass\n"
+        "def find_font(name):\n"
+        "    difflib.get_close_matches(name, names)\n"
+        "def save_file(image, path):\n"
+        "    Gimp.file_save(mode, image, file, None)\n"
+    )
+
+    assert helper_bypasses(source) == {
+        "handle_export_image: file_save",
+        "handle_export_image: overwrite",
+        "find_font: get_close_matches",
+    }

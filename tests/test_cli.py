@@ -49,7 +49,9 @@ def test_cli_takes_one_mode_at_a_time(capsys, argv):
 @pytest.mark.usefixtures("env_file")
 def test_cli_check_prints_result_and_exit_code(monkeypatch, capsys, ok, exit_code):
     monkeypatch.setattr(cli, "extras_installed", lambda: True)
-    monkeypatch.setattr(cli, "check_model", lambda model, url, needs: ModelCheck(ok, "message"))
+    monkeypatch.setattr(
+        cli, "check_model", lambda model, *, ollama_url, needs: ModelCheck(ok, "message")
+    )
     assert cli.main(["--check"]) == exit_code
     assert capsys.readouterr().out.startswith("OK: " if ok else "Problem: ")
 
@@ -58,7 +60,7 @@ def test_cli_check_prints_result_and_exit_code(monkeypatch, capsys, ok, exit_cod
 def test_cli_setup_runs_setup(monkeypatch, capsys):
     monkeypatch.setattr(cli, "extras_installed", lambda: True)
 
-    def fake_setup(model, url, report, needs):
+    def fake_setup(model, *, ollama_url, report, needs):
         report("Downloading...")  # progress lines go straight to the screen
         return ModelCheck(True, "set up")
 
@@ -74,7 +76,7 @@ def test_cli_check_checks_both_models(monkeypatch, capsys):
     monkeypatch.setenv(JUDGE_MODEL_SETTING, "gemma3:12b")
     checked = []
 
-    def fake_check(model, url, needs):
+    def fake_check(model, *, ollama_url, needs):
         checked.append((model, needs))
         return ModelCheck(model == "qwen3-vl:8b-instruct", f"{model} message")
 
@@ -109,7 +111,7 @@ def test_cli_setup_makes_the_env_file_first(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")
     protect_settings(monkeypatch)
     monkeypatch.setattr(
-        cli, "setup_model", lambda model, url, report, needs: ModelCheck(True, "ok")
+        cli, "setup_model", lambda model, *, ollama_url, report, needs: ModelCheck(True, "ok")
     )
 
     assert cli.main(["--setup"]) == 0

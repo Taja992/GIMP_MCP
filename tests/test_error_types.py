@@ -8,7 +8,7 @@ import ast
 import re
 from pathlib import Path
 
-from helpers import BRIDGE_FILE
+from helpers import bridge_source
 
 ROOT = Path(__file__).parent.parent
 ARCHITECTURE = ROOT / "docs" / "ARCHITECTURE.md"
@@ -42,7 +42,7 @@ def documented_types() -> set[str]:
 
 
 def test_every_error_type_is_explained():
-    used = error_types_in(BRIDGE_FILE.read_text(encoding="utf-8"))
+    used = error_types_in(bridge_source())
     for path in SERVER_FILES:
         used |= error_types_in(path.read_text(encoding="utf-8"))
     # Carriers, never a reply type: CommandError holds a type, BridgeError is the base of

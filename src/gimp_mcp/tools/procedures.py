@@ -3,7 +3,8 @@
 GIMP's procedure database (PDB) holds about 1,000 procedures: GIMP's own functions,
 its plug-ins and Script-Fu scripts. Most have no tool of their own here; this is how
 the model finds and uses them. The bridge hides procedures that run code, quit GIMP,
-throw away images or only open a window, and refuses to call them.
+throw away images, change GIMP's saved settings or the user's own resources, or only
+open a window, and refuses to call them.
 """
 
 from typing import Annotated, Any

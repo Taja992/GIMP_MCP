@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import AppContext, JsonDict, LayerId, call_bridge, given_args, server
 from gimp_mcp.tools.look import run_and_show
 from gimp_mcp.tools.texture import Generator
 
@@ -32,7 +32,6 @@ Filter = Literal[
     "vignette",
     "softglow",
 ]
-LayerId = Annotated[int, Field(description="The layer to change (ids from get_image_state).")]
 Amount = Annotated[float | None, Field(ge=-100, le=100)]  # the simple -100..100 scale
 Percent = Annotated[float | None, Field(ge=0, le=100)]
 CurvePoint = Annotated[list[float], Field(min_length=2, max_length=2)]  # [input, output]

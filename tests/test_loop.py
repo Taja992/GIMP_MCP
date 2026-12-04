@@ -70,7 +70,7 @@ class FakeModel:
 async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
     fake = FakeModel([{}])
     rounds = await run_loop(
-        REQUEST, agent_server, fake.model, max_rounds=3, report=lambda line: None
+        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
     )
 
     assert len(rounds) == 1
@@ -81,7 +81,7 @@ async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
 async def test_fails_go_back_to_the_drawer_until_they_pass(agent_server: MCPToolset):
     fake = FakeModel([OFF_CENTER, {}])
     rounds = await run_loop(
-        REQUEST, agent_server, fake.model, max_rounds=3, report=lambda line: None
+        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
     )
 
     assert [r.failed for r in rounds] == [OFF_CENTER, {}]
@@ -98,8 +98,8 @@ async def test_separate_judge_model_judges_and_drawer_only_draws(agent_server: M
     judge = FakeModel([OFF_CENTER, {}])
     rounds = await run_loop(
         REQUEST,
-        agent_server,
-        drawer.model,
+        server=agent_server,
+        model=drawer.model,
         max_rounds=3,
         report=lambda line: None,
         judge_model=judge.model,
@@ -114,7 +114,7 @@ async def test_separate_judge_model_judges_and_drawer_only_draws(agent_server: M
 async def test_stops_at_the_round_limit_and_says_what_still_fails(agent_server: MCPToolset):
     fake = FakeModel([OFF_CENTER, OFF_CENTER])
     rounds = await run_loop(
-        REQUEST, agent_server, fake.model, max_rounds=2, report=lambda line: None
+        REQUEST, server=agent_server, model=fake.model, max_rounds=2, report=lambda line: None
     )
 
     assert len(rounds) == 2
@@ -125,7 +125,9 @@ async def test_stops_at_the_round_limit_and_says_what_still_fails(agent_server: 
 
 async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, activity_log: Path):
     fake = FakeModel([OFF_CENTER, {}])
-    await run_loop(REQUEST, agent_server, fake.model, max_rounds=3, report=lambda line: None)
+    await run_loop(
+        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
+    )
 
     events = read_events(activity_log)
     rounds = [event for event in events if event["event"] == "agent_round"]
@@ -151,7 +153,9 @@ async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPat
         point_server_at(monkeypatch, plugin.port)
         async with gimp_server() as server:
             fake = FakeModel([])  # the judge is never asked: nothing to look at
-            rounds = await run_loop(REQUEST, server, fake.model, max_rounds=2, report=print)
+            rounds = await run_loop(
+                REQUEST, server=server, model=fake.model, max_rounds=2, report=print
+            )
 
     assert [r.verdict for r in rounds] == [None, None]
     assert rounds[-1].failed == {"brief": NO_PICTURE}
@@ -176,7 +180,7 @@ async def test_a_round_without_a_picture_logs_no_image(
         async with gimp_server() as server:
             fake = FakeModel([OFF_CENTER])
             rounds = await run_loop(
-                REQUEST, server, fake.model, max_rounds=2, report=lambda line: None
+                REQUEST, server=server, model=fake.model, max_rounds=2, report=lambda line: None
             )
 
     assert [r.image_id for r in rounds] == [1, None]
@@ -191,7 +195,9 @@ async def test_a_cut_off_verdict_fails_the_round_and_the_run_goes_on(
 ):
     fake = FakeModel([CUT_OFF, {}])  # round 1: runaway judge answer; round 2: all pass
 
-    rounds = await run_loop(REQUEST, agent_server, fake.model, max_rounds=3, report=print)
+    rounds = await run_loop(
+        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=print
+    )
 
     assert len(rounds) == 2 and rounds[0].verdict is None
     assert "cut off" in rounds[0].failed["brief"]
@@ -202,7 +208,6 @@ async def test_a_cut_off_verdict_fails_the_round_and_the_run_goes_on(
 # The loop lists the layers at the start (2 get_image_state calls on the mock: the newest
 # image, then image 1 by id), so later replies are what GIMP shows after drawing.
 LAYERS_AT_START = 2
-BACKGROUND = {"id": 2, "name": "Background"}
 MOUTH = {"id": 9, "name": "mouth"}
 
 
@@ -214,7 +219,9 @@ async def run_with_layers_after_drawing(
     ) as plugin:
         point_server_at(monkeypatch, plugin.port)
         async with gimp_server() as server:
-            return await run_loop(REQUEST, server, fake.model, max_rounds, report=print)
+            return await run_loop(
+                REQUEST, server=server, model=fake.model, max_rounds=max_rounds, report=print
+            )
 
 
 async def test_round_two_lists_the_layers_the_drawer_made(monkeypatch: pytest.MonkeyPatch):
@@ -246,7 +253,9 @@ async def test_layers_are_protected_from_the_first_draw(
         return "Drew."
 
     monkeypatch.setattr("gimp_agent.loop.draw", spy)
-    await run_loop(REQUEST, agent_server, FakeModel([{}]).model, max_rounds=1, report=print)
+    await run_loop(
+        REQUEST, server=agent_server, model=FakeModel([{}]).model, max_rounds=1, report=print
+    )
 
     assert seen == [frozenset({2, 3, 4})]  # the mock image's layers, groups' children too
 

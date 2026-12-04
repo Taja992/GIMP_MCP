@@ -7,6 +7,7 @@ from pydantic import Field
 
 from gimp_mcp.app import (
     COLOR_OR_TRANSPARENT_PATTERN,
+    MAX_NAME_LENGTH,
     AppContext,
     JsonDict,
     call_bridge,
@@ -108,7 +109,7 @@ async def export_image(
     return await call_bridge(ctx, "export_image", args)
 
 
-DEFAULT_VARIANT_SIZES = [16, 32, 48, 64, 128, 256, 512]  # the bridge has the same default
+DEFAULT_VARIANT_SIZES = (16, 32, 48, 64, 128, 256, 512)  # the bridge has the same default
 MAX_VARIANTS = 20
 
 
@@ -117,10 +118,13 @@ async def export_variants(
     ctx: Context[AppContext],
     folder: Annotated[str, Field(min_length=1, description="Existing folder to save into.")],
     name: Annotated[
-        str, Field(min_length=1, max_length=100, description='File name start, e.g. "logo".')
+        str,
+        Field(
+            min_length=1, max_length=MAX_NAME_LENGTH, description='File name start, e.g. "logo".'
+        ),
     ],
     sizes: Annotated[
-        list[Annotated[int, Field(ge=1, le=MAX_CANVAS_SIZE)]],
+        tuple[Annotated[int, Field(ge=1, le=MAX_CANVAS_SIZE)], ...],
         Field(
             min_length=1,
             max_length=MAX_VARIANTS,

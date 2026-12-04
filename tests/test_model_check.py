@@ -20,7 +20,7 @@ from gimp_agent.settings import (
 
 def test_set_up_model_with_vision_and_tools_is_ready():
     ollama = FakeOllama({"qwen3-vl:8b-instruct-16k": VISION_MODEL})
-    result = check_model("qwen3-vl:8b-instruct", DEFAULT_URL, ollama.transport)
+    result = check_model("qwen3-vl:8b-instruct", ollama_url=DEFAULT_URL, transport=ollama.transport)
     assert result.ok
     assert "qwen3-vl:8b-instruct-16k is ready" in result.message
     assert ollama.requests == [("/api/show", {"model": "qwen3-vl:8b-instruct-16k"})]
@@ -28,7 +28,7 @@ def test_set_up_model_with_vision_and_tools_is_ready():
 
 def test_model_without_its_copy_says_to_run_setup():
     ollama = FakeOllama({"qwen3-vl:8b-instruct": VISION_MODEL})  # base only, no -16k copy
-    result = check_model("qwen3-vl:8b-instruct", DEFAULT_URL, ollama.transport)
+    result = check_model("qwen3-vl:8b-instruct", ollama_url=DEFAULT_URL, transport=ollama.transport)
     assert not result.ok
     assert "isn't set up yet" in result.message
     assert "gimp-agent --setup" in result.message
@@ -36,7 +36,7 @@ def test_model_without_its_copy_says_to_run_setup():
 
 def test_text_only_model_is_refused():
     ollama = FakeOllama({"qwen2.5:7b-instruct-16k": ["completion", "tools"]})
-    result = check_model("qwen2.5:7b-instruct", DEFAULT_URL, ollama.transport)
+    result = check_model("qwen2.5:7b-instruct", ollama_url=DEFAULT_URL, transport=ollama.transport)
     assert not result.ok
     assert "can't see the GIMP preview pictures" in result.message
     assert "call the GIMP tools" not in result.message  # it can do that part
@@ -56,7 +56,7 @@ def test_context_copy_name(model, copy):
 
 
 def test_ollama_not_running():
-    result = check_model(DEFAULT_MODEL, DEFAULT_URL, unreachable())
+    result = check_model(DEFAULT_MODEL, ollama_url=DEFAULT_URL, transport=unreachable())
     assert not result.ok
     assert "Can't reach Ollama" in result.message
 
@@ -79,6 +79,8 @@ def test_separate_judge_model_only_needs_vision(monkeypatch):
 
 def test_judge_model_without_tools_is_ready():
     ollama = FakeOllama({"gemma3:12b-16k": ["completion", "vision"]})
-    result = check_model("gemma3:12b", DEFAULT_URL, ollama.transport, JUDGE_NEEDS)
+    result = check_model(
+        "gemma3:12b", ollama_url=DEFAULT_URL, transport=ollama.transport, needs=JUDGE_NEEDS
+    )
     assert result.ok
     assert "call the GIMP tools" not in result.message

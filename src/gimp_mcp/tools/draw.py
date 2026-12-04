@@ -7,9 +7,11 @@ from pydantic import Field
 
 from gimp_mcp.app import (
     COLOR_OR_TRANSPARENT_PATTERN,
+    MAX_NAME_LENGTH,
     AppContext,
     HexColor,
     JsonDict,
+    LayerName,
     error_result,
     given_args,
     server,
@@ -52,7 +54,11 @@ async def draw_shape(
     ] = 2,
     name: Annotated[
         str | None,
-        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "left eye".'),
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_LENGTH,
+            description='Name for the new layer, e.g. "left eye".',
+        ),
     ] = None,
     layer_id: Annotated[
         int | None, Field(description="Draw on this layer instead of a new one.")
@@ -145,7 +151,11 @@ async def fill(
     ] = None,
     name: Annotated[
         str | None,
-        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "sky".'),
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_LENGTH,
+            description='Name for the new layer, e.g. "sky".',
+        ),
     ] = None,
     image_id: Annotated[
         int | None, Field(description="Image for the new layer. Leave out for the newest.")
@@ -222,7 +232,11 @@ async def draw_gradient(
     ] = None,
     name: Annotated[
         str | None,
-        Field(min_length=1, max_length=100, description='Name for the new layer, e.g. "sky".'),
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_LENGTH,
+            description='Name for the new layer, e.g. "sky".',
+        ),
     ] = None,
     image_id: Annotated[
         int | None, Field(description="Image for the new layer. Leave out for the newest.")
@@ -278,9 +292,7 @@ async def add_text(
     box_height: Annotated[
         int | None, Field(ge=1, le=MAX_CANVAS_SIZE, description="Height of that box.")
     ] = None,
-    name: Annotated[
-        str | None, Field(min_length=1, max_length=100, description="Layer name.")
-    ] = None,
+    name: LayerName = None,
     image_id: Annotated[
         int | None, Field(description="Image to add it to. Leave out for the newest.")
     ] = None,

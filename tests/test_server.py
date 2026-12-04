@@ -185,3 +185,44 @@ def test_nothing_in_the_package_imports_the_entry_point():
 def test_the_entry_point_guard_catches_each_spelling(code: str):
     assert imports_the_entry_point(ast.parse(code))
     assert not imports_the_entry_point(ast.parse("from gimp_mcp.app import server"))
+
+
+ROOT = PACKAGE.parent.parent
+JSON_DICT_HOME = PACKAGE / "bridge_client.py"
+
+
+def assigned_names(node: ast.AST) -> list[ast.expr]:
+    """What `x = ...` or `x: T = ...` assigns to. (`type x = ...` is 3.12 syntax, which
+    the code can't use: the server supports 3.11.)"""
+    if isinstance(node, ast.Assign):
+        return node.targets
+    if isinstance(node, ast.AnnAssign):
+        return [node.target]
+    return []
+
+
+def defines_json_dict(tree: ast.AST) -> bool:
+    """True if the code assigns `JsonDict = ...` itself."""
+    return any(
+        isinstance(target, ast.Name) and target.id == "JsonDict"
+        for node in ast.walk(tree)
+        for target in assigned_names(node)
+    )
+
+
+def test_json_dict_is_defined_once():
+    # It was defined five times (activity, app, bridge_client, mock_bridge, the viewer).
+    # The bridge plug-in keeps its own: it runs in GIMP and can't import the server.
+    offenders = [
+        str(path.relative_to(ROOT))
+        for folder in ("src", "tests", "experiments")
+        for path in (ROOT / folder).rglob("*.py")
+        if path != JSON_DICT_HOME and defines_json_dict(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    assert offenders == [], "import JsonDict from gimp_mcp.bridge_client"
+
+
+def test_json_dict_guard_fires():
+    assert defines_json_dict(ast.parse("JsonDict = dict[str, Any]\n"))
+    assert defines_json_dict(ast.parse("JsonDict: TypeAlias = dict[str, Any]\n"))
+    assert not defines_json_dict(ast.parse("from gimp_mcp.bridge_client import JsonDict\n"))

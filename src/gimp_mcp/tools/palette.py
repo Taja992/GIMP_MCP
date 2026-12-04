@@ -9,13 +9,24 @@ from typing import Annotated
 from mcp.server.mcpserver import Context, Image
 from pydantic import Field
 
-from gimp_mcp.app import AppContext, HexColor, JsonDict, call_bridge, given_args, server
+from gimp_mcp.app import (
+    MAX_NAME_LENGTH,
+    AppContext,
+    HexColor,
+    JsonDict,
+    LayerId,
+    call_bridge,
+    given_args,
+    server,
+)
 from gimp_mcp.tools.look import run_and_show
 
 DEFAULT_PICK_COUNT = 5  # the bridge has the same default
 MAX_PICK_COUNT = 32
 MAX_PALETTE_COLORS = 256
-PaletteName = Annotated[str, Field(min_length=1, max_length=100, description="Palette name.")]
+PaletteName = Annotated[
+    str, Field(min_length=1, max_length=MAX_NAME_LENGTH, description="Palette name.")
+]
 
 
 @server.tool()
@@ -76,7 +87,11 @@ async def get_palette(
     ctx: Context[AppContext],
     name: Annotated[
         str | None,
-        Field(min_length=1, max_length=100, description="Palette to read. Leave out: list names."),
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_LENGTH,
+            description="Palette to read. Leave out: list names.",
+        ),
     ] = None,
 ) -> JsonDict:
     """Read a palette's named colors as hex, to reuse a brand's exact colors.
@@ -92,7 +107,7 @@ async def get_palette(
 @server.tool()
 async def snap_to_palette(
     ctx: Context[AppContext],
-    layer_id: Annotated[int, Field(description="The layer (ids from get_image_state).")],
+    layer_id: LayerId,
     palette: Annotated[str, Field(min_length=1, description="Palette name (see get_palette).")],
 ) -> list[Image | str] | JsonDict:
     """Change one layer's colors to the nearest colors of a palette (exact brand colors).

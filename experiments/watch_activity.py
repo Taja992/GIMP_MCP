@@ -24,11 +24,9 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
+from gimp_mcp.bridge_client import JsonDict
 from gimp_mcp.config import ACTIVITY_LOG_SETTING, log_path_from_env
-
-JsonDict = dict[str, Any]
 
 POLL_SECONDS = 0.5
 TOOL_COLUMN = 17  # the longest tool name, search_procedures (a test keeps this up to date)

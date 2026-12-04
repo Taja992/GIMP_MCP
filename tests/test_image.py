@@ -146,7 +146,7 @@ async def test_export_variants_sends_the_defaults_and_replies_without_a_picture(
     assert requests[0]["args"] == {
         "folder": "C:/out",
         "name": "logo",
-        "sizes": DEFAULT_VARIANT_SIZES,
+        "sizes": list(DEFAULT_VARIANT_SIZES),
         "transparent": False,
         "favicon": False,
         "overwrite": False,
@@ -175,7 +175,7 @@ def test_server_and_bridge_have_the_same_variant_limits():
     # Two copies (the bridge can't import the server); the docstring promises these sizes.
     sizes = bridge_constant("DEFAULT_VARIANT_SIZES")
     assert isinstance(sizes, tuple)
-    assert list(sizes) == DEFAULT_VARIANT_SIZES
+    assert sizes == DEFAULT_VARIANT_SIZES
     assert bridge_constant("MAX_VARIANTS") == MAX_VARIANTS
 
 
