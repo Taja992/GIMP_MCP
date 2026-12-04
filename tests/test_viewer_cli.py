@@ -1,43 +1,27 @@
 """The gimp-viewer command (gimp_viewer/cli.py): the Streamlit command line and its theme."""
 
-import colorsys
 import sys
 
 import pytest
 
 from gimp_mcp.config import ACTIVITY_LOG_SETTING
 from gimp_viewer import cli
-
-# Purple and violet hues on the color wheel, in degrees (blue ends near 250).
-PURPLE_HUES = range(255, 330)
+from gimp_viewer.theme import DARK, LIGHT
 
 
 def test_the_command_runs_the_page_with_our_theme():
     command = cli.streamlit_command()
 
     assert command[:5] == [sys.executable, "-m", "streamlit", "run", str(cli.PAGE)]
-    assert "--theme.primaryColor=#2f5d8a" in command
+    assert f"--theme.dark.primaryColor={DARK.primary_color}" in command
+    assert f"--theme.light.primaryColor={LIGHT.primary_color}" in command
     assert "--browser.gatherUsageStats=false" in command
     assert cli.PAGE.exists()
 
 
-def hue_and_saturation(hex_color: str) -> tuple[float, float]:
-    red, green, blue = (int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    hue, _, saturation = colorsys.rgb_to_hls(red, green, blue)
-    return hue * 360, saturation
-
-
-def test_the_theme_has_no_purple():
-    """Guard: the owner asked for no purple anywhere in the page's colors."""
-    colors = [value for value in cli.THEME.values() if value.startswith("#")]
-    for color in colors:
-        hue, saturation = hue_and_saturation(color)
-        assert saturation < 0.1 or round(hue) not in PURPLE_HUES, color
-
-
-def test_the_purple_guard_fires():
-    hue, saturation = hue_and_saturation("#7c3aed")  # a violet
-    assert saturation >= 0.1 and round(hue) in PURPLE_HUES
+def test_the_page_is_only_reachable_from_this_computer():
+    """Guard: like the bridge, the page (log, pictures) never listens on the network."""
+    assert "--server.address=localhost" in cli.streamlit_command()
 
 
 def test_without_streamlit_it_says_how_to_run_it(

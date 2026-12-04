@@ -13,19 +13,9 @@ import sys
 from pathlib import Path
 
 from gimp_mcp.config import ACTIVITY_LOG_SETTING, log_path_from_env
+from gimp_viewer.theme import theme_options
 
 PAGE = Path(__file__).with_name("page.py")
-
-# Light and neutral with a slate-blue accent; no purple (owner's choice). Passed as
-# command-line options, so the page looks the same from any folder (Streamlit's
-# .streamlit/config.toml is only read from the current folder).
-THEME = {
-    "base": "light",
-    "primaryColor": "#2f5d8a",  # slate blue: buttons, links, selected items
-    "backgroundColor": "#ffffff",
-    "secondaryBackgroundColor": "#f2f4f7",  # sidebar, code, expander headers
-    "textColor": "#1f2933",
-}
 
 NO_VIEWER_EXTRA = """\
 The live page needs the optional viewer packages (Streamlit). Run it with:
@@ -33,10 +23,15 @@ The live page needs the optional viewer packages (Streamlit). Run it with:
 
 
 def streamlit_command(page: Path = PAGE) -> list[str]:
-    """The command line that runs the page: our Python, Streamlit, the theme."""
-    theme = [f"--theme.{name}={value}" for name, value in THEME.items()]
+    """The command line that runs the page: our Python, Streamlit, the theme.
+
+    The theme goes on the command line, so the page looks the same from any folder
+    (Streamlit reads .streamlit/config.toml only from the current folder).
+    """
+    theme = [f"--{name}={value}" for name, value in theme_options().items()]
     no_usage_stats = "--browser.gatherUsageStats=false"  # Streamlit sends usage data unless told
     viewer_only = "--client.toolbarMode=viewer"  # no "Deploy" button or developer menu
+    this_computer_only = "--server.address=localhost"  # like the bridge: not on the network
     return [
         sys.executable,
         "-m",
@@ -45,6 +40,7 @@ def streamlit_command(page: Path = PAGE) -> list[str]:
         str(page),
         no_usage_stats,
         viewer_only,
+        this_computer_only,
         *theme,
     ]
 

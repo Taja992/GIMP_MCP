@@ -15,6 +15,7 @@ from streamlit.testing.v1 import AppTest
 from gimp_mcp.activity import pictures_folder
 from gimp_mcp.config import ACTIVITY_LOG_SETTING
 from gimp_viewer.cli import PAGE
+from gimp_viewer.runs import CaseFilter, case_label, kpis, tool_call_chips
 
 
 def write_log(log: Path, *events: dict) -> None:
@@ -72,22 +73,36 @@ def eval_runs_tab(page: AppTest) -> AppTest:
 
 def test_the_eval_runs_tab_shows_a_saved_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("gimp_agent.eval_results.RESULTS_FOLDER", tmp_path)
+    circle = a_case("circle")
     kind = a_case("smiley", position=2, judge_passed=True, checks_passed=False)
-    write_saved_run(tmp_path / "2026-12-04_143938", a_case("circle"), kind)
+    write_saved_run(tmp_path / "2026-12-04_143938", circle, kind)
 
     page = eval_runs_tab(run_page())
 
-    metrics = {metric.label: metric.value for metric in page.metric}
-    assert metrics["Checks passed"] == "1/2" and metrics["Judge right"] == "1/2"
-    assert metrics["Tokens"] == "25,200"
+    values = [metric.value for metric in page.metric]
+    assert values == [card.value for card in kpis([circle, kind])]
+    assert values[0] == "1/2" and values[-1] == "25,200"
     labels = [expander.label for expander in page.expander]
-    assert labels == [
-        "circle · judge PASS · checks 1/1 · judge was right",
-        "smiley · judge PASS · checks 0/1 · judge was too kind",
-    ]
+    assert labels == [case_label(case) for case in (circle, kind)]
     texts = " ".join(markdown.value for markdown in page.markdown)
-    assert "**Request:** a red circle in the middle" in texts
-    assert "**Tool calls:** create_canvas, draw_shape (refused)" in texts
+    assert "**Request** · a red circle in the middle" in texts
+    assert tool_call_chips(circle.rounds[0]) in texts
+    captions = " ".join(caption.value for caption in page.caption)
+    assert "50% of cases" in captions and "1 too kind · 0 too strict" in captions
+    assert len(page.table) == 3  # the summary, then each case's checks
+
+
+def test_the_case_filter_hides_the_cases_it_leaves_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("gimp_agent.eval_results.RESULTS_FOLDER", tmp_path)
+    failed = a_case("smiley", position=2, judge_passed=False)
+    write_saved_run(tmp_path / "2026-12-04_143938", a_case("circle"), failed)
+    page = eval_runs_tab(run_page())
+
+    page.button_group[0].set_value(CaseFilter.JUDGE_FAIL).run()
+
+    assert [expander.label for expander in page.expander] == [case_label(failed)]
 
 
 def test_the_eval_runs_tab_says_how_to_make_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

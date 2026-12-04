@@ -416,14 +416,14 @@ How each feature works, in plain words. One heading per feature.
 
 ## Live page
 
-- `uv run --extra viewer gimp-viewer` opens a Streamlit page in the browser that follows the activity log.
+- `uv run --extra viewer gimp-viewer` opens a Streamlit page (this computer only) that follows the activity log.
 - Play-by-play, newest first: each tool call opens to its arguments, error and picture.
 - gimp-agent rounds are cards: what the judge saw, differences, PASS or FAIL, the picture it judged.
 - Beside it: the latest picture (collapsible) and every available tool with its call count.
 - Top: what gimp-agent is doing now, call and failure counts, and a filter per process.
-- An Eval runs tab shows saved `--eval` runs: totals, a summary table, each case with its rounds and pictures.
+- An Eval runs tab shows saved `--eval` runs: KPI cards, a badge table, cases filtered by the judge's verdict.
 - All decisions live in `timeline.py` / `runs.py` (no Streamlit, like a view model); the view files only draw.
-- Light theme with a slate-blue accent; a test keeps purple out of the colors.
+- Dark and light themes (owner's design), switched in the ⋮ menu; only Streamlit parts, no hand CSS, no purple.
 
 ## Tests without GIMP
 

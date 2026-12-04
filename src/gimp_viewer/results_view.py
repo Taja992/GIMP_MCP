@@ -1,90 +1,132 @@
 """The Eval runs tab: a saved gimp-agent --eval run, case by case, with every picture.
 
 page.py runs this file when the tab is open. All decisions are in runs.py and the
-eval modules it reuses; this file only draws.
+eval modules it reuses; this file only draws, with Streamlit's own parts, so the
+theme (theme.py) colors everything in dark and light.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import streamlit as st
 
 import gimp_agent.eval_results as eval_results  # module, not names: tests point RESULTS_FOLDER elsewhere
-from gimp_agent.eval_report import score, token_text, tool_call_list, verdict_word
+from gimp_agent.eval_report import token_text
 from gimp_agent.eval_results import ResultsError, SavedCase, SavedRound, load_results
 from gimp_viewer.runs import (
+    CaseFilter,
+    Kpi,
     RunChoice,
+    Setting,
     case_label,
+    check_rows,
+    filter_label,
+    kpis,
+    picture_size,
     run_choices,
+    run_settings,
+    shown_cases,
     summary_rows,
-    total_seconds,
-    total_tokens,
+    tool_call_chips,
+    verdict_badge,
 )
 
 
-def show_file_picture(folder: Path, name: str | None, caption: str) -> None:
-    """A picture from the run folder, or a note when there's none."""
-    if name is None or not (folder / name).exists():
-        st.caption(f"{caption}: none")
+def show_settings(settings: Sequence[Setting]) -> None:
+    """The run's setup as one bordered bar of small labeled values."""
+    with st.container(border=True, horizontal=True, gap="large"):
+        for setting in settings:
+            with st.container(gap=None, width="content"):
+                st.caption(setting.label)
+                st.markdown(setting.value)
+
+
+def show_kpis(cards: Sequence[Kpi]) -> None:
+    """The run's headline numbers as a row of cards."""
+    for column, card in zip(st.columns(len(cards)), cards, strict=True):
+        with column, st.container(border=True, height="stretch"):
+            st.metric(f":material/{card.icon}: {card.label}", card.value, help=card.help)
+            st.caption(card.note)
+
+
+def show_file_picture(folder: Path, name: str | None, label: str) -> None:
+    """A picture from the run folder with its size, or a note when there's none."""
+    path = folder / name if name else None
+    if path is None or not path.exists():
+        st.caption(f"{label}: no picture")
         return
-    st.image(str(folder / name), caption=caption)
+    st.image(str(path), caption=f"{label} · {picture_size(path)}")
 
 
 def show_round(folder: Path, round_: SavedRound) -> None:
-    """One round: the picture the judge saw beside what the drawer did and the judge said."""
+    """One round as a card: the picture the judge saw beside what the drawer did and the judge said."""
     with st.container(border=True):
-        title, verdict = st.columns([4, 1])
-        title.markdown(f"**Round {round_.number}**")
-        with verdict:
-            if round_.passed:
-                st.badge("PASS", icon=":material/check:", color="green")
-            else:
-                st.badge("FAIL", icon=":material/close:", color="red")
-        picture, details = st.columns([1, 2])
-        with picture:
-            show_file_picture(folder, round_.picture, f"round {round_.number}")
-        with details:
-            st.markdown(f"**Drawer:** {round_.note}")
-            st.markdown(f"**Tool calls:** {tool_call_list(round_)}")
-            if round_.description is not None:
-                st.markdown(f"**Judge saw:** {round_.description}")
-            for difference in round_.differences:
-                st.markdown(f"- Differs: {difference}")
-            for name, reason in round_.failed.items():
-                st.markdown(f"- **{name}** failed: {reason}")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(f"**Round {round_.number}** {verdict_badge(round_.passed)}")
             st.caption(
                 f"{round_.seconds:.0f} s · drawer {token_text(round_.draw_tokens)} · "
                 f"judge {token_text(round_.judge_tokens)}"
             )
+        picture, details = st.columns([1, 2])
+        with picture:
+            show_file_picture(folder, round_.picture, f"round {round_.number}")
+        with details:
+            st.caption("Drawer")
+            st.markdown(round_.note)
+            st.caption("Tool calls")
+            st.markdown(tool_call_chips(round_))
+            if round_.description is not None:
+                st.caption("Judge saw")
+                st.markdown(round_.description)
+            for difference in round_.differences:
+                st.markdown(f"- Differs: {difference}")
+            for name, reason in round_.failed.items():
+                st.markdown(f"- **{name}** failed: {reason}")
 
 
 def show_case(folder: Path, case: SavedCase) -> None:
-    """One case, closed until clicked: request, pictures, every round, the checks."""
+    """One case, closed until clicked: request, pictures beside the rounds, the checks."""
     icon = ":material/check_circle:" if case.checks_passed else ":material/cancel:"
     with st.expander(case_label(case), icon=icon, key=f"case-{case.name}"):
-        st.markdown(f"**Request:** {case.request}")
+        with st.container(border=True):
+            st.markdown(f"**Request** · {case.request}")
         if not case.possible:
             st.caption("This request can't be done fully: a right judge fails it.")
         if case.stopped:
             st.warning(f"Stopped early: {case.stopped}")
-        pictures = [(case.final_picture, "final image (full size, checked)")]
-        if case.source_picture:
-            pictures.insert(0, (case.source_picture, "input"))
-        for column, (name, caption) in zip(st.columns(3), pictures, strict=False):  # from the left
-            with column:
-                show_file_picture(folder, name, caption)
-        for round_ in case.rounds:
-            show_round(folder, round_)
+        pictures, rounds = st.columns([1, 2])
+        with pictures:
+            if case.source_picture:
+                show_file_picture(folder, case.source_picture, "input")
+            show_file_picture(folder, case.final_picture, "final image (checked)")
+        with rounds:
+            for round_ in case.rounds:
+                show_round(folder, round_)
         st.markdown("**Deterministic checks**")
-        rows = [
-            {"Result": verdict_word(check.passed), "Check": check.name, "Measured": check.reason}
-            for check in case.checks
-        ]
-        st.dataframe(rows, hide_index=True)
+        st.table(check_rows(case), border="horizontal", hide_index=True)
+
+
+def show_cases(folder: Path, cases: Sequence[SavedCase]) -> None:
+    """The cases heading with its filter buttons, then each case the filter lets through."""
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        st.subheader("Cases")
+        choice = st.segmented_control(
+            "Show",
+            list(CaseFilter),
+            default=CaseFilter.ALL,
+            required=True,
+            format_func=lambda option: filter_label(option, cases),
+            label_visibility="collapsed",
+            key="case-filter",
+        )
+    for case in shown_cases(cases, choice):
+        show_case(folder, case)
 
 
 def main() -> None:
-    """The tab: pick a run, its totals and summary table, then each case."""
-    st.title("Eval runs")
+    """The tab: pick a run, its setup, totals and summary table, then each case."""
+    title, picker = st.columns([1, 1], vertical_alignment="bottom")
+    title.title("Eval runs")
     choices = run_choices(eval_results.RESULTS_FOLDER)
     if not choices:
         st.info(
@@ -92,35 +134,16 @@ def main() -> None:
             f"(results go to {eval_results.RESULTS_FOLDER})."
         )
         return
-    choice: RunChoice = st.selectbox("Run", choices, format_func=lambda run: run.label)
+    choice: RunChoice = picker.selectbox("Run", choices, format_func=lambda run: run.label)
     try:
         results = load_results(choice.folder)
     except ResultsError as error:
         st.error(str(error))
         return
-    run, cases = results.run, results.cases
-    thinking = "on" if run.thinking else "off"
-    st.caption(
-        f"Drawer {run.drawer} · judge {run.judge} · up to {run.max_rounds} rounds · "
-        f"thinking {thinking} · {choice.folder}"
-    )
-
-    total = score(cases)
-    checks, judge, seconds, tokens = st.columns(4)
-    checks.metric("Checks passed", f"{total.checks_passed}/{total.cases}", border=True)
-    judge.metric(
-        "Judge right",
-        f"{total.judge_right}/{total.cases}",
-        help=f"Too kind {total.too_kind}, too strict {total.too_strict}",
-        border=True,
-    )
-    seconds.metric("Time", f"{total_seconds(cases) / 60:.1f} min", border=True)
-    tokens.metric("Tokens", f"{total_tokens(cases):,}", border=True)
-    st.dataframe(summary_rows(cases), hide_index=True)
-
-    st.subheader("Cases")
-    for case in cases:
-        show_case(choice.folder, case)
+    show_settings(run_settings(results.run, choice.folder))
+    show_kpis(kpis(results.cases))
+    st.table(summary_rows(results.cases), border="horizontal", hide_index=True)
+    show_cases(choice.folder, results.cases)
 
 
 main()
