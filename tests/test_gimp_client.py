@@ -4,16 +4,22 @@ import ast
 from pathlib import Path
 
 import pytest
-from helpers import point_server_at
+from helpers import AgentServerWith, point_server_at
 from mock_bridge import JsonDict, MockBridge, error_reply, replying_to
 from pydantic_ai import BinaryContent
 from pydantic_ai.mcp import MCPToolset
 
 from gimp_agent.gimp_client import (
     LayerListError,
+    ToolFailedError,
+    add_empty_layer,
+    create_canvas,
     drop_next,
+    export_png,
     gimp_server,
+    image_layer_names,
     layer_names,
+    open_image,
     open_image_ids,
     show_result,
 )
@@ -76,19 +82,56 @@ async def test_layer_names_lists_every_layer_of_every_image(agent_server: MCPToo
     ],
 )
 async def test_layer_names_never_mistakes_no_answer_for_no_layers(
-    monkeypatch: pytest.MonkeyPatch, error: JsonDict, expected: object
+    agent_server_with: AgentServerWith, error: JsonDict, expected: object
 ):
     async def fail(request: JsonDict) -> bytes:
         return error_reply(request, error)
 
-    async with MockBridge(replying_to("get_image_state", fail)) as plugin:
-        point_server_at(monkeypatch, plugin.port)
-        async with gimp_server() as server:
-            if expected is LayerListError:
-                with pytest.raises(LayerListError):
-                    await layer_names(server)
-            else:
-                assert await layer_names(server) == expected
+    async with agent_server_with(replying_to("get_image_state", fail)) as server:
+        if expected is LayerListError:
+            with pytest.raises(LayerListError):
+                await layer_names(server)
+        else:
+            assert await layer_names(server) == expected
+
+
+async def test_image_layer_names_lists_one_images_layers(
+    agent_server: MCPToolset, bridge: MockBridge
+):
+    assert await image_layer_names(agent_server, 1) == {
+        3: "Logo group",
+        4: "Circle",
+        2: "Background",
+    }
+    assert bridge.requests[-1]["args"] == {"image_id": 1}
+
+
+async def test_setup_and_export_calls_send_what_they_say(
+    agent_server: MCPToolset, bridge: MockBridge, tmp_path: Path
+):
+    assert await open_image(agent_server, tmp_path / "photo.png") == 3  # the mock's new image
+    assert await create_canvas(agent_server, 64, 32) == 1
+    await add_empty_layer(agent_server, 1, "Signature")
+    await export_png(agent_server, 1, tmp_path / "final.png")
+
+    sent = {r["cmd"]: r["args"] for r in bridge.requests}
+    assert sent["open_image"] == {"path": str(tmp_path / "photo.png")}
+    assert sent["create_canvas"]["width"] == 64 and sent["create_canvas"]["height"] == 32
+    assert sent["add_layer"]["name"] == "Signature"
+    assert sent["export_image"]["path"] == str(tmp_path / "final.png")
+    assert sent["export_image"]["image_id"] == 1
+
+
+async def test_a_refused_call_raises_with_gimps_message_and_hint(
+    agent_server_with: AgentServerWith,
+):
+    async def refuse(request: JsonDict) -> bytes:
+        error = {"type": "BadSize", "message": "too big", "hint": "use at most 8192"}
+        return error_reply(request, error)
+
+    async with agent_server_with(replying_to("create_canvas", refuse)) as server:
+        with pytest.raises(ToolFailedError, match="create_canvas failed: too big use at most 8192"):
+            await create_canvas(server, 64, 64)
 
 
 def calls_tools_directly(source: str) -> bool:

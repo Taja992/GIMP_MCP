@@ -11,6 +11,8 @@ build/
 .env
 # scratch outputs
 out/
+# gimp-agent --eval: one folder per run (pictures, several MB each)
+eval_results/
 *.xcf.tmp
 # personal notes, not part of the project
 extra/

@@ -3,6 +3,7 @@
     uv run --extra agent gimp-agent --setup                # once: get the model ready
     uv run --extra agent gimp-agent --check                # is everything ready?
     uv run --extra agent gimp-agent "a red circle on white"  # draw, check, fix
+    uv run --extra agent gimp-agent --eval [--case circle,crop]  # the fixed test cases
 
 Its packages (PydanticAI) are optional, so plain server users don't download them:
 if they're missing, the command says how to run it instead of failing on an import.
@@ -44,6 +45,21 @@ def run_request(request: str) -> int:
     return asyncio.run(drive(request))
 
 
+def run_eval(case_names: list[str] | None) -> int:
+    """Run the fixed test cases (all, or the named ones); returns the exit code.
+
+    Imported lazily for the same reason as run_request.
+    """
+    from gimp_agent.evaluate import run_eval as evaluate_cases  # lazy on purpose, see above
+
+    return asyncio.run(evaluate_cases(case_names))
+
+
+def case_list(text: str) -> list[str]:
+    """Turn --case's text into names: "circle, crop" -> ["circle", "crop"]."""
+    return [name.strip() for name in text.split(",") if name.strip()]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command; the return value is the exit code (0 = all good).
 
@@ -67,12 +83,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="check that the models are set up and can do their jobs",
     )
+    modes.add_argument(
+        "--eval",
+        action="store_true",
+        help="run the fixed test cases and score each one (needs GIMP and Ollama)",
+    )
+    parser.add_argument(
+        "--case",
+        type=case_list,
+        metavar="NAMES",
+        help="with --eval: only these cases, comma-separated, e.g. circle,crop",
+    )
     args = parser.parse_args(argv)
+    if args.case and not args.eval:
+        parser.error("--case only works with --eval")  # exits with code 2, like other misuse
 
     if not extras_installed():
         print(INSTALL_HINT)
         return 1
-    if not (args.request or args.setup or args.check):
+    if not (args.request or args.setup or args.check or args.eval):
         parser.print_help()
         return 0
 
@@ -84,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.request:
         return run_request(args.request)
+    if args.eval:
+        return run_eval(args.case)
 
     ollama_url = ollama_url_from_env()
     all_ok = True

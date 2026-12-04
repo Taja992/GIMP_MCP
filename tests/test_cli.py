@@ -36,13 +36,44 @@ def test_cli_without_extras_says_how_to_run_it(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize(
-    "argv", [["a red circle", "--check"], ["--setup", "--check"], ["a red circle", "--setup"]]
+    "argv",
+    [
+        ["a red circle", "--check"],
+        ["--setup", "--check"],
+        ["a red circle", "--setup"],
+        ["a red circle", "--eval"],
+    ],
 )
 def test_cli_takes_one_mode_at_a_time(capsys, argv):
     with pytest.raises(SystemExit) as stopped:  # argparse exits on bad arguments
         cli.main(argv)
     assert stopped.value.code == 2  # argparse's "wrong usage" exit code
     assert "not allowed with" in capsys.readouterr().err
+
+
+def test_case_only_works_with_eval(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--case", "circle"])
+    assert stopped.value.code == 2
+    assert "--case only works with --eval" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("argv", "names"),
+    [(["--eval"], None), (["--eval", "--case", "circle, crop"], ["circle", "crop"])],
+)
+@pytest.mark.usefixtures("env_file")
+def test_eval_runs_the_chosen_cases(monkeypatch, argv, names):
+    monkeypatch.setattr(cli, "extras_installed", lambda: True)
+    picked = []
+
+    def fake_run_eval(case_names):
+        picked.append(case_names)
+        return 0
+
+    monkeypatch.setattr(cli, "run_eval", fake_run_eval)
+    assert cli.main(argv) == 0
+    assert picked == [names]
 
 
 @pytest.mark.parametrize(("ok", "exit_code"), [(True, 0), (False, 1)])

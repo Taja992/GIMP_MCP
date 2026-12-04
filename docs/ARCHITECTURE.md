@@ -50,11 +50,14 @@ src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
   cli.py               # the gimp-agent command (starts without the extra)
   model_check.py       # is the Ollama model there and able? (+ shared Report type)
   setup.py             # --setup: download, make the <model>-16k copy
-  ollama.py            # the PydanticAI Ollama model
-  gimp_client.py       # the agent's only door to GIMP: starts our server, ping, preview, images, layers, remove a layer, window
+  ollama.py            # the PydanticAI Ollama models; ready_models() (check + build, shared by drive and the eval)
+  gimp_client.py       # the agent's only door to GIMP: starts our server, ping, preview, images, layers, remove a layer, window, open/make/export for the eval
   draw.py              # one drawing attempt: the drawer's tools (DRAW_TOOLS), remove_my_layer, the remove_layer refusal
   judge.py             # picture -> Verdict (PASS/FAIL per check)
   loop.py              # the rounds, agent_round log lines, summary, drive()
+  pixel_checks.py      # deterministic picture checks (Pillow): picture in, CheckOutcome out
+  eval_cases.py        # the fixed test cases (data): request, setup, check list
+  evaluate.py          # --eval: runs the cases through run_loop, exports, checks, scoreboard
 tests/                 # see "Tests" below
 experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval, lite_trial
 docs/
@@ -208,10 +211,24 @@ cli.main ──► loop.drive ──► model_check (Ollama ready?) ──► gi
 - Each round is an `agent_round` line in the server's activity log (same envelope, `activity.new_event`).
 - Answer caps: the drawer's answers stop at `draw.MAX_ANSWER_TOKENS` (a note, not an error), the judge's at `judge.MAX_VERDICT_TOKENS` (2000 each). A cut-off verdict raises `VerdictCutOffError`; `run_loop` records the round with no verdict and `not_judged` as the reason (failed "brief"), like a round with no picture.
 
+### Evaluation (`gimp-agent --eval`)
+
+```
+evaluate.run_eval ──► ollama.ready_models ──► gimp_client.gimp_server()
+   └─ per case (eval_cases.CASES): prepare (setup) ──► loop.run_loop ──► collect_evidence ──► case.checks ──► CaseResult
+                                                                         (export_png full size,   (pixel_checks: Pillow,
+                                                                          setup image's layers)    no model)
+```
+
+- Same loop as a normal run; each case adds a setup (`Setup.OPEN_PHOTO`: a Pillow-made `source_photo()` saved and opened; `Setup.SIGNATURE`: a canvas with a protected empty layer) and a check list.
+- The case's picture = the image the judge saw last, **if** it wasn't open before the case (otherwise it belongs to an earlier case or the user, and the case made none). It's exported with GIMP's own PNG export (exact size, real alpha) to `eval_results/<date_time>/<case>.png` (git-ignored) and checked there.
+- Each case is scored twice: the judge's last verdict and the deterministic checks. `CaseResult.judge_right` = the judge passed exactly when the request is `possible` and every check passed; the scoreboard calls the rest "too kind" or "too strict".
+- A GIMP refusal during setup or export (`ToolFailedError`, `LayerListError`) fails that case only ("the case ran to the end"); a removed protected layer (`LayerRemovedError`) still gets its checks.
+
 ## Tests
 
-- No GIMP, no Ollama: `tests/mock_bridge.py` is a real TCP fake bridge (`replying_to(cmd, reply)` swaps one command's answer; `ok_reply`/`error_reply` build replies); `fake_ollama.py` fakes Ollama's HTTP API; PydanticAI's `FunctionModel` plus `fake_models.fake_verdict` fake the models.
-- `conftest.py` holds fixtures only: `bridge`, `client`, `mcp_client` (in-memory `Client(server)`), `call_tool` (fresh bridge with custom replies per call), `agent_server` (the real server as a child process), and an autouse temp activity log. Plain helpers live in `helpers.py`; Ruff bans importing `conftest`.
+- No GIMP, no Ollama: `tests/mock_bridge.py` is a real TCP fake bridge (`replying_to(cmd, reply)` swaps one command's answer; `ok_reply`/`error_reply` build replies); `fake_ollama.py` fakes Ollama's HTTP API; `fake_models.FakeModel` (a PydanticAI `FunctionModel` that draws by saying so and judges from a verdict list) plus `fake_verdict` fake the models.
+- `conftest.py` holds fixtures only: `bridge`, `client`, `mcp_client` (in-memory `Client(server)`), `call_tool` (fresh bridge with custom replies per call), `agent_server` (the real server as a child process), `agent_server_with(reply)` (the same on a mock bridge with the test's own replies), and an autouse temp activity log. Plain helpers live in `helpers.py`; Ruff bans importing `conftest`.
 - One `test_<module>.py` per module, plus guard tests that scan the source or compare two places: `test_config` (settings in one place), `test_gimp_client` (one door to GIMP), `test_gimp_traps` (known GIMP API traps, undo steps, socket calls), `test_server` (every tool file registered, nothing imports `gimp_mcp.server`), `test_error_types` (every error type explained below), `test_bridge_limits` (tool limits and choices = the bridge's), `test_bridge_modules` (the bridge package's imports: modules exist, nobody imports the plug-in file, GIMP versions picked first), `test_versions`, `test_manifest`, `test_settings`. Every guard has a "guard fires" test that feeds it the mistake it guards against.
 
 ## Multi-client notes

@@ -39,6 +39,7 @@ How each feature works, in plain words. One heading per feature.
 - [Finds and runs GIMP procedures](#finds-and-runs-gimp-procedures)
 - [Checks its own work](#checks-its-own-work)
 - [Ollama agent](#ollama-agent)
+- [Evaluates the agent](#evaluates-the-agent)
 - [Activity log](#activity-log)
 - [Tests without GIMP](#tests-without-gimp)
 
@@ -378,6 +379,17 @@ How each feature works, in plain words. One heading per feature.
 - At the end the final image opens in a GIMP window, if this run made it.
 - Runaway answers are capped (2,000 tokens, drawer and judge): a cut-off verdict fails that round, the run goes on.
 - The activity log shows every drawing tool call plus an `agent_round` line per verdict, live in `watch_activity.py`.
+
+## Evaluates the agent
+
+- `gimp-agent --eval` runs 12 fixed requests through the normal loop; `--case circle,crop` picks some.
+- Each case is data: a request, maybe a setup (a photo to open, a protected layer), and its checks.
+- Pillow checks measure the final picture: size, colors at points, where parts sit, no color left.
+- The final image is exported full size by GIMP into `eval_results/<date_time>/`, git-ignored.
+- Each case gets two scores: the judge's verdict and the checks; the scoreboard marks the judge too kind or too strict.
+- Two cases must fail cleanly: a missing file, and deleting a protected layer.
+- An image open before the case started never counts as that case's picture.
+- A GIMP refusal fails that one case; the next case still runs.
 
 ## Activity log
 

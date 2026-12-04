@@ -9,18 +9,28 @@ import importlib.util
 import json
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 from mcp.types import CallToolResult, TextContent
-from mock_bridge import JsonDict
+from mock_bridge import JsonDict, ReplyFunction
+from PIL import Image, ImageDraw
 
 from gimp_mcp.config import PORT_SETTING
+
+if TYPE_CHECKING:  # for type hints only: the server tests must run without PydanticAI
+    from pydantic_ai.mcp import MCPToolset
 
 # The type of conftest's call_tool fixture, for test signatures:
 # (tool, arguments, reply=...) -> (the tool's result, the requests the mock bridge got)
 ToolCaller = Callable[..., Awaitable[tuple[CallToolResult, list[JsonDict]]]]
+
+# The type of conftest's agent_server_with fixture: `async with agent_server_with(reply) as
+# server:` gives gimp-agent's server (a child process) on a mock bridge answering with `reply`.
+AgentServerWith = Callable[[ReplyFunction], AbstractAsyncContextManager["MCPToolset"]]
 
 # The bridge plug-in's source, for guard tests that read it (it runs only inside GIMP):
 # the file GIMP runs, plus its mcp_bridge package (one module per area).
@@ -106,3 +116,14 @@ def json_text_of(result: CallToolResult) -> JsonDict:
 def read_events(path: Path) -> list[JsonDict]:
     """Every event in an activity log file, oldest first."""
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def red_circle(offset: int = 0) -> Image.Image:
+    """A white 512 x 512 picture with a 200 px red circle: the eval's circle case done right.
+
+    `offset` moves the circle right and down by that many pixels (an off-center answer).
+    """
+    picture = Image.new("RGBA", (512, 512), "#ffffff")
+    start = 156 + offset
+    ImageDraw.Draw(picture).ellipse((start, start, start + 199, start + 199), fill="#ff0000")
+    return picture

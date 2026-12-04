@@ -23,14 +23,9 @@ from gimp_agent.gimp_client import (
     take_preview,
 )
 from gimp_agent.judge import Verdict, VerdictCutOffError, judge_picture
-from gimp_agent.model_check import Report, check_model, context_copy_name, models_from_env
-from gimp_agent.ollama import ollama_model
-from gimp_agent.settings import (
-    judge_model_from_env,
-    model_from_env,
-    ollama_url_from_env,
-    thinking_from_env,
-)
+from gimp_agent.model_check import Report
+from gimp_agent.ollama import ModelNotReadyError, ready_models
+from gimp_agent.settings import thinking_from_env
 from gimp_mcp.activity import append_event, new_event
 from gimp_mcp.config import log_path_from_env, max_rounds_from_env
 from gimp_mcp.guidance import CHECKS
@@ -191,14 +186,11 @@ def summary(rounds: list[Round], max_rounds: int) -> str:
 async def drive(request: str) -> int:
     """The whole gimp-agent run for one request; returns the exit code (0 = all passed)."""
     pydantic_ai.BANNER_ENABLED = False  # our own output only (PydanticAI's documented switch)
-    ollama_url = ollama_url_from_env()
-    for name, needs in models_from_env():
-        ready = check_model(name, ollama_url=ollama_url, needs=needs)
-        if not ready.ok:
-            print(f"Problem: {ready.message}")
-            return 1
-    model = ollama_model(context_copy_name(model_from_env()), ollama_url)
-    judge = ollama_model(context_copy_name(judge_model_from_env()), ollama_url)
+    try:
+        models = ready_models()
+    except ModelNotReadyError as error:
+        print(f"Problem: {error}")
+        return 1
     max_rounds = max_rounds_from_env()
 
     async with gimp_server() as server:
@@ -211,11 +203,11 @@ async def drive(request: str) -> int:
             rounds = await run_loop(
                 request,
                 server=server,
-                model=model,
+                model=models.drawer,
                 max_rounds=max_rounds,
                 thinking=thinking_from_env(),
                 report=lambda line: print(line, flush=True),
-                judge_model=judge,
+                judge_model=models.judge,
             )
         except (LayerListError, LayerRemovedError) as error:
             print(f"Stopped: {error}")

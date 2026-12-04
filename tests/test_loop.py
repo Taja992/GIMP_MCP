@@ -1,30 +1,21 @@
-"""The review loop: a fake model against our real server (child process) and the mock bridge.
+"""The review loop: a fake model against our real server (child process) and the mock bridge."""
 
-One fake plays both parts: it answers as the judge when it gets the judge's
-instructions, and as the drawing model otherwise.
-"""
-
-import json
 from pathlib import Path
 
 import pytest
-from fake_models import fake_verdict
-from helpers import point_server_at, read_events
+from fake_models import CUT_OFF, FakeModel, fake_verdict
+from helpers import AgentServerWith, read_events
 from mock_bridge import (
     IMAGE_STATE_RESULT,
     JsonDict,
-    MockBridge,
     error_reply,
     image_state_after,
     replying_to,
     standard_reply,
 )
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from gimp_agent.gimp_client import gimp_server
-from gimp_agent.judge import JUDGE_INSTRUCTIONS, Verdict
+from gimp_agent.judge import Verdict
 from gimp_agent.loop import (
     NO_PICTURE,
     LayerRemovedError,
@@ -39,32 +30,6 @@ pytestmark = pytest.mark.anyio
 
 REQUEST = "a red circle in the middle"
 OFF_CENTER = {"layout": "the circle is in the bottom-right corner"}
-CUT_OFF = None  # FakeModel: the judge's answer is cut off this round
-
-
-class FakeModel:
-    """Draws by just saying so; judges with the next verdict from a list.
-
-    A verdict of CUT_OFF makes the judge's answer run past its token cap.
-    """
-
-    def __init__(self, verdicts: list[dict[str, str] | None]) -> None:
-        self.verdicts = list(verdicts)
-        self.draw_prompts: list[str] = []
-        self.model = FunctionModel(self.respond)
-
-    def respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        if info.instructions == JUDGE_INSTRUCTIONS.strip():
-            verdict = self.verdicts.pop(0)
-            if verdict is CUT_OFF:
-                return ModelResponse(parts=[], finish_reason="length")
-            return ModelResponse(parts=[TextPart(json.dumps(fake_verdict(verdict)))])
-        first = messages[0]
-        assert isinstance(first, ModelRequest)
-        prompt = next(part for part in first.parts if isinstance(part, UserPromptPart))
-        assert isinstance(prompt.content, str)
-        self.draw_prompts.append(prompt.content)
-        return ModelResponse(parts=[TextPart("Drew a red circle.")])
 
 
 async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
@@ -145,17 +110,15 @@ async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, 
     assert order == ["get_preview", "round", "get_preview", "round"]
 
 
-async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPatch):
+async def test_no_picture_counts_as_a_failed_brief(agent_server_with: AgentServerWith):
     async def no_image(request: JsonDict) -> bytes:
         return error_reply(request, {"type": "NoImageError", "message": "no image is open"})
 
-    async with MockBridge(replying_to("export_preview", no_image)) as plugin:
-        point_server_at(monkeypatch, plugin.port)
-        async with gimp_server() as server:
-            fake = FakeModel([])  # the judge is never asked: nothing to look at
-            rounds = await run_loop(
-                REQUEST, server=server, model=fake.model, max_rounds=2, report=print
-            )
+    async with agent_server_with(replying_to("export_preview", no_image)) as server:
+        fake = FakeModel([])  # the judge is never asked: nothing to look at
+        rounds = await run_loop(
+            REQUEST, server=server, model=fake.model, max_rounds=2, report=print
+        )
 
     assert [r.verdict for r in rounds] == [None, None]
     assert rounds[-1].failed == {"brief": NO_PICTURE}
@@ -163,7 +126,7 @@ async def test_no_picture_counts_as_a_failed_brief(monkeypatch: pytest.MonkeyPat
 
 
 async def test_a_round_without_a_picture_logs_no_image(
-    monkeypatch: pytest.MonkeyPatch, activity_log: Path
+    agent_server_with: AgentServerWith, activity_log: Path
 ):
     # The round-2 log line once named round 1's image as "the image the judge looked at".
     exports = 0
@@ -175,13 +138,11 @@ async def test_a_round_without_a_picture_logs_no_image(
             return await standard_reply(request)
         return error_reply(request, {"type": "NoImageError", "message": "no image is open"})
 
-    async with MockBridge(replying_to("export_preview", picture_once)) as plugin:
-        point_server_at(monkeypatch, plugin.port)
-        async with gimp_server() as server:
-            fake = FakeModel([OFF_CENTER])
-            rounds = await run_loop(
-                REQUEST, server=server, model=fake.model, max_rounds=2, report=lambda line: None
-            )
+    async with agent_server_with(replying_to("export_preview", picture_once)) as server:
+        fake = FakeModel([OFF_CENTER])
+        rounds = await run_loop(
+            REQUEST, server=server, model=fake.model, max_rounds=2, report=lambda line: None
+        )
 
     assert [r.image_id for r in rounds] == [1, None]
     logged = [e for e in read_events(activity_log) if e["event"] == "agent_round"]
@@ -212,32 +173,31 @@ MOUTH = {"id": 9, "name": "mouth"}
 
 
 async def run_with_layers_after_drawing(
-    monkeypatch: pytest.MonkeyPatch, layers: list[JsonDict], fake: FakeModel, max_rounds: int
+    agent_server_with: AgentServerWith, layers: list[JsonDict], fake: FakeModel, max_rounds: int
 ) -> list[Round]:
-    async with MockBridge(
-        replying_to("get_image_state", image_state_after(LAYERS_AT_START, layers))
-    ) as plugin:
-        point_server_at(monkeypatch, plugin.port)
-        async with gimp_server() as server:
-            return await run_loop(
-                REQUEST, server=server, model=fake.model, max_rounds=max_rounds, report=print
-            )
+    reply = replying_to("get_image_state", image_state_after(LAYERS_AT_START, layers))
+    async with agent_server_with(reply) as server:
+        return await run_loop(
+            REQUEST, server=server, model=fake.model, max_rounds=max_rounds, report=print
+        )
 
 
-async def test_round_two_lists_the_layers_the_drawer_made(monkeypatch: pytest.MonkeyPatch):
+async def test_round_two_lists_the_layers_the_drawer_made(agent_server_with: AgentServerWith):
     fake = FakeModel([OFF_CENTER, {}])
     layers = [MOUTH, *IMAGE_STATE_RESULT["layers"]]  # everything from before, plus a mouth
-    await run_with_layers_after_drawing(monkeypatch, layers, fake, max_rounds=2)
+    await run_with_layers_after_drawing(agent_server_with, layers, fake, max_rounds=2)
 
     assert 'Layers you made: 9 "mouth".' in fake.draw_prompts[1]
     assert "Background" not in fake.draw_prompts[1]  # the user's layers aren't offered
 
 
-async def test_a_missing_layer_from_before_the_run_stops_the_loop(monkeypatch: pytest.MonkeyPatch):
+async def test_a_missing_layer_from_before_the_run_stops_the_loop(
+    agent_server_with: AgentServerWith,
+):
     fake = FakeModel([{}])
     layers = [MOUTH]  # the logo group and the background are gone
     with pytest.raises(LayerRemovedError, match=r"layer\(s\) 2, 3, 4 .* Ctrl\+Z"):
-        await run_with_layers_after_drawing(monkeypatch, layers, fake, max_rounds=2)
+        await run_with_layers_after_drawing(agent_server_with, layers, fake, max_rounds=2)
 
     assert fake.verdicts == [{}]  # stopped before judging: nothing else happened
 
