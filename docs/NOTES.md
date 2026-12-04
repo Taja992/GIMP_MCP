@@ -376,7 +376,7 @@ How each feature works, in plain words. One heading per feature.
 - The drawer may remove only layers it made; layers there before the run are protected, and a missing one stops it.
 - All of the agent's own calls to GIMP go through one file (`gimp_client.py`), like a gateway class.
 - The judge describes, lists differences, then PASS/FAIL per check; listed differences overrule an all-PASS. `experiments/judge_eval.py` scores it.
-- Failed checks go back to the drawer with the image's id, so it fixes that image; old attempts stay open.
+- Judges only the run's own image (never the user's); failed checks go back with its id, so it fixes that one.
 - At the end the final image opens in a GIMP window, if this run made it.
 - Runaway answers are capped (2,000 tokens, drawer and judge): a cut-off verdict fails that round, the run goes on.
 - The activity log shows every drawing tool call plus an `agent_round` line per verdict, live in `watch_activity.py`.
@@ -389,7 +389,7 @@ How each feature works, in plain words. One heading per feature.
 - The final image is exported full size by GIMP into `eval_results/<date_time>/`, git-ignored.
 - Each case gets two scores: the judge's verdict and the checks; the scoreboard marks the judge too kind or too strict.
 - Two cases must fail cleanly: a missing file, and deleting a protected layer.
-- An image open before the case started never counts as that case's picture.
+- An image open before the case never counts, unless the case opened it (the photo to edit).
 - A GIMP refusal fails that one case; the next case still runs.
 
 ## Saves results and the use-case file

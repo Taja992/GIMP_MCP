@@ -15,7 +15,7 @@ from gimp_agent.eval_results import (
     write_run,
 )
 from gimp_agent.judge import Verdict
-from gimp_agent.loop import Round
+from gimp_agent.loop import NO_PICTURE, Round
 from gimp_agent.run_record import CallOutcome, Tokens, ToolCall
 
 
@@ -68,7 +68,7 @@ def test_a_saved_round_writes_its_picture_next_to_the_json(tmp_path: Path):
 def test_a_round_without_a_picture_or_verdict_saves_none(tmp_path: Path):
     saved = saved_round(Round(1, "Drew nothing.", None, 3.0), "circle", tmp_path)
     assert saved.picture is None and saved.description is None
-    assert saved.failed == {"brief": "No image is open, so nothing was drawn."}
+    assert saved.failed == {"brief": NO_PICTURE}
     assert list(tmp_path.iterdir()) == []
 
 

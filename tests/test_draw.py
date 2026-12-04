@@ -182,7 +182,7 @@ async def test_remove_my_layer_removes_a_layer_the_model_made(monkeypatch: pytes
         async with gimp_server() as server:
             await draw(REQUEST, {}, server=server, model=model, protected=NOT_YOURS)
 
-    assert replies == ["Removed layer 12. Now draw that part again."]
+    assert replies == [{"ok": True, "result": {"removed": 12}, "note": "Now draw that part again."}]
     code = bridge.requests[0]["args"]["code"]
     assert bridge.requests[0]["cmd"] == "execute_python"
     assert "Gimp.Layer.get_by_id(12)" in code
@@ -194,10 +194,28 @@ async def test_remove_my_layer_refuses_layers_from_before_the_run(
 ):
     model, replies = calling(ToolCallPart("remove_my_layer", {"layer_id": 2}))
 
-    await draw(REQUEST, {}, server=agent_server, model=model, protected=NOT_YOURS)
+    attempt = await draw(REQUEST, {}, server=agent_server, model=model, protected=NOT_YOURS)
 
-    assert replies == ["Refused: layer 2 was there before you started. Don't change it."]
+    assert replies[0]["ok"] is False
+    assert replies[0]["error"]["type"] == "Refused"
+    assert "Layer 2 was there before you started" in replies[0]["error"]["message"]
     assert bridge.requests == []  # nothing reached GIMP
+    # in the server's error shape, so the record counts it as failed, not ok
+    assert attempt.tool_calls == (ToolCall("remove_my_layer", CallOutcome.FAILED),)
+
+
+async def test_remove_my_layer_says_when_the_layer_is_missing(monkeypatch: pytest.MonkeyPatch):
+    async def missing(request: JsonDict) -> bytes:  # what REMOVE_CODE sets for an unknown id
+        return ok_reply(request, {"output": "", "result": "missing"})
+
+    model, replies = calling(ToolCallPart("remove_my_layer", {"layer_id": 99}))
+    async with MockBridge(replying_to("execute_python", missing)) as bridge:
+        point_server_at(monkeypatch, bridge.port)
+        async with gimp_server() as server:
+            await draw(REQUEST, {}, server=server, model=model, protected=NOT_YOURS)
+
+    assert replies[0]["ok"] is False
+    assert replies[0]["error"]["type"] == "LayerNotFound"
 
 
 async def test_execute_python_that_removes_layers_is_refused(

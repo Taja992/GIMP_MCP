@@ -159,9 +159,13 @@ class Preview:
     image_id: int
 
 
-async def take_preview(server: MCPToolset) -> Preview | None:
-    """The newest image's picture and id, via get_preview; None if nothing to show."""
-    result = await server.client.call_tool("get_preview", {}, raise_on_error=False)
+async def take_preview(server: MCPToolset, image_id: int | None = None) -> Preview | None:
+    """A picture of that image (None: the newest) and its id, via get_preview.
+
+    Returns None if there is nothing to show (no image, or GIMP refused).
+    """
+    args = {} if image_id is None else {"image_id": image_id}
+    result = await server.client.call_tool("get_preview", args, raise_on_error=False)
     picture = next(
         (base64.b64decode(block.data) for block in result.content if block.type == "image"), None
     )

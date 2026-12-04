@@ -315,7 +315,7 @@ async def standard_reply(request: JsonDict) -> bytes | None:
         return ok_reply(request, {"output": "hi\n", "result": 42})
     if request["cmd"] == "export_preview":
         result = export_preview_result(write_temp_png(PREVIEW_SIZE), PREVIEW_SIZE)
-        for echoed in ("layer_id", "checkpoint"):  # the real bridge echoes what it exported
+        for echoed in ("image_id", "layer_id", "checkpoint"):  # the bridge echoes what it exported
             if echoed in request["args"]:
                 result[echoed] = request["args"][echoed]
         return ok_reply(request, result)
@@ -340,6 +340,33 @@ def replying_to(command: str, reply: ReplyFunction) -> ReplyFunction:
 
     async def answer(request: JsonDict) -> bytes | None:
         return await (reply if request["cmd"] == command else standard_reply)(request)
+
+    return answer
+
+
+FIRST_NEW_IMAGE = 5  # canvas_session: the id of the first image create_canvas makes
+
+
+def canvas_session() -> ReplyFunction:
+    """Standard replies, except that create_canvas really opens a new image.
+
+    Each canvas gets the next id (FIRST_NEW_IMAGE, then 6, ...) and is listed in
+    get_image_state's open_images from then on, like in GIMP. For the agent's rule that
+    it judges only images the run made.
+    """
+    made: list[JsonDict] = []
+
+    async def answer(request: JsonDict) -> bytes | None:
+        args = request["args"]
+        if request["cmd"] == "create_canvas":
+            result = {**create_canvas_result(args), "image_id": FIRST_NEW_IMAGE + len(made)}
+            size = {"width": args["width"], "height": args["height"]}
+            made.append({"image_id": result["image_id"], "name": "[Untitled]", **size})
+            return ok_reply(request, result)
+        if request["cmd"] == "get_image_state" and "image_id" not in args:
+            open_images = [*IMAGE_STATE_RESULT["open_images"], *made]
+            return ok_reply(request, {**IMAGE_STATE_RESULT, "open_images": open_images})
+        return await standard_reply(request)
 
     return answer
 

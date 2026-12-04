@@ -6,8 +6,11 @@ import pytest
 from fake_models import CUT_OFF, FakeModel, fake_verdict
 from helpers import AgentServerWith, read_events
 from mock_bridge import (
+    FIRST_NEW_IMAGE,
     IMAGE_STATE_RESULT,
     JsonDict,
+    MockBridge,
+    canvas_session,
     error_reply,
     image_state_after,
     replying_to,
@@ -21,6 +24,7 @@ from gimp_agent.loop import (
     NO_PICTURE,
     LayerRemovedError,
     Round,
+    image_to_judge,
     report_verdict,
     run_loop,
     summary,
@@ -32,12 +36,18 @@ pytestmark = pytest.mark.anyio
 
 REQUEST = "a red circle in the middle"
 OFF_CENTER = {"layout": "the circle is in the bottom-right corner"}
+MOCK_IMAGE = 1  # the mock's open image; tests not about choosing an image say it's the target
 
 
 async def test_a_round_keeps_its_picture_and_both_token_counts(agent_server: MCPToolset):
     # The eval saves these: what the judge saw, and what drawing and judging cost.
     rounds = await run_loop(
-        REQUEST, server=agent_server, model=FakeModel([{}]).model, max_rounds=1, report=print
+        REQUEST,
+        server=agent_server,
+        model=FakeModel([{}]).model,
+        max_rounds=1,
+        report=print,
+        target_image=MOCK_IMAGE,
     )
 
     [done] = rounds
@@ -50,7 +60,12 @@ async def test_a_round_keeps_its_picture_and_both_token_counts(agent_server: MCP
 async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
     fake = FakeModel([{}])
     rounds = await run_loop(
-        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
+        REQUEST,
+        server=agent_server,
+        model=fake.model,
+        max_rounds=3,
+        report=lambda line: None,
+        target_image=MOCK_IMAGE,
     )
 
     assert len(rounds) == 1
@@ -61,7 +76,12 @@ async def test_all_pass_in_round_one_stops(agent_server: MCPToolset):
 async def test_fails_go_back_to_the_drawer_until_they_pass(agent_server: MCPToolset):
     fake = FakeModel([OFF_CENTER, {}])
     rounds = await run_loop(
-        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
+        REQUEST,
+        server=agent_server,
+        model=fake.model,
+        max_rounds=3,
+        report=lambda line: None,
+        target_image=MOCK_IMAGE,
     )
 
     assert [r.failed for r in rounds] == [OFF_CENTER, {}]
@@ -82,6 +102,7 @@ async def test_separate_judge_model_judges_and_drawer_only_draws(agent_server: M
         model=drawer.model,
         max_rounds=3,
         report=lambda line: None,
+        target_image=MOCK_IMAGE,
         judge_model=judge.model,
     )
 
@@ -94,7 +115,12 @@ async def test_separate_judge_model_judges_and_drawer_only_draws(agent_server: M
 async def test_stops_at_the_round_limit_and_says_what_still_fails(agent_server: MCPToolset):
     fake = FakeModel([OFF_CENTER, OFF_CENTER])
     rounds = await run_loop(
-        REQUEST, server=agent_server, model=fake.model, max_rounds=2, report=lambda line: None
+        REQUEST,
+        server=agent_server,
+        model=fake.model,
+        max_rounds=2,
+        report=lambda line: None,
+        target_image=MOCK_IMAGE,
     )
 
     assert len(rounds) == 2
@@ -106,7 +132,12 @@ async def test_stops_at_the_round_limit_and_says_what_still_fails(agent_server: 
 async def test_rounds_are_written_to_the_activity_log(agent_server: MCPToolset, activity_log: Path):
     fake = FakeModel([OFF_CENTER, {}])
     await run_loop(
-        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=lambda line: None
+        REQUEST,
+        server=agent_server,
+        model=fake.model,
+        max_rounds=3,
+        report=lambda line: None,
+        target_image=MOCK_IMAGE,
     )
 
     events = read_events(activity_log)
@@ -132,7 +163,12 @@ async def test_no_picture_counts_as_a_failed_brief(agent_server_with: AgentServe
     async with agent_server_with(replying_to("export_preview", no_image)) as server:
         fake = FakeModel([])  # the judge is never asked: nothing to look at
         rounds = await run_loop(
-            REQUEST, server=server, model=fake.model, max_rounds=2, report=print
+            REQUEST,
+            server=server,
+            model=fake.model,
+            max_rounds=2,
+            report=print,
+            target_image=MOCK_IMAGE,
         )
 
     assert [r.verdict for r in rounds] == [None, None]
@@ -156,7 +192,12 @@ async def test_a_round_without_a_picture_logs_no_image(
     async with agent_server_with(replying_to("export_preview", picture_once)) as server:
         fake = FakeModel([OFF_CENTER])
         rounds = await run_loop(
-            REQUEST, server=server, model=fake.model, max_rounds=2, report=lambda line: None
+            REQUEST,
+            server=server,
+            model=fake.model,
+            max_rounds=2,
+            report=lambda line: None,
+            target_image=MOCK_IMAGE,
         )
 
     assert [r.image_id for r in rounds] == [1, None]
@@ -172,13 +213,51 @@ async def test_a_cut_off_verdict_fails_the_round_and_the_run_goes_on(
     fake = FakeModel([CUT_OFF, {}])  # round 1: runaway judge answer; round 2: all pass
 
     rounds = await run_loop(
-        REQUEST, server=agent_server, model=fake.model, max_rounds=3, report=print
+        REQUEST,
+        server=agent_server,
+        model=fake.model,
+        max_rounds=3,
+        report=print,
+        target_image=MOCK_IMAGE,
     )
 
     assert len(rounds) == 2 and rounds[0].verdict is None
     assert "cut off" in rounds[0].failed["brief"]
     assert "cut off" in fake.draw_prompts[1]  # round 2 is told why
     assert not rounds[1].failed
+
+
+def test_the_judged_image_is_always_the_runs_own():
+    assert image_to_judge(target=3, fixing=7, made={8}) == 3  # what the request is about
+    assert image_to_judge(target=None, fixing=7, made={8, 9}) == 7  # the one being fixed
+    assert image_to_judge(target=None, fixing=None, made={8, 9}) == 9  # the newest it made
+    assert image_to_judge(target=None, fixing=None, made=set()) is None  # nothing of its own
+
+
+async def test_an_image_from_before_the_run_is_never_judged(
+    agent_server: MCPToolset, bridge: MockBridge
+):
+    # The first real eval judged the previous case's image and told the drawer to edit it.
+    fake = FakeModel([])  # the judge is never asked: the run made nothing
+    rounds = await run_loop(
+        REQUEST, server=agent_server, model=fake.model, max_rounds=2, report=print
+    )
+
+    assert [r.failed for r in rounds] == [{"brief": NO_PICTURE}] * 2
+    assert not any(r["cmd"] == "export_preview" for r in bridge.requests)
+    assert "image_id=" not in fake.draw_prompts[1]  # round 2 isn't sent to image 1
+
+
+async def test_the_image_the_run_made_is_judged_and_fixed(agent_server_with: AgentServerWith):
+    fake = FakeModel([OFF_CENTER, {}], makes_canvas=True)  # a new canvas every round
+    async with agent_server_with(canvas_session()) as server:
+        rounds = await run_loop(
+            REQUEST, server=server, model=fake.model, max_rounds=2, report=print
+        )
+
+    # Round 2 made another canvas, but the image being fixed is still the first one.
+    assert [r.image_id for r in rounds] == [FIRST_NEW_IMAGE, FIRST_NEW_IMAGE]
+    assert f"image_id={FIRST_NEW_IMAGE}" in fake.draw_prompts[1]
 
 
 # The loop lists the layers at the start (2 get_image_state calls on the mock: the newest
@@ -193,7 +272,12 @@ async def run_with_layers_after_drawing(
     reply = replying_to("get_image_state", image_state_after(LAYERS_AT_START, layers))
     async with agent_server_with(reply) as server:
         return await run_loop(
-            REQUEST, server=server, model=fake.model, max_rounds=max_rounds, report=print
+            REQUEST,
+            server=server,
+            model=fake.model,
+            max_rounds=max_rounds,
+            report=print,
+            target_image=MOCK_IMAGE,
         )
 
 
@@ -229,7 +313,12 @@ async def test_layers_are_protected_from_the_first_draw(
 
     monkeypatch.setattr("gimp_agent.loop.draw", spy)
     await run_loop(
-        REQUEST, server=agent_server, model=FakeModel([{}]).model, max_rounds=1, report=print
+        REQUEST,
+        server=agent_server,
+        model=FakeModel([{}]).model,
+        max_rounds=1,
+        report=print,
+        target_image=MOCK_IMAGE,
     )
 
     assert seen == [frozenset({2, 3, 4})]  # the mock image's layers, groups' children too

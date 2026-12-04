@@ -53,14 +53,20 @@ Make one attempt at the request, then reply with one short sentence saying what 
   gradient). Gimp, Gegl and Gio are imported; GIMP 2 code (gimpfu, pdb) doesn't work.
 """
 
-REMOVE_LAYER_REFUSED = {
-    "ok": False,
-    "error": {
-        "type": "Refused",
-        "message": "Don't remove layers with execute_python.",
-        "hint": "To draw a part again, call remove_my_layer with its layer id.",
-    },
-}
+
+def refusal(kind: str, message: str, hint: str) -> dict[str, Any]:
+    """A reply in the server's error shape: {"ok": false, "error": {type, message, hint}}.
+
+    The agent's own refusals use it too, so run_record counts them as failed calls.
+    """
+    return {"ok": False, "error": {"type": kind, "message": message, "hint": hint}}
+
+
+REMOVE_LAYER_REFUSED = refusal(
+    "Refused",
+    "Don't remove layers with execute_python.",
+    "To draw a part again, call remove_my_layer with its layer id.",
+)
 
 
 @dataclass(frozen=True)
@@ -84,18 +90,28 @@ draw_agent = Agent(deps_type=DrawDeps, instructions=DRAW_INSTRUCTIONS)
 
 
 @draw_agent.tool
-async def remove_my_layer(ctx: RunContext[DrawDeps], layer_id: int) -> str:
+async def remove_my_layer(ctx: RunContext[DrawDeps], layer_id: int) -> dict[str, Any]:
     """Remove a layer you made in this task, to draw that part again.
+
+    Replies in the server's shape ({"ok": ...}), so a refusal counts as a failed call.
 
     Args:
         ctx: The run's DrawDeps (PydanticAI fills it in; the model doesn't see it).
         layer_id: The layer to remove (from a draw_shape or add_text reply).
     """
     if layer_id in ctx.deps.protected:
-        return f"Refused: layer {layer_id} was there before you started. Don't change it."
+        return refusal(
+            "Refused",
+            f"Layer {layer_id} was there before you started.",
+            "Don't change it: draw on your own layers instead.",
+        )
     if not await remove_layer(ctx.deps.server, layer_id):
-        return f"There is no layer {layer_id}."
-    return f"Removed layer {layer_id}. Now draw that part again."
+        return refusal(
+            "LayerNotFound",
+            f"There is no layer {layer_id}.",
+            "Use a layer id from a draw_shape or add_text reply.",
+        )
+    return {"ok": True, "result": {"removed": layer_id}, "note": "Now draw that part again."}
 
 
 @dataclass

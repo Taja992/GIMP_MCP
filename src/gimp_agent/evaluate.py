@@ -147,6 +147,7 @@ async def run_case(case: Case, position: int, run: EvalRun) -> SavedCase:
                     max_rounds=run.max_rounds,
                     thinking=run.thinking,
                     report=run.report,
+                    target_image=start_image,
                 )
             )
         except LayerRemovedError as error:  # a protected layer is gone: check what's left

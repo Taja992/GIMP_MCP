@@ -3,7 +3,14 @@
 import json
 from typing import Any
 
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from gimp_agent.judge import JUDGE_INSTRUCTIONS
@@ -32,11 +39,15 @@ class FakeModel:
 
     One fake plays both parts: it answers as the judge when it gets the judge's
     instructions, and as the drawing model otherwise. A verdict of CUT_OFF makes the
-    judge's answer run past its token cap.
+    judge's answer run past its token cap. With `makes_canvas`, each draw step first
+    calls create_canvas (512 x 512), like a real drawer starting a picture.
     """
 
-    def __init__(self, verdicts: list[dict[str, str] | None]) -> None:
+    def __init__(
+        self, verdicts: list[dict[str, str] | None], *, makes_canvas: bool = False
+    ) -> None:
         self.verdicts = list(verdicts)
+        self.makes_canvas = makes_canvas
         self.draw_prompts: list[str] = []
         self.model = FunctionModel(self.respond)
 
@@ -50,5 +61,10 @@ class FakeModel:
         assert isinstance(first, ModelRequest)
         prompt = next(part for part in first.parts if isinstance(part, UserPromptPart))
         assert isinstance(prompt.content, str)
+        if len(messages) > 1:  # create_canvas answered: this draw step is done
+            return ModelResponse(parts=[TextPart("Drew a red circle.")])
         self.draw_prompts.append(prompt.content)
+        if self.makes_canvas:
+            canvas = ToolCallPart("create_canvas", {"width": 512, "height": 512})
+            return ModelResponse(parts=[canvas])
         return ModelResponse(parts=[TextPart("Drew a red circle.")])

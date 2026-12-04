@@ -6,6 +6,7 @@ stop or send the failed checks back for another try.
 """
 
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 
 import pydantic_ai
@@ -31,7 +32,7 @@ from gimp_mcp.activity import append_event, new_event
 from gimp_mcp.config import log_path_from_env, max_rounds_from_env
 from gimp_mcp.guidance import CHECKS
 
-NO_PICTURE = "No image is open, so nothing was drawn."
+NO_PICTURE = "There is no image of this run to judge: nothing was made, or it couldn't be shown."
 
 
 class LayerRemovedError(Exception):
@@ -88,6 +89,26 @@ def log_round(done: Round, request: str, max_rounds: int) -> None:
     append_event(path, event)
 
 
+def image_to_judge(*, target: int | None, fixing: int | None, made: Collection[int]) -> int | None:
+    """Which image the judge looks at this round; None if the run has none to show.
+
+    Only the run's own image: the one the request is about (`target`), else the one
+    being fixed since an earlier round, else the newest image the run made. Never just
+    "the newest open image": that may be the user's (or an earlier eval case's), and the
+    next round would then tell the drawer to edit it.
+
+    Args:
+        target: The image the request is about (e.g. a photo to edit); None: none given.
+        fixing: The image judged in an earlier round of this run; None in round 1.
+        made: Images open now that weren't open when the run started.
+    """
+    if target is not None:
+        return target
+    if fixing is not None:
+        return fixing
+    return max(made, default=None)  # GIMP numbers new images upward: the newest
+
+
 async def run_loop(
     request: str,
     *,
@@ -97,6 +118,7 @@ async def run_loop(
     thinking: bool = False,
     report: Report = print,
     judge_model: Model | None = None,
+    target_image: int | None = None,
 ) -> list[Round]:
     """Draw, look and judge until every check passes or `max_rounds` is reached.
 
@@ -108,11 +130,14 @@ async def run_loop(
         thinking: Let the model think before drawing and judging (slower).
         report: Called with each progress line.
         judge_model: A separate model for judging; None means `model` judges too.
+        target_image: The image the request is about, if it was open before the run
+            (the eval's photo to edit); None: only images the run makes are judged.
     """
     rounds: list[Round] = []
     fails: dict[str, str] = {}
     image_id: int | None = None  # the image to fix, from round 2 on
     protected = frozenset(await layer_names(server))  # the user's layers: never removed
+    images_before = await open_image_ids(server)  # never judged unless named as the target
     own_layers: dict[int, str] = {}  # layers the drawer made (id -> name)
     for number in range(1, max_rounds + 1):
         report(f"Round {number}/{max_rounds}: drawing...")
@@ -129,7 +154,9 @@ async def run_loop(
         )
         report(f"  {attempt.note}")
         own_layers = await own_layers_after_drawing(server, protected)
-        preview = await take_preview(server)
+        made = await open_image_ids(server) - images_before
+        judged = image_to_judge(target=target_image, fixing=image_id, made=made)
+        preview = None if judged is None else await take_preview(server, judged)
         judgment, not_judged = None, NO_PICTURE
         judged_id = None  # this round's picture only: no picture, no image judged
         if preview is not None:
