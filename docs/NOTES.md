@@ -74,9 +74,9 @@ How each feature works, in plain words. One heading per feature.
 ## Talks to GIMP (the bridge)
 
 - "Start Bridge" opens a socket on 127.0.0.1:10008, reachable only from this computer.
+- Port already taken: the dialog says a bridge is running and gives the stop command.
 - Messages are one JSON object per line; each request gets exactly one reply.
-- A blocking `select()` loop sleeps until data arrives, like GIMP's own Script-Fu Server.
-- Only the plug-in's process waits; GIMP's window stays usable.
+- A blocking `select()` loop sleeps until data arrives (like Script-Fu Server); GIMP stays usable.
 - Commands are looked up in a dictionary of handlers; unknown ones get a helpful error.
 - Every failure becomes an error reply with a hint, so bad input never crashes the bridge.
 - A broken request line (not JSON, no `"cmd"`) gets `InvalidRequest` showing the right format.

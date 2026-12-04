@@ -7,8 +7,9 @@ GIMP), so these tests check the imports between our own files instead.
 
 import ast
 
-from helpers import BRIDGE_FILES, BRIDGE_PACKAGE
+from helpers import BRIDGE_FILE, BRIDGE_FILES, BRIDGE_PACKAGE, bridge_constant
 
+REPO_ROOT = BRIDGE_FILE.parents[2]
 MODULES = {path.stem for path in BRIDGE_PACKAGE.glob("*.py")}
 
 
@@ -93,3 +94,25 @@ def test_gi_version_guard_fires():
     assert picks_gi_versions_first(
         "import gi\ngi.require_version('Gimp', '3.0')\nfrom gi.repository import Gimp\n"
     )
+
+
+def stop_command_problem(command: str) -> str | None:
+    """Why `command` wouldn't stop the bridge, or None if it would."""
+    *_, script, last_word = command.split()
+    if not (REPO_ROOT / script).is_file():
+        return f"{script} does not exist"
+    if last_word != "stop":
+        return f"it sends {last_word!r}, not 'stop'"
+    return None
+
+
+def test_the_port_taken_message_names_a_real_stop_command():
+    # The "already running" dialog tells the user what to run; a renamed script
+    # would leave them a command that fails.
+    assert stop_command_problem(str(bridge_constant("STOP_COMMAND"))) is None
+    assert 'command == "stop"' in BRIDGE_FILE.read_text(encoding="utf-8")
+
+
+def test_stop_command_guard_fires():
+    assert stop_command_problem("uv run python experiments/pong_bridge.py stop") is not None
+    assert stop_command_problem("uv run python experiments/ping_bridge.py ping") is not None

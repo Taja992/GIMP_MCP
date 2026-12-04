@@ -9,6 +9,7 @@ It waits with a blocking select() loop on one thread, like GIMP's own
 Script-Fu Server. That only blocks this plug-in's process; GIMP stays usable.
 """
 
+import errno
 import json
 import select
 import socket
@@ -265,9 +266,30 @@ def success(procedure: Gimp.Procedure) -> Gimp.ValueArray:
 
 
 def failure(procedure: Gimp.Procedure, message: str) -> Gimp.ValueArray:
-    """Show `message` in GIMP and return it as an error."""
-    Gimp.message(message)
+    """Return `message` as an error.
+
+    GIMP shows it in a dialog itself ("Execution error for ..."); calling Gimp.message
+    as well showed the same text twice (seen on screen).
+    """
     return procedure.new_return_values(Gimp.PDBStatusType.EXECUTION_ERROR, GLib.Error(message))
+
+
+# "Port already taken": errno's name on Linux/macOS, Winsock's number on Windows.
+ADDRESS_IN_USE = {errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)}
+STOP_COMMAND = "uv run python experiments/ping_bridge.py stop"  # run in the gimp-mcp folder
+
+
+def cannot_listen_message(error: OSError) -> str:
+    """What to tell the user when the bridge can't open its port."""
+    if error.errno in ADDRESS_IN_USE:
+        return (
+            f"A GIMP MCP bridge is already running on {HOST}:{PORT} (started earlier,"
+            " or by autostart). To restart it, run this in the gimp-mcp folder:\n\n"
+            f"    {STOP_COMMAND}\n\n"
+            "then choose Start Bridge again. (If you changed the port, set"
+            f" GIMP_MCP_PORT={PORT} first.)"
+        )
+    return f"GIMP MCP bridge could not listen on {HOST}:{PORT}.\n{error}"
 
 
 def run_bridge(procedure: Gimp.Procedure, quiet_if_busy: bool) -> Gimp.ValueArray:
@@ -277,10 +299,7 @@ def run_bridge(procedure: Gimp.Procedure, quiet_if_busy: bool) -> Gimp.ValueArra
     except OSError as error:
         if quiet_if_busy:  # autostart: a bridge is probably running already; don't nag
             return success(procedure)
-        return failure(
-            procedure,
-            f"GIMP MCP bridge could not listen on {HOST}:{PORT} (already running?)\n{error}",
-        )
+        return failure(procedure, cannot_listen_message(error))
 
     # A plug-in must start GEGL itself before asking it about operations: without this,
     # Gegl.Operation.list_properties lists no settings at all (found end to end).
