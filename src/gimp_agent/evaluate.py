@@ -35,6 +35,7 @@ from gimp_agent.eval_cases import (
 )
 from gimp_agent.eval_report import scoreboard, write_use_cases
 from gimp_agent.eval_results import (
+    RESULTS_FOLDER,
     SOURCE_FILE,
     SavedCase,
     SavedRun,
@@ -59,10 +60,8 @@ from gimp_agent.loop import LayerRemovedError, Round, run_loop
 from gimp_agent.model_check import Report
 from gimp_agent.ollama import ModelNotReadyError, Models, ready_models
 from gimp_agent.pixel_checks import CheckOutcome, load_picture
-from gimp_agent.settings import ROOT, thinking_from_env
+from gimp_agent.settings import thinking_from_env
 from gimp_mcp.config import max_rounds_from_env
-
-RESULTS = ROOT / "eval_results"  # one subfolder per run (git-ignored)
 
 
 @dataclass(frozen=True)
@@ -214,7 +213,7 @@ async def run_eval(case_names: Sequence[str] | None) -> int:
     except (ValueError, ModelNotReadyError) as error:
         print(f"Problem: {error}")
         return 1
-    folder = new_results_folder(RESULTS)
+    folder = new_results_folder(RESULTS_FOLDER)
     max_rounds, thinking = max_rounds_from_env(), thinking_from_env()
     started = datetime.now().strftime("%Y-%m-%d %H:%M")
     drawer, judge = models.drawer.model_name, models.judge.model_name

@@ -1,6 +1,10 @@
-"""Hand-made evaluation results for the tests of the saved format and the report."""
+"""Hand-made evaluation results for the tests of the saved format, the report and the page."""
 
-from gimp_agent.eval_results import SavedCase, SavedRound, SavedRun
+from pathlib import Path
+
+from helpers import red_circle
+
+from gimp_agent.eval_results import SavedCase, SavedRound, SavedRun, write_case, write_run
 from gimp_agent.pixel_checks import CheckOutcome
 from gimp_agent.run_record import CallOutcome, Tokens, ToolCall
 
@@ -51,3 +55,15 @@ def a_case(
         seconds=60.0,
         stopped=None,
     )
+
+
+def write_saved_run(folder: Path, *cases: SavedCase, run: SavedRun = RUN) -> Path:
+    """A run folder on disk as gimp-agent --eval leaves it: run.json, the cases, every picture."""
+    folder.mkdir(parents=True, exist_ok=True)
+    write_run(run, folder)
+    for case in cases:
+        write_case(case, folder)
+        names = [round_.picture for round_ in case.rounds] + [case.final_picture]
+        for name in filter(None, names):
+            red_circle().save(folder / name)
+    return folder

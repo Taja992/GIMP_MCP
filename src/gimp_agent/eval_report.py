@@ -12,6 +12,7 @@ it in the same folder, so the folder can be copied anywhere (docs/evaluation/) w
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from gimp_agent.eval_results import SavedCase, SavedResults, SavedRound, SavedRun, load_results
@@ -38,13 +39,36 @@ def checks_count(case: SavedCase) -> str:
     return f"{sum(check.passed for check in case.checks)}/{len(case.checks)}"
 
 
+@dataclass(frozen=True)
+class Score:
+    """A run's totals: how many cases passed their checks, and how the judge did."""
+
+    cases: int
+    checks_passed: int
+    judge_right: int
+    too_kind: int
+    too_strict: int
+
+
+def score(cases: Sequence[SavedCase]) -> Score:
+    """Count the run's totals (the scoreboard, use_cases.md and the live page show them)."""
+    words = [case.judge_was for case in cases]
+    return Score(
+        cases=len(cases),
+        checks_passed=sum(case.checks_passed for case in cases),
+        judge_right=words.count("right"),
+        too_kind=words.count("too kind"),
+        too_strict=words.count("too strict"),
+    )
+
+
 def totals(cases: Sequence[SavedCase]) -> list[str]:
     """The two summary lines: cases whose checks passed, and how often the judge was right."""
-    words = [case.judge_was for case in cases]
+    total = score(cases)
     return [
-        f"Checks passed: {sum(case.checks_passed for case in cases)}/{len(cases)} cases.",
-        f"Judge right: {words.count('right')}/{len(cases)} "
-        f"(too kind {words.count('too kind')}, too strict {words.count('too strict')}).",
+        f"Checks passed: {total.checks_passed}/{total.cases} cases.",
+        f"Judge right: {total.judge_right}/{total.cases} "
+        f"(too kind {total.too_kind}, too strict {total.too_strict}).",
     ]
 
 

@@ -29,6 +29,7 @@ agent = [
 ]
 viewer = [
     "streamlit>=1.68.0", # the live web page (gimp-viewer)
+    "gimp-mcp[agent]",   # its Eval runs tab reads saved results with gimp_agent.eval_results
 ]
 
 # How to build our code into an installable package (like a .csproj producing

@@ -7,7 +7,7 @@ One folder per run (eval_results/<date_time>/):
 - <case>.png: the final image, full size (the one the checks measured).
 - source_photo.png: the editing cases' input.
 
-Everything that shows results (the use-case file, later the live page) reads these
+Everything that shows results (the use-case file, the live page's Eval runs tab) reads these
 files, never the objects in memory: one data source, so what's shown is what was saved.
 
 The files are Pydantic models: one class both writes the JSON (model_dump_json) and
@@ -23,10 +23,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from gimp_agent.loop import Round
 from gimp_agent.pixel_checks import CheckOutcome
 from gimp_agent.run_record import Tokens, ToolCall
+from gimp_agent.settings import ROOT
 
 SCHEMA_VERSION = 1
 RUN_FILE = "run.json"
 SOURCE_FILE = "source_photo.png"  # the editing cases' input
+RESULTS_FOLDER = ROOT / "eval_results"  # one subfolder per run, named <date_time> (git-ignored)
 
 
 class ResultsError(Exception):
@@ -170,6 +172,17 @@ def write_case(case: SavedCase, folder: Path) -> None:
 
 
 # ---------------------------------------------------------------- reading
+
+
+def run_folders(root: Path) -> list[Path]:
+    """Every run folder under `root` (one with a run.json), newest first.
+
+    Folder names are <date_time>, so sorting the names sorts the runs by when they started.
+    """
+    if not root.is_dir():
+        return []
+    runs = [folder for folder in root.iterdir() if (folder / RUN_FILE).is_file()]
+    return sorted(runs, key=lambda folder: folder.name, reverse=True)
 
 
 def load_results(folder: Path) -> SavedResults:

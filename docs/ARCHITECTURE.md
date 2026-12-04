@@ -65,7 +65,10 @@ src/gimp_agent/        # gimp-agent, the Ollama agent (optional `agent` extra)
 src/gimp_viewer/       # the live page (optional `viewer` extra: Streamlit)
   cli.py               # the gimp-viewer command: builds the streamlit command line + theme
   timeline.py          # what the page shows, from log events (no Streamlit)
-  page.py              # the Streamlit page: draws only
+  page.py              # the entry: page setup + two tabs (st.navigation)
+  live_view.py         # the Live tab: draws only, refreshes every second
+  runs.py              # what the Eval runs tab shows, from saved results (no Streamlit)
+  results_view.py      # the Eval runs tab: draws only
 tests/                 # see "Tests" below
 experiments/           # ping_bridge, watch_activity, verify_gimp_api, judge_eval, lite_trial
 docs/
@@ -194,12 +197,13 @@ What the model can get in `{"ok": false, "error": {"type", "message", "hint"}}`.
 ### Live page (`gimp-viewer`)
 
 ```
-gimp_viewer/cli.py ──► streamlit run gimp_viewer/page.py (theme as command-line options)
-page.py: live() fragment, every 1 s ──► Timeline.refresh() (activity_reader) ──► timeline.py functions ──► draw
+gimp_viewer/cli.py ──► streamlit run gimp_viewer/page.py (theme as command-line options) ──► tabs: live_view.py, results_view.py
+live_view.py: live() fragment, every 1 s ──► Timeline.refresh() (activity_reader) ──► timeline.py functions ──► draw
 ```
 
-- `timeline.py` holds every decision (processes in the log, tools offered vs used, what gimp-agent is doing now, which picture belongs to a round = the newest picture before its line), plain functions over events with no Streamlit, like a view model. `page.py` only draws: status metrics and a process filter on top, the play-by-play (newest first, at most 150 lines; tool calls open to arguments, error and picture; rounds as cards) beside the collapsible latest picture and the tool list.
-- One `Timeline` per browser tab (`st.session_state`); expanders have keys, so an opened line stays open through the refreshes. Settings come from `gimp_mcp.config` (same log path as the server). Theme in `cli.THEME` (light, slate blue, no purple; guarded by `test_viewer_cli.py`); `--client.toolbarMode=viewer` hides Streamlit's Deploy button. Tests: `test_timeline.py` and `test_viewer_page.py` (Streamlit's `AppTest`, no browser).
+- `timeline.py` holds every decision (processes in the log, tools offered vs used, what gimp-agent is doing now, which picture belongs to a round = the newest picture before its line), plain functions over events with no Streamlit, like a view model. `live_view.py` only draws: status metrics and a process filter on top, the play-by-play (newest first, at most 150 lines; tool calls open to arguments, error and picture; rounds as cards) beside the collapsible latest picture and the tool list.
+- Two tabs: `page.py` is only the entry (page setup + `st.navigation`, like routes); `live_view.py` is the live part above, `results_view.py` the **Eval runs** tab: pick a run (`eval_results.run_folders`, newest first), its totals (`eval_report.score`, the same counting as the scoreboard and use_cases.md), the summary table, and each case with its pictures, rounds and checks. It reads only through `eval_results.load_results` and words things with `eval_report`'s helpers, so the tab, the scoreboard and use_cases.md can't disagree; `runs.py` holds its decisions (`run_choices`, `summary_rows`, `case_label`). That's why the `viewer` extra includes the `agent` extra (`eval_results` imports the agent's types). `results_view.py` reads `eval_results.RESULTS_FOLDER` through the module so tests can point it at a temp folder.
+- One `Timeline` per browser tab (`st.session_state`); expanders have keys, so an opened line stays open through the refreshes. Settings come from `gimp_mcp.config` (same log path as the server). Theme in `cli.THEME` (light, slate blue, no purple; guarded by `test_viewer_cli.py`); `--client.toolbarMode=viewer` hides Streamlit's Deploy button. Tests: `test_timeline.py`, `test_runs.py` and `test_viewer_page.py` (Streamlit's `AppTest`, no browser; `switch_page` for the Eval runs tab; saved runs written with `fake_results.write_saved_run`).
 - Known limit: two servers writing at once (two apps) share the file; a rollover can then fail with a "Logging error" on stderr, and logging carries on.
 
 ## Images & IDs

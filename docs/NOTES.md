@@ -421,7 +421,8 @@ How each feature works, in plain words. One heading per feature.
 - gimp-agent rounds are cards: what the judge saw, differences, PASS or FAIL, the picture it judged.
 - Beside it: the latest picture (collapsible) and every available tool with its call count.
 - Top: what gimp-agent is doing now, call and failure counts, and a filter per process.
-- All decisions live in `timeline.py` (no Streamlit, like a view model); `page.py` only draws.
+- An Eval runs tab shows saved `--eval` runs: totals, a summary table, each case with its rounds and pictures.
+- All decisions live in `timeline.py` / `runs.py` (no Streamlit, like a view model); the view files only draw.
 - Light theme with a slate-blue accent; a test keeps purple out of the colors.
 
 ## Tests without GIMP

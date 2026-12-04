@@ -7,7 +7,9 @@ from fake_results import RUN, a_case
 
 from gimp_agent.eval_report import (
     USE_CASES_FILE,
+    Score,
     cell,
+    score,
     scoreboard,
     use_cases_markdown,
     write_use_cases,
@@ -24,6 +26,16 @@ def test_scoreboard_lists_every_case_and_the_totals():
     assert board[3].split() == ["smiley", "PASS", "0/1", "too", "kind", "60", "s", "12,600"]
     assert board[-2] == "Checks passed: 1/2 cases."
     assert board[-1] == "Judge right: 1/2 (too kind 1, too strict 0)."
+
+
+def test_the_score_counts_checks_and_how_the_judge_did():
+    cases = [
+        a_case("circle"),
+        a_case("smiley", judge_passed=True, checks_passed=False),  # too kind
+        a_case("house", judge_passed=False),  # too strict
+    ]
+
+    assert score(cases) == Score(cases=3, checks_passed=2, judge_right=1, too_kind=1, too_strict=1)
 
 
 def markdown(*cases: SavedCase) -> str:

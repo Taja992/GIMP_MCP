@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fake_events import agent_phase, agent_round, line_of, tool_call, tools_listed
+from fake_results import a_case, write_saved_run
 from helpers import red_circle
 from streamlit.testing.v1 import AppTest
 
@@ -60,6 +61,41 @@ def test_an_empty_log_says_it_is_waiting(activity_log: Path):
 
     assert "Waiting for activity" in page.info[0].value
     assert {metric.label: metric.value for metric in page.metric}["Now"] == "Idle"
+
+
+def eval_runs_tab(page: AppTest) -> AppTest:
+    """Switch the page to its Eval runs tab and run it."""
+    page.switch_page("results_view.py").run()
+    assert not page.exception, page.exception
+    return page
+
+
+def test_the_eval_runs_tab_shows_a_saved_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("gimp_agent.eval_results.RESULTS_FOLDER", tmp_path)
+    kind = a_case("smiley", position=2, judge_passed=True, checks_passed=False)
+    write_saved_run(tmp_path / "2026-12-04_143938", a_case("circle"), kind)
+
+    page = eval_runs_tab(run_page())
+
+    metrics = {metric.label: metric.value for metric in page.metric}
+    assert metrics["Checks passed"] == "1/2" and metrics["Judge right"] == "1/2"
+    assert metrics["Tokens"] == "25,200"
+    labels = [expander.label for expander in page.expander]
+    assert labels == [
+        "circle · judge PASS · checks 1/1 · judge was right",
+        "smiley · judge PASS · checks 0/1 · judge was too kind",
+    ]
+    texts = " ".join(markdown.value for markdown in page.markdown)
+    assert "**Request:** a red circle in the middle" in texts
+    assert "**Tool calls:** create_canvas, draw_shape (refused)" in texts
+
+
+def test_the_eval_runs_tab_says_how_to_make_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("gimp_agent.eval_results.RESULTS_FOLDER", tmp_path)
+
+    page = eval_runs_tab(run_page())
+
+    assert "gimp-agent --eval" in page.info[0].value
 
 
 def test_the_page_says_when_the_log_is_off(monkeypatch: pytest.MonkeyPatch):

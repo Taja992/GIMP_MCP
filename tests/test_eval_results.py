@@ -10,6 +10,7 @@ from gimp_agent.eval_results import (
     RUN_FILE,
     ResultsError,
     load_results,
+    run_folders,
     saved_round,
     write_case,
     write_run,
@@ -34,6 +35,19 @@ def test_a_run_reads_back_exactly_as_written_in_run_order(tmp_path: Path):
 def test_a_folder_without_run_json_is_refused(tmp_path: Path):
     with pytest.raises(ResultsError, match=f"has no {RUN_FILE}"):
         load_results(tmp_path)
+
+
+def test_run_folders_are_the_ones_with_run_json_newest_first(tmp_path: Path):
+    for name in ("2026-12-04_100000", "2026-12-04_120000"):
+        (tmp_path / name).mkdir()
+        write_run(RUN, tmp_path / name)
+    (tmp_path / "notes").mkdir()  # no run.json
+
+    assert [folder.name for folder in run_folders(tmp_path)] == [
+        "2026-12-04_120000",
+        "2026-12-04_100000",
+    ]
+    assert run_folders(tmp_path / "missing") == []
 
 
 def test_a_file_that_doesnt_fit_the_format_is_refused(tmp_path: Path):
