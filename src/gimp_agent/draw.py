@@ -12,6 +12,7 @@ from pydantic_ai import (
     Agent,
     OutputTokenLimitExceeded,
     RunContext,
+    UnexpectedModelBehavior,
     UsageLimitExceeded,
     capture_run_messages,
 )
@@ -205,9 +206,13 @@ async def draw(
                 model_settings=ModelSettings(thinking=thinking, max_tokens=MAX_ANSWER_TOKENS),
             )
             note = result.output
-        # Neither is fatal: whatever got drawn is still in GIMP, and the judge will look at it.
+        # None is fatal: whatever got drawn is still in GIMP, and the judge will look at it.
         except UsageLimitExceeded:
             note = f"Stopped after {MAX_TOOL_CALLS} tool calls."
+        # OutputTokenLimitExceeded is a kind of UnexpectedModelBehavior, so it must come
+        # first: Python takes the first matching except and never warns about the order.
         except OutputTokenLimitExceeded:
             note = f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
+        except UnexpectedModelBehavior:  # e.g. an empty answer, twice: it crashed an eval run
+            note = "Stopped: the model gave no usable answer."
     return DrawAttempt(note, tool_calls(messages), tokens_used(messages))

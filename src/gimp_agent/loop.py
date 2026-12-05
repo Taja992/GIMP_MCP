@@ -23,7 +23,7 @@ from gimp_agent.gimp_client import (
     show_result,
     take_preview,
 )
-from gimp_agent.judge import Verdict, VerdictCutOffError, judge_picture
+from gimp_agent.judge import NoVerdictError, Verdict, judge_picture
 from gimp_agent.model_check import Report
 from gimp_agent.ollama import ModelNotReadyError, ready_models
 from gimp_agent.run_record import Tokens, ToolCall
@@ -53,7 +53,7 @@ class Round:
     verdict: Verdict | None  # None: nothing was judged (see not_judged)
     seconds: float
     image_id: int | None = None  # the image the judge looked at this round (None: no picture)
-    not_judged: str = NO_PICTURE  # why there's no verdict: no picture, or a cut-off answer
+    not_judged: str = NO_PICTURE  # why there's no verdict: no picture, or no usable answer
     tool_calls: tuple[ToolCall, ...] = ()  # the drawer's calls this round
     draw_tokens: Tokens | None = None  # None: not counted (a hand-made Round in a test)
     judge_tokens: Tokens | None = None  # None: nothing was judged
@@ -174,7 +174,7 @@ async def run_loop(
             log_phase("judging", number, max_rounds)
             try:
                 judgment = await judge_picture(request, preview.png, judge_model or model, thinking)
-            except VerdictCutOffError as error:  # not fatal: the next round is judged again
+            except NoVerdictError as error:  # not fatal: the next round is judged again
                 not_judged = str(error)
         seconds = time.perf_counter() - started
         done = Round(

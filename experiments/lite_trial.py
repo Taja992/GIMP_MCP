@@ -40,7 +40,7 @@ from pydantic_ai.usage import UsageLimits
 
 from gimp_agent.draw import MAX_ANSWER_TOKENS
 from gimp_agent.gimp_client import open_image_ids, ping_problem, take_preview
-from gimp_agent.judge import VerdictCutOffError, judge_picture
+from gimp_agent.judge import NoVerdictError, judge_picture
 from gimp_agent.model_check import context_copy_name
 from gimp_agent.ollama import ollama_model
 from gimp_agent.run_record import CallOutcome, tool_calls
@@ -196,8 +196,8 @@ async def judge_result(
     (folder / f"{case.name}.png").write_bytes(preview.png)
     try:
         verdict = (await judge_picture(case.expected, preview.png, judge)).verdict
-    except VerdictCutOffError:
-        return "not judged (the judge's answer was cut off)"
+    except NoVerdictError:
+        return "not judged (the judge gave no usable verdict)"
     failed = verdict.failed()
     if not failed:
         return "PASS"

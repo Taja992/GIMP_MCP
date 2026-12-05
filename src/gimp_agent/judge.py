@@ -8,7 +8,13 @@ so both ways of looping check the same things.
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, BinaryContent, NativeOutput, OutputTokenLimitExceeded
+from pydantic_ai import (
+    Agent,
+    BinaryContent,
+    NativeOutput,
+    OutputTokenLimitExceeded,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
@@ -22,8 +28,8 @@ OUTPUT_RETRIES = 3  # how often the model may retry an answer that doesn't fit V
 MAX_VERDICT_TOKENS = 2000
 
 
-class VerdictCutOffError(Exception):
-    """The judge's answer passed MAX_VERDICT_TOKENS, so there is no verdict."""
+class NoVerdictError(Exception):
+    """The judge gave no usable verdict: its answer was cut off, or never fit Verdict."""
 
 
 class CheckResult(BaseModel):
@@ -130,7 +136,8 @@ async def judge_picture(
             default: same verdicts in our test, several times faster.
 
     Raises:
-        VerdictCutOffError: The answer ran past MAX_VERDICT_TOKENS.
+        NoVerdictError: The answer ran past MAX_VERDICT_TOKENS, or still didn't fit
+            Verdict after OUTPUT_RETRIES retries (empty, broken JSON).
     """
     prompt = [
         f"The user's request: {request}",
@@ -141,9 +148,15 @@ async def judge_picture(
         result = await judge_agent.run(
             prompt, model=model, model_settings=ModelSettings(thinking=thinking)
         )
+    # OutputTokenLimitExceeded is a kind of UnexpectedModelBehavior, so it comes first.
     except OutputTokenLimitExceeded as error:
-        raise VerdictCutOffError(
+        raise NoVerdictError(
             f"The judge's answer passed {MAX_VERDICT_TOKENS} tokens and was cut off, "
+            "so nobody checked this picture."
+        ) from error
+    except UnexpectedModelBehavior as error:
+        raise NoVerdictError(
+            f"The judge gave no usable answer, even after {OUTPUT_RETRIES} retries, "
             "so nobody checked this picture."
         ) from error
     return Judgment(result.output, tokens_used(result.all_messages()))

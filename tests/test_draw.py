@@ -131,6 +131,19 @@ async def test_runaway_answer_is_cut_off_without_crashing_the_run(agent_server: 
     assert attempt.note == f"Stopped: an answer passed {MAX_ANSWER_TOKENS} tokens."
 
 
+async def test_empty_answers_stop_the_attempt_without_crashing_the_run(agent_server: MCPToolset):
+    # A real eval run crashed here: the model answered with nothing (no text, no tool
+    # call), PydanticAI asked again, got nothing again, and raised UnexpectedModelBehavior.
+    def silent(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[])
+
+    attempt = await draw(
+        REQUEST, {}, server=agent_server, model=FunctionModel(silent), protected=NOT_YOURS
+    )
+    assert attempt.note == "Stopped: the model gave no usable answer."
+    assert attempt.tool_calls == ()
+
+
 def test_first_round_prompt_is_just_the_request():
     assert draw_prompt(REQUEST, {}) == f"Make this in GIMP: {REQUEST}"
 

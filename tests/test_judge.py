@@ -14,8 +14,9 @@ from pydantic_ai.usage import RequestUsage
 from gimp_agent.judge import (
     JUDGE_INSTRUCTIONS,
     MAX_VERDICT_TOKENS,
+    OUTPUT_RETRIES,
+    NoVerdictError,
     Verdict,
-    VerdictCutOffError,
     judge_picture,
 )
 from gimp_agent.run_record import Tokens
@@ -148,7 +149,23 @@ async def test_a_cut_off_answer_raises_verdict_cut_off():
     def runaway(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[], finish_reason="length")  # what a cut-off answer looks like
 
-    with pytest.raises(VerdictCutOffError) as caught:
+    with pytest.raises(NoVerdictError) as caught:
         await judge_picture(REQUEST, PICTURE, FunctionModel(runaway))
 
     assert str(MAX_VERDICT_TOKENS) in str(caught.value)
+
+
+async def test_an_answer_that_never_fits_raises_no_verdict():
+    # Not cut off, just never a Verdict: PydanticAI retries, then gives up with
+    # UnexpectedModelBehavior, which must not end the whole run.
+    answers: list[str] = []
+
+    def rambling(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        answers.append("not json")
+        return ModelResponse(parts=[TextPart("I think it looks fine.")])
+
+    with pytest.raises(NoVerdictError) as caught:
+        await judge_picture(REQUEST, PICTURE, FunctionModel(rambling))
+
+    assert len(answers) == OUTPUT_RETRIES + 1  # the first answer, then every retry
+    assert "no usable answer" in str(caught.value)
