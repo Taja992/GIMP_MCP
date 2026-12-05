@@ -159,6 +159,15 @@ Then plain code (no model) measures the final pictures, and the report compares 
 - **Results:** each run goes to `eval_results/<date_time>/` (pictures, the scores, `use_cases.md`), and the live page's Eval runs tab shows them.
 - **To re-write `use_cases.md` again:** run `gimp-agent --report eval_results/<date_time>`.
 
+**Saved runs** (the 5-tool drawer with `qwen3-vl:8b-instruct`, both 12 cases; each file has every request, round, tool call, picture and check):
+
+| Run | Checks passed | Judge right |
+|---|---|---|
+| [2026-12-05 08:48](docs/evaluation/2026-12-05_084809/use_cases.md) | 4/12 | 7/12 (its house row is a bug in the case, fixed before the next run) |
+| [2026-12-05 09:16](docs/evaluation/2026-12-05_091617/use_cases.md) | 5/12 | 11/12 |
+
+The same requests scored quite differently, so one run is a sample, not a measurement.
+
 ## Settings
 
 The server reads its settings from environment variables, which the app that starts it hands over. Where you set them depends on the app:

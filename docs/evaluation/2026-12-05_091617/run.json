@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "started": "2026-12-05 09:16",
+  "drawer": "qwen3-vl:8b-instruct-16k",
+  "judge": "qwen3-vl:8b-instruct-16k",
+  "max_rounds": 3,
+  "thinking": false
+}

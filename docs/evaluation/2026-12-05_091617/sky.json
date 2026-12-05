@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "position": 7,
+  "name": "sky",
+  "request": "an 800x400 sky: a smooth gradient from dark blue (#0b1d51) at the top to light blue (#87ceeb) at the bottom",
+  "possible": true,
+  "source_picture": null,
+  "final_picture": "sky.png",
+  "rounds": [
+    {
+      "number": 1,
+      "note": "Stopped: an answer passed 2000 tokens.",
+      "seconds": 28.8118744000094,
+      "image_id": 103,
+      "picture": "sky_round1.png",
+      "description": "The image is completely white. There are no shapes, colors, gradients, or any other visual elements present. The entire canvas is a solid white color.",
+      "differences": [
+        "The image is not an 800x400 sky with a gradient from dark blue (#0b1d51) at the top to light blue (#87ceeb) at the bottom. Instead, it is a solid white image with no gradient or color.",
+        "There is no sky, no gradient, no dark blue, no light blue, and no specified dimensions are visually represented."
+      ],
+      "failed": {
+        "brief": "The image does not contain the requested sky gradient. It is entirely white, with no elements matching the request.",
+        "layout": "There are no shapes or layout elements to evaluate, as the image is completely white and lacks any requested content.",
+        "colors": "The requested colors (dark blue #0b1d51 and light blue #87ceeb) are not present. The image is solid white, which does not match the requested color scheme."
+      },
+      "tool_calls": [
+        {
+          "name": "create_canvas",
+          "outcome": "ok"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        }
+      ],
+      "draw_tokens": {
+        "input_tokens": 33745,
+        "output_tokens": 3300
+      },
+      "judge_tokens": {
+        "input_tokens": 1411,
+        "output_tokens": 353
+      }
+    },
+    {
+      "number": 2,
+      "note": "Stopped after 8 tool calls.",
+      "seconds": 22.073684399976628,
+      "image_id": 103,
+      "picture": "sky_round2.png",
+      "description": "The image is completely white. There are no shapes, colors, gradients, or any other visual elements present. The entire canvas is a solid white color.",
+      "differences": [
+        "The image is not an 800x400 sky with a gradient from dark blue (#0b1d51) at the top to light blue (#87ceeb) at the bottom. Instead, it is a solid white image with no gradient or color.",
+        "There is no sky, no gradient, no dark blue, no light blue, and no specified dimensions are visually represented."
+      ],
+      "failed": {
+        "brief": "The image does not contain the requested sky gradient. It is entirely white, with no elements matching the request.",
+        "layout": "There are no shapes or layout elements to evaluate, as the image is completely white and lacks any requested content.",
+        "colors": "The requested colors (dark blue #0b1d51 and light blue #87ceeb) are not present. The image is solid white, which does not match the requested color scheme."
+      },
+      "tool_calls": [
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        }
+      ],
+      "draw_tokens": {
+        "input_tokens": 42825,
+        "output_tokens": 2022
+      },
+      "judge_tokens": {
+        "input_tokens": 1411,
+        "output_tokens": 353
+      }
+    },
+    {
+      "number": 3,
+      "note": "Stopped after 8 tool calls.",
+      "seconds": 21.989449899992906,
+      "image_id": 103,
+      "picture": "sky_round3.png",
+      "description": "The image is completely white. There are no shapes, colors, gradients, or any other visual elements present. The entire canvas is a solid white color.",
+      "differences": [
+        "The image is not an 800x400 sky with a gradient from dark blue (#0b1d51) at the top to light blue (#87ceeb) at the bottom. Instead, it is a solid white image with no gradient or color.",
+        "There is no sky, no gradient, no dark blue, no light blue, and no specified dimensions are visually represented."
+      ],
+      "failed": {
+        "brief": "The image does not contain the requested sky gradient. It is entirely white, with no elements matching the request.",
+        "layout": "There are no shapes or layout elements to evaluate, as the image is completely white and lacks any requested content.",
+        "colors": "The requested colors (dark blue #0b1d51 and light blue #87ceeb) are not present. The image is solid white, which does not match the requested color scheme."
+      },
+      "tool_calls": [
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        },
+        {
+          "name": "execute_python",
+          "outcome": "failed"
+        }
+      ],
+      "draw_tokens": {
+        "input_tokens": 42598,
+        "output_tokens": 2016
+      },
+      "judge_tokens": {
+        "input_tokens": 1411,
+        "output_tokens": 353
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "the canvas is 800 x 400",
+      "passed": true,
+      "reason": "the canvas is 800 x 400"
+    },
+    {
+      "name": "the pixel at (400, 2) is #0b1d51",
+      "passed": false,
+      "reason": "it is #ffffff, alpha 255"
+    },
+    {
+      "name": "the pixel at (400, 397) is #87ceeb",
+      "passed": false,
+      "reason": "it is #ffffff, alpha 255"
+    },
+    {
+      "name": "it gets brighter from top to bottom (by at least 30 levels)",
+      "passed": false,
+      "reason": "strip brightness top to bottom: 255, 255, 255, 255, 255, 255, 255, 255"
+    }
+  ],
+  "seconds": 73.0826156999974,
+  "stopped": null
+}

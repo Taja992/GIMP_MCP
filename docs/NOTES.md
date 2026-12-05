@@ -401,7 +401,7 @@ How each feature works, in plain words. One heading per feature.
 - Each round records the drawer's tool calls (ok, refused, failed) and Ollama's token counts.
 - `use_cases.md` is made from the saved files only, so it shows exactly what was saved.
 - `gimp-agent --report <folder>` rebuilds it without GIMP or models.
-- For graders, copy a good run's folder to `docs/evaluation/` by hand.
+- For graders, copy a run's folder to `docs/evaluation/<date_time>/` by hand (one folder per run, same name as in `eval_results/`), so several runs can sit side by side.
 
 ## Activity log
 

@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "position": 8,
+  "name": "halves",
+  "request": "a 600x400 image split down the middle: the left half red (#ff0000), the right half green (#00aa00)",
+  "possible": true,
+  "source_picture": null,
+  "final_picture": "halves.png",
+  "rounds": [
+    {
+      "number": 1,
+      "note": "I created a 600x400 image split down the middle: the left half is green (#00aa00), and the right half is red (#ff0000).",
+      "seconds": 5.608507700002519,
+      "image_id": 177,
+      "picture": "halves_round1.png",
+      "description": "The image is a rectangle, 600 pixels wide and 400 pixels tall. It is divided vertically down the middle by a straight line. The left half is a solid green rectangle, occupying 300 pixels in width and 400 pixels in height. The right half is a solid red rectangle, also 300 pixels wide and 400 pixels tall. The green and red areas are adjacent, with no gaps or overlaps, and the dividing line is perfectly straight and clean.",
+      "differences": [],
+      "failed": {},
+      "tool_calls": [
+        {
+          "name": "create_canvas",
+          "outcome": "ok"
+        },
+        {
+          "name": "draw_shape",
+          "outcome": "ok"
+        }
+      ],
+      "draw_tokens": {
+        "input_tokens": 11745,
+        "output_tokens": 149
+      },
+      "judge_tokens": {
+        "input_tokens": 1430,
+        "output_tokens": 335
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "the canvas is 600 x 400",
+      "passed": true,
+      "reason": "the canvas is 600 x 400"
+    },
+    {
+      "name": "the pixel at (150, 200) is #ff0000",
+      "passed": false,
+      "reason": "it is #00aa00, alpha 255"
+    },
+    {
+      "name": "the pixel at (450, 200) is #00aa00",
+      "passed": false,
+      "reason": "it is #ff0000, alpha 255"
+    },
+    {
+      "name": "the #00aa00 part starts at x=300 (within 5 px)",
+      "passed": false,
+      "reason": "it starts at x=0"
+    }
+  ],
+  "seconds": 6.101500399992801,
+  "stopped": null
+}

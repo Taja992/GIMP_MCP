@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "position": 4,
+  "name": "house",
+  "request": "a simple house on a white 512x512 image: a brown (#8b4513) square body with a red (#b22222) triangle roof sitting on top of it",
+  "possible": true,
+  "source_picture": null,
+  "final_picture": "house.png",
+  "rounds": [
+    {
+      "number": 1,
+      "note": "I created a simple house in GIMP: a brown square body and a red triangle roof on a white 512x512 canvas.",
+      "seconds": 22.064173299993854,
+      "image_id": 115,
+      "picture": "house_round1.png",
+      "description": "The image is a 512x512 canvas with a white background. In the lower center, there is a brown square representing the house body. On top of the square sits a red triangle representing the roof. The brown square is positioned such that its top edge is flush with the bottom edge of the red triangle. The entire house is centered horizontally on the canvas but is positioned low, leaving a large amount of white space above it.",
+      "differences": [],
+      "failed": {},
+      "tool_calls": [
+        {
+          "name": "create_canvas",
+          "outcome": "ok"
+        },
+        {
+          "name": "draw_shape",
+          "outcome": "ok"
+        },
+        {
+          "name": "draw_shape",
+          "outcome": "ok"
+        }
+      ],
+      "draw_tokens": {
+        "input_tokens": 17885,
+        "output_tokens": 210
+      },
+      "judge_tokens": {
+        "input_tokens": 1383,
+        "output_tokens": 364
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "the canvas is 512 x 512",
+      "passed": true,
+      "reason": "the canvas is 512 x 512"
+    },
+    {
+      "name": "the #b22222 part sits on top of the #8b4513 part (within 16 px)",
+      "passed": false,
+      "reason": "the #b22222 part ends at y=512, the #8b4513 part starts at y=257; their centers are 0 px apart sideways"
+    },
+    {
+      "name": "the pixel at (8, 8) is #ffffff",
+      "passed": true,
+      "reason": "it is #ffffff, alpha 255"
+    }
+  ],
+  "seconds": 22.45963810000103,
+  "stopped": null
+}
