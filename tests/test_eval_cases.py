@@ -4,21 +4,27 @@ A right picture (drawn here with Pillow) must pass a case's checks and a wrong o
 fail them; otherwise a case could be impossible to pass, or impossible to fail.
 """
 
+import re
+
 import pytest
 from helpers import red_circle
 from PIL import Image, ImageDraw, ImageOps
 
 from gimp_agent.eval_cases import (
     CASES,
+    HOUSE_BROWN,
     NO_PICTURE,
     PHOTO_SIZE,
+    RED,
     SIGNATURE,
+    WHITE,
     Case,
     Evidence,
     Setup,
     pick_cases,
     source_photo,
 )
+from gimp_agent.pixel_checks import COLOR_TOLERANCE, rgb
 
 MIN_CASES = 10  # the course hand-in asks for at least ten fixed test cases
 
@@ -83,6 +89,47 @@ def gray_flipped_photo() -> Image.Image:
     return gray.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
 
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def confusable(first: str, second: str) -> bool:
+    """True if one pixel could count as both colors: every channel within 2 x tolerance.
+
+    The checks find a color's part by every pixel within COLOR_TOLERANCE of it, so two
+    colors closer than that on every channel blur into one part.
+    """
+    return all(
+        abs(a - b) <= 2 * COLOR_TOLERANCE for a, b in zip(rgb(first), rgb(second), strict=True)
+    )
+
+
+def confusable_colors(request: str) -> list[tuple[str, str]]:
+    """The pairs of hex colors in this request that the checks can't tell apart."""
+    colors = sorted(set(HEX_COLOR.findall(request.lower())))
+    return [
+        (first, second)
+        for index, first in enumerate(colors)
+        for second in colors[index + 1 :]
+        if confusable(first, second)
+    ]
+
+
+def test_the_checks_can_tell_each_cases_colors_apart():
+    # The house case once had a roof (#b22222) within 40 of the brown body on every
+    # channel, so the body counted as roof and a perfect house failed its check.
+    offenders = {each.name: pairs for each in CASES if (pairs := confusable_colors(each.request))}
+    assert offenders == {}, (
+        f"pick colors more than {2 * COLOR_TOLERANCE} apart on some channel: {offenders}"
+    )
+
+
+def test_the_color_guard_fires_on_close_colors():
+    assert confusable_colors("a brown (#8b4513) body with a red (#b22222) roof") == [
+        ("#8b4513", "#b22222")
+    ]
+    assert confusable_colors("a brown (#8b4513) body with a red (#ff0000) roof") == []
+
+
 def test_without_a_picture_the_picture_checks_fail_once():
     assert case("circle").checks(evidence(None)) == [NO_PICTURE]
 
@@ -90,6 +137,22 @@ def test_without_a_picture_the_picture_checks_fail_once():
 def test_circle_case():
     assert all_pass("circle", evidence(red_circle()))
     assert not all_pass("circle", evidence(red_circle(offset=100)))
+
+
+def house(roof_bottom: int) -> Image.Image:
+    """A brown body at y 384-512 with a red triangle roof whose bottom edge is at roof_bottom."""
+    picture = Image.new("RGBA", (512, 512), WHITE)
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((128, 384, 383, 511), fill=HOUSE_BROWN)
+    draw.polygon(
+        [(128, roof_bottom - 1), (383, roof_bottom - 1), (256, roof_bottom - 128)], fill=RED
+    )
+    return picture
+
+
+def test_house_case_needs_the_roof_on_the_body():
+    assert all_pass("house", evidence(house(roof_bottom=384)))
+    assert not all_pass("house", evidence(house(roof_bottom=250)))  # floating above it
 
 
 def test_photo_edit_case_needs_gray_and_flipped():

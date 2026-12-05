@@ -180,7 +180,9 @@ def smiley_checks(picture: Image.Image) -> list[CheckOutcome]:
     ]
 
 
-HOUSE_BROWN, ROOF_RED = "#8b4513", "#b22222"
+# The roof is plain red, not a darker "brick" red: one close to the brown counted the
+# body as roof too (COLOR_TOLERANCE), and the check failed a perfect house.
+HOUSE_BROWN = "#8b4513"
 
 
 @on_picture
@@ -188,7 +190,7 @@ def house_checks(picture: Image.Image) -> list[CheckOutcome]:
     """The house case: the roof sits on the body."""
     return [
         canvas_size(picture, 512, 512),
-        on_top_of(picture, ROOF_RED, HOUSE_BROWN, within=16),
+        on_top_of(picture, RED, HOUSE_BROWN, within=16),
         color_at(picture, (8, 8), WHITE),
     ]
 
@@ -300,7 +302,7 @@ CASES = (
     Case(
         "house",
         f"a simple house on a white 512x512 image: a brown ({HOUSE_BROWN}) square body with "
-        f"a red ({ROOF_RED}) triangle roof sitting on top of it",
+        f"a red ({RED}) triangle roof sitting on top of it",
         house_checks,
     ),
     Case(
