@@ -155,7 +155,7 @@ Runs fixed requests through gimp-agent: circle, two_shapes, smiley, house, banne
 
 Then plain code (no model) measures the final pictures, and the report compares those checks with the model's own verdict: was the judge right, too kind or too strict?
 
-- **What it needs:** the GIMP bridge and Ollama, like a normal run. All 12 cases keep your GPU busy for a long time.
+- **What it needs:** the GIMP bridge and Ollama, like a normal run. All 12 cases took about 5 minutes on a 16 GB GPU (RTX 5080); expect much longer on a slower or busy one.
 - **Results:** each run goes to `eval_results/<date_time>/` (pictures, the scores, `use_cases.md`), and the live page's Eval runs tab shows them.
 - **To re-write `use_cases.md` again:** run `gimp-agent --report eval_results/<date_time>`.
 
